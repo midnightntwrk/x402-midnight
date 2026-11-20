@@ -1,0 +1,39 @@
+{
+  "name": "@mn-x402/contracts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "compact": "npm run compact:channel-jubjub && npm run compact:channel-p256 && npm run compact:test-token && npm run compact:counter && npm run compact:spike-jubjub && npm run compact:spike-p256 && npm run compact:spike-ed25519 && npm run compact:probe && npm run compact:channel-shielded-jubjub && npm run compact:shielded-pure && npm run compact:shielded-test-token && npm run compact:shielded-probe",
+    "compact:counter": "compact compile +0.35.0 --feature-zkir-v3 src/counter.compact src/managed/counter",
+    "compact:spike-jubjub": "compact compile +0.35.0 --feature-zkir-v3 src/spike/claim-jubjub.compact src/spike/managed/claim-jubjub",
+    "compact:spike-p256": "compact compile +0.35.0 --feature-zkir-v3 src/spike/claim-p256.compact src/spike/managed/claim-p256",
+    "compact:spike-ed25519": "compact compile +0.35.0 --feature-zkir-v3 src/spike/claim-ed25519.compact src/spike/managed/claim-ed25519",
+    "sizes": "bash ../scripts/circuit-sizes.sh",
+    "test": "vitest run --passWithNoTests",
+    "compact:probe": "compact compile +0.35.0 --feature-zkir-v3 src/probe/probe.compact src/probe/managed/probe",
+    "compact:channel-jubjub": "compact compile +0.35.0 --feature-zkir-v3 src/verify-jubjub.compact src/managed/channel-jubjub",
+    "compact:channel-p256": "compact compile +0.35.0 --feature-zkir-v3 src/verify-p256.compact src/managed/channel-p256",
+    "compact:test-token": "compact compile +0.35.0 --feature-zkir-v3 src/test-token.compact src/managed/test-token",
+    "compact:channel-shielded-jubjub": "compact compile +0.35.0 --feature-zkir-v3 src/shielded/channel-shielded-jubjub.compact src/managed/channel-shielded-jubjub",
+    "compact:shielded-test-token": "compact compile +0.35.0 --feature-zkir-v3 src/shielded/shielded-test-token.compact src/managed/shielded-test-token",
+    "compact:shielded-probe": "compact compile +0.35.0 --feature-zkir-v3 src/probe/shielded-probe.compact src/probe/managed/shielded-probe",
+    "compact:shielded-pure": "compact compile +0.35.0 --feature-zkir-v3 src/shielded/shielded-pure.compact src/managed/shielded-pure"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.20.0",
+    "@noble/curves": "^2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "4.1.11"
+  },
+  "exports": {
+    "./channel": "./src/channel.ts",
+    "./simulator": "./src/simulator.ts",
+    "./witnesses": "./src/witnesses.ts",
+    "./signers": "./src/signers.ts",
+    "./shielded": "./src/shielded.ts",
+    "./shielded-simulator": "./src/shielded-simulator.ts"
+  }
+}

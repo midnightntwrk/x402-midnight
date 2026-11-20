@@ -1,0 +1,5 @@
+# SPEC build rule 9 waivers: <bzkir path relative to contracts/src> <max rows>.
+# A waived circuit may exceed 85% of 2^k but fails CI if it grows past max rows.
+# None. (A waiver for Jubjub claim was approved on 2026-10-05 and withdrawn the
+# same day: packing the Claimed payload without interior zero gaps brought it
+# under 85%. See RESULTS.md "Event cost".)

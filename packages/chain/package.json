@@ -1,0 +1,36 @@
+{
+  "name": "@mn-x402/chain",
+  "private": true,
+  "type": "module",
+  "description": "Network config, wallet backends (rc facade / temporary Stagenet beta.2 shim), fee policy, midnight-js providers, the chain-state interface (SPEC rule 13) and ChannelOps, shared by bench, tests and services.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.20.0",
+    "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-utils": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+    "@midnight-ntwrk/wallet-sdk": "2.0.0-rc.0",
+    "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+    "ws": "^8.18.0",
+    "@mn-x402/contracts": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.0",
+    "typescript": "^5.6.0",
+    "vitest": "4.1.11"
+  }
+}

@@ -1,0 +1,36 @@
+// Channel contract, P-256 build: ECDSA over secp256r1, so the voucher key can live
+// in a cloud KMS, an HSM or a secure enclave that signs a SHA-256 digest.
+//   secp256r1EcdsaVerify(msgHash: Bytes<32>, sig: Secp256r1EcdsaSignature, pk: Secp256r1Point): Boolean
+//   (asserts pk is not the identity; requires --feature-zkir-v3) -- compiler source v0.35.0
+// Signed message: the 32-byte persistentHash (SHA-256) of the Voucher struct.
+pragma language_version >= 0.27;
+
+import CompactStandardLibrary;
+
+type VoucherKey = Secp256r1Point;
+type VoucherSig = Secp256r1EcdsaSignature;
+type VoucherMsg = Bytes<32>;
+
+export struct Voucher {
+  domain: Field;
+  contractTag: Field;
+  channelId: Field;
+  cumulative: Uint<128>;
+  receiptHead: Field;
+}
+
+export pure circuit voucherDigest(contractAddr: ContractAddress, channelId: Field, cumulative: Uint<128>, receiptHead: Field): VoucherMsg {
+  return persistentHash<Voucher>(Voucher {
+    domain: voucherDomain(),
+    contractTag: contractTagOf(contractAddr),
+    channelId: channelId,
+    cumulative: cumulative,
+    receiptHead: receiptHead
+  });
+}
+
+circuit verifyVoucher(msg: VoucherMsg, sig: VoucherSig, key: VoucherKey): Boolean {
+  return secp256r1EcdsaVerify(msg, sig, key);
+}
+
+include "channel-core";

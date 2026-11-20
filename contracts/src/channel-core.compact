@@ -1,0 +1,258 @@
+// Escrow payment channels for the x402 batch-settlement scheme on Midnight.
+// Shared core: ledger state, channel lifecycle, events. Included by one verifier
+// build (verify-jubjub.compact or verify-p256.compact), which defines:
+//   VoucherKey, VoucherSig, VoucherMsg      (types)
+//   voucherDigest(contractAddr, channelId, cumulative, receiptHead): VoucherMsg   (exported pure)
+//   verifyVoucher(msg, sig, key): Boolean
+//
+// Six exported circuits (open, topUp, claim, closeByPayee, startExit, finalizeExit)
+// plus the build's exported pure voucherDigest: 7 entry points (SPEC rule 9).
+//
+// Authorization never uses the coin public key or the kernel caller (SPEC rule 6):
+//   funder and payee prove knowledge of a 32-byte secret whose domain-separated
+//   persistentHash is stored per channel; claims are authorized by a voucher
+//   signature only.
+//
+// Events (MIP-0002): Compact has no user-declared events, so each is a standard
+// Misc { name: Bytes<32>, payload: Bytes<256> }. EVERY circuit emits exactly one.
+//   name     = pad(32, "x402mb/<EventName>"), ASCII, zero-padded
+//   payload  = [0] version Uint<8> = 1, [1..33) channelId Field, then the event's
+//              fields PACKED (no zero gaps between them), then zeros. Little-endian.
+//   ChannelOpened  [33..49) deposited      Uint<128>
+//   ToppedUp       [33..49) deposited      Uint<128>  (after the top-up)
+//   Claimed        [33..49) cumulative     Uint<128>,  [49..81) receiptHead Field
+//   ExitStarted    [33..41) exitDeadline   Uint<64>   (Unix seconds)
+//   ChannelClosed  [33..49) refunded       Uint<128>,  [49..65) claimed Uint<128>,
+//                  [65..97) receiptHead    Field (closeKind 1; zero for closeKind 2),
+//                  [97]     closeKind      1 = closeByPayee (the final voucher, if any,
+//                           is anchored here, not in a separate Claimed), 2 = finalizeExit
+//                           (receiptHead unchanged since the last Claimed)
+// Packing matters: every non-constant payload byte costs ~280 rows of assembly, and a
+// constant gap BETWEEN non-constant bytes costs too (16 zero bytes: +4.5k rows);
+// trailing constants are nearly free (RESULTS.md, "Event cost").
+// Decoders must reject any version they do not know (contracts/src/channel.ts).
+
+// contractTag: derived from kernel.self() inside voucherDigest's callers, not
+// stored by the constructor, because constructors run before the contract has
+// its address (approved M0 deviation).
+
+export enum ChannelStatus { Open, Exiting, Closed }
+
+// Event payload format version (byte 0 of every Misc payload).
+pure circuit eventVersion(): Uint<8> { return 1; }
+
+
+// Not exported: compactc 0.35.0 crashes in print-typescript.ss when an exported
+// struct contains a foreign-curve point (Secp256r1Point in the P-256 build).
+// The `channels` ledger map is exported, so TypeScript still reads channels.
+struct Channel {
+  voucherKey: VoucherKey;
+  funderAuth: Bytes<32>;
+  funderRefund: UserAddress;
+  payeeAuth: Bytes<32>;
+  payeeAddress: UserAddress;
+  deposited: Uint<128>;
+  claimed: Uint<128>;
+  receiptHead: Field;
+  disputeWindow: Uint<64>;
+  exitDeadline: Uint<64>;
+  status: ChannelStatus;
+}
+
+export sealed ledger tokenColor: Bytes<32>;
+export ledger channels: Map<Field, Channel>;
+
+witness funderSecret(): Bytes<32>;
+witness payeeSecret(): Bytes<32>;
+
+constructor(color: Bytes<32>) {
+  tokenColor = disclose(color);
+}
+
+// ---- helpers ---------------------------------------------------------------
+
+circuit funderAuthOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "x402:midnight:batch:funder-auth"), secret]);
+}
+
+circuit payeeAuthOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "x402:midnight:batch:payee-auth"), secret]);
+}
+
+// Domain tags (SR-14): every Poseidon input starts with a tag naming its purpose.
+circuit contractTagDomain(): Field {
+  return transientHash<Bytes<32>>(pad(32, "x402:midnight:batch:contract-tag"));
+}
+
+circuit channelIdDomain(): Field {
+  return transientHash<Bytes<32>>(pad(32, "x402:midnight:batch:channel-id"));
+}
+
+circuit contractTagOf(addr: ContractAddress): Field {
+  return transientHash<[Field, ContractAddress]>([contractTagDomain(), addr]);
+}
+
+circuit voucherDomain(): Field {
+  return transientHash<Bytes<32>>(pad(32, "x402:midnight:batch:voucher"));
+}
+
+circuit channelIdOf(funderAuth: Bytes<32>, payeeAuth: Bytes<32>, nonce: Field): Field {
+  return transientHash<[Field, Bytes<32>, Bytes<32>, Field]>([channelIdDomain(), funderAuth, payeeAuth, nonce]);
+}
+
+// One helper per payload shape; only the listed fields are non-constant.
+circuit emitAmount(name: Bytes<32>, channelId: Field, amount: Uint<128>): [] {
+  emit(Misc { name: name, payload: Bytes[
+    eventVersion(), ...(channelId as Bytes<32>), ...(amount as Bytes<16>), ...default<Bytes<207>>
+  ] });
+}
+
+circuit emitClaimed(channelId: Field, cumulative: Uint<128>, head: Field): [] {
+  emit(Misc { name: pad(32, "x402mb/Claimed"), payload: Bytes[
+    eventVersion(), ...(channelId as Bytes<32>), ...(cumulative as Bytes<16>), ...(head as Bytes<32>), ...default<Bytes<175>>
+  ] });
+}
+
+circuit emitExitStarted(channelId: Field, exitDeadline: Uint<64>): [] {
+  emit(Misc { name: pad(32, "x402mb/ExitStarted"), payload: Bytes[
+    eventVersion(), ...(channelId as Bytes<32>), ...(exitDeadline as Bytes<8>), ...default<Bytes<215>>
+  ] });
+}
+
+circuit emitClosedByPayee(channelId: Field, refund: Uint<128>, claimed: Uint<128>, head: Field): [] {
+  emit(Misc { name: pad(32, "x402mb/ChannelClosed"), payload: Bytes[
+    eventVersion(), ...(channelId as Bytes<32>), ...(refund as Bytes<16>), ...(claimed as Bytes<16>),
+    ...(head as Bytes<32>), 1, ...default<Bytes<158>>
+  ] });
+}
+
+circuit emitClosedByExit(channelId: Field, refund: Uint<128>, claimed: Uint<128>): [] {
+  emit(Misc { name: pad(32, "x402mb/ChannelClosed"), payload: Bytes[
+    eventVersion(), ...(channelId as Bytes<32>), ...(refund as Bytes<16>), ...(claimed as Bytes<16>),
+    ...default<Bytes<32>>, 2, ...default<Bytes<158>>
+  ] });
+}
+
+// ---- entry points ----------------------------------------------------------
+
+export circuit open(
+  nonce: Field,
+  voucherKey: VoucherKey,
+  payeeAuth: Bytes<32>,
+  payeeAddress: UserAddress,
+  funderRefund: UserAddress,
+  amount: Uint<128>,
+  disputeWindow: Uint<64>
+): Field {
+  const funderAuth = disclose(funderAuthOf(funderSecret()));
+  const id = channelIdOf(funderAuth, disclose(payeeAuth), disclose(nonce));
+  assert(!channels.member(id), "channel exists");
+  assert(disclose(amount) > 0, "zero deposit");
+  assert(disclose(disputeWindow) > 0, "zero dispute window");
+  receiveUnshielded(tokenColor, disclose(amount));
+  channels.insert(id, Channel {
+    voucherKey: disclose(voucherKey),
+    funderAuth: funderAuth,
+    funderRefund: disclose(funderRefund),
+    payeeAuth: disclose(payeeAuth),
+    payeeAddress: disclose(payeeAddress),
+    deposited: disclose(amount),
+    claimed: 0,
+    receiptHead: 0 as Field,
+    disputeWindow: disclose(disputeWindow),
+    exitDeadline: 0,
+    status: ChannelStatus.Open
+  });
+  emitAmount(pad(32, "x402mb/ChannelOpened"), id, disclose(amount));
+  return id;
+}
+
+export circuit topUp(channelId: Field, amount: Uint<128>): [] {
+  const id = disclose(channelId);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(disclose(funderAuthOf(funderSecret())) == ch.funderAuth, "not the funder");
+  assert(ch.status == ChannelStatus.Open, "channel not open");
+  assert(disclose(amount) > 0, "zero top-up");
+  receiveUnshielded(tokenColor, disclose(amount));
+  const deposited = (ch.deposited + disclose(amount)) as Uint<128>;
+  channels.insert(id, Channel { ...ch, deposited: deposited });
+  emitAmount(pad(32, "x402mb/ToppedUp"), id, deposited);
+}
+
+export circuit claim(channelId: Field, cumulative: Uint<128>, receiptHead: Field, sig: VoucherSig): [] {
+  const id = disclose(channelId);
+  const cum = disclose(cumulative);
+  const head = disclose(receiptHead);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  // SR-12 (review M-1): refused while Exiting. During an exit the payee settles with
+  // closeByPayee (payee secret), so the funder, who holds the voucher key, has no transaction
+  // that touches the channel until the deadline and cannot keep invalidating the payee's.
+  assert(ch.status == ChannelStatus.Open, "channel not open");
+  assert(verifyVoucher(voucherDigest(kernel.self(), id, cum, head), disclose(sig), ch.voucherKey), "bad voucher signature");
+  assert(ch.claimed < cum, "cumulative not above claimed");
+  assert(cum <= ch.deposited, "cumulative above deposit");
+  sendUnshielded(tokenColor, (cum - ch.claimed) as Uint<128>, right<ContractAddress, UserAddress>(ch.payeeAddress));
+  channels.insert(id, Channel { ...ch, claimed: cum, receiptHead: head });
+  emitClaimed(id, cum, head);
+}
+
+// Cooperative close by the payee, one linear path. With cumulative > claimed the
+// voucher is verified and its delta paid to the payee; with cumulative == claimed
+// no signature is checked (sig and receiptHead are ignored). Then one refund of
+// the remainder to the funder, one state write, one ChannelClosed event that
+// anchors the final claimed amount and receiptHead.
+export circuit closeByPayee(channelId: Field, cumulative: Uint<128>, receiptHead: Field, sig: VoucherSig): [] {
+  const id = disclose(channelId);
+  const cum = disclose(cumulative);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(disclose(payeeAuthOf(payeeSecret())) == ch.payeeAuth, "not the payee");
+  assert(ch.status != ChannelStatus.Closed, "channel closed");
+  assert(cum >= ch.claimed, "cumulative below claimed");
+  assert(cum <= ch.deposited, "cumulative above deposit");
+  const settles = cum > ch.claimed;
+  const head = settles ? disclose(receiptHead) : ch.receiptHead;
+  if (settles) {
+    assert(verifyVoucher(voucherDigest(kernel.self(), id, cum, head), disclose(sig), ch.voucherKey), "bad voucher signature");
+  }
+  const payout = (cum - ch.claimed) as Uint<128>;
+  const refund = (ch.deposited - cum) as Uint<128>;
+  if (payout > 0) {
+    sendUnshielded(tokenColor, payout, right<ContractAddress, UserAddress>(ch.payeeAddress));
+  }
+  if (refund > 0) {
+    sendUnshielded(tokenColor, refund, right<ContractAddress, UserAddress>(ch.funderRefund));
+  }
+  channels.insert(id, Channel { ...ch, claimed: cum, receiptHead: head, status: ChannelStatus.Closed });
+  emitClosedByPayee(id, refund, cum, head);
+}
+
+export circuit startExit(channelId: Field, exitDeadline: Uint<64>): [] {
+  const id = disclose(channelId);
+  const deadline = disclose(exitDeadline);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(disclose(funderAuthOf(funderSecret())) == ch.funderAuth, "not the funder");
+  assert(ch.status == ChannelStatus.Open, "channel not open");
+  assert(deadline > ch.disputeWindow, "deadline not after dispute window");
+  assert(blockTimeLte((deadline - ch.disputeWindow) as Uint<64>), "dispute window too short");
+  channels.insert(id, Channel { ...ch, exitDeadline: deadline, status: ChannelStatus.Exiting });
+  emitExitStarted(id, deadline);
+}
+
+export circuit finalizeExit(channelId: Field): [] {
+  const id = disclose(channelId);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(ch.status == ChannelStatus.Exiting, "channel not exiting");
+  assert(blockTimeGte(ch.exitDeadline), "exit deadline not reached");
+  assert(ch.deposited >= ch.claimed, "claimed above deposit");
+  const refund = (ch.deposited - ch.claimed) as Uint<128>;
+  if (refund > 0) {
+    sendUnshielded(tokenColor, refund, right<ContractAddress, UserAddress>(ch.funderRefund));
+  }
+  channels.insert(id, Channel { ...ch, status: ChannelStatus.Closed });
+  emitClosedByExit(id, refund, ch.claimed);
+}

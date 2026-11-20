@@ -1,0 +1,40 @@
+{
+  "name": "@mn-x402/bench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "counter": "tsx src/counter.ts",
+    "typecheck": "tsc --noEmit",
+    "web": "vite --config web/vite.config.ts"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.20.0",
+    "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.2",
+    "@midnight-ntwrk/midnight-js-utils": "5.0.0-rc.2",
+    "@midnight-ntwrk/wallet-sdk": "2.0.0-rc.0",
+    "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
+    "@scure/bip39": "^2.0.1",
+    "ws": "^8.18.0",
+    "@midnight-ntwrk/midnight-js-fetch-zk-config-provider": "5.0.0-rc.2",
+    "@mn-x402/chain": "*",
+    "@mn-x402/contracts": "*",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "@midnight-ntwrk/dapp-connector-api": "4.0.1",
+    "vite": "^6.3.0",
+    "vite-plugin-wasm": "^3.4.1",
+    "buffer": "^6.0.3"
+  }
+}

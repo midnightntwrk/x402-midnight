@@ -1,0 +1,13 @@
+pragma language_version >= 0.20;
+import CompactStandardLibrary;
+
+export ledger ok: Boolean;
+export ledger pt: JubjubPoint;
+
+export circuit check(msg: Vector<5, Field>, sig: JubjubSchnorrSignature, pk: JubjubPoint): [] {
+  ok = disclose(jubjubSchnorrVerify<5>(msg, sig, pk));
+}
+
+export circuit gen(s: Field): [] {
+  pt = disclose(ecMulGenerator(s as JubjubScalar));
+}

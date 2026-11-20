@@ -1,0 +1,163 @@
+== primitive self-checks
+PASS  Fr modulus is 255 bits
+PASS  a == -1 mod q
+PASS  d == -(10240/10241) mod q
+PASS  full generator (u0, 11) on curve
+PASS  subgroup generator G = 8*(u0,11) on curve, order r, not identity  [G.x=28336281903124990867587793011069573392383982287722241916350956173377953689573 G.y=39385640392217313770878525135509063452020585410343666726093009378539878503883]
+PASS  ZKIR v2 and v3 Field->JubjubScalar conversions agree (both = value mod r)
+PASS  Grain-regenerated round constants == blstrs.rs  [68 rounds x 3]
+PASS  Grain-regenerated MDS == blstrs.rs
+== vectors: ../specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json   (tags v0.2, zkir v3)
+INFO  voucher  tag 'x402:midnight:batch:voucher'
+INFO  contract tag 'x402:midnight:batch:contract-tag'
+INFO  channel  tag 'x402:midnight:batch:channel-id'
+INFO  receipt  tag 'x402:midnight:batch:receipt'
+PASS  voucherKey on curve
+PASS  voucherKey in prime-order subgroup and not identity
+PASS  voucherSigningKey * G == voucherKey
+PASS  voucherKey.wire == x||y (32-byte LE each)  [vector-internal]
+PASS  domainTag == domainOf('x402:midnight:batch:voucher')  [computed 50948661310100788711597738841553911369102511112625925912416934117717931039483]
+PASS  contractTag == transientHash([domainOf('x402:midnight:batch:contract-tag'), ContractAddress])  [computed 3440850448965293249417844772550767701667591591880528232398102793780194915162]
+PASS  channelId == transientHash([domainOf('x402:midnight:batch:channel-id'), funderAuth, payeeAuth, nonce])  [computed 51870384030174330063862967811580053883583268601046357460811115132489511462906]
+PASS  receiptChain.tag == 'x402:midnight:batch:receipt'
+PASS  receiptChain.domain == domainOf('x402:midnight:batch:receipt')  [computed 0x0c242df3bbe5c532b1cd4d92f90e9630916c49289e56659c6f2b8c5ff3058e6b]
+PASS  voucher 1: request.bodySha256 == SHA-256(body)
+PASS  voucher 1: requestHash v1 == SHA-256(METHOD\nurl\nbodyHash\nnonce)[:31] BE  [computed 83887710754468096779360104588614665470453392638685872036821125314985629802]
+PASS  voucher 1: previousReceiptHead == previous head (genesis 0)
+PASS  voucher 1: receiptHead == step(prev, requestHash, charge) [tagged]  [computed 36223885315591893093985332191068842901203828551127815120966494004357317527557]
+PASS  voucher 1: cumulative == running sum of charges
+PASS  voucher 1: digest == recomputed [domainTag, contractTag, channelId, cumulative, receiptHead]
+PASS  voucher 1: announcement R on curve and in subgroup
+PASS  voucher 1: Schnorr signature over recomputed digest verifies (expected valid)  [c=27525636842565880264260168871277596515021499057458675987598412065955061859396 (c >= r, reduced)]
+PASS  voucher 1: same verdict under ZKIR v2 semantics
+PASS  voucher 1: signature.wire == R.x||R.y||response (32-byte LE)  [vector-internal]
+PASS  voucher 2: request.bodySha256 == SHA-256(body)
+PASS  voucher 2: requestHash v1 == SHA-256(METHOD\nurl\nbodyHash\nnonce)[:31] BE  [computed 249197586272465094791892074474651402856577026341382995466618824483361330381]
+PASS  voucher 2: previousReceiptHead == previous head (genesis 0)
+PASS  voucher 2: receiptHead == step(prev, requestHash, charge) [tagged]  [computed 51766217345931786543881570872869443768664513719750718549130060248223901413400]
+PASS  voucher 2: cumulative == running sum of charges
+PASS  voucher 2: digest == recomputed [domainTag, contractTag, channelId, cumulative, receiptHead]
+PASS  voucher 2: announcement R on curve and in subgroup
+PASS  voucher 2: Schnorr signature over recomputed digest verifies (expected valid)  [c=23090515481468821974431317489794202637584425798893591193542263969083193130659 (c >= r, reduced)]
+PASS  voucher 2: same verdict under ZKIR v2 semantics
+PASS  voucher 2: signature.wire == R.x||R.y||response (32-byte LE)  [vector-internal]
+PASS  voucher 3: request.bodySha256 == SHA-256(body)
+PASS  voucher 3: requestHash v1 == SHA-256(METHOD\nurl\nbodyHash\nnonce)[:31] BE  [computed 181609656974915046076173085217592495139257889566761382154253877513846791144]
+PASS  voucher 3: previousReceiptHead == previous head (genesis 0)
+PASS  voucher 3: receiptHead == step(prev, requestHash, charge) [tagged]  [computed 42197749226005244544642456455795435494229712002165628162487044579919534550364]
+PASS  voucher 3: cumulative == running sum of charges
+PASS  voucher 3: digest == recomputed [domainTag, contractTag, channelId, cumulative, receiptHead]
+PASS  voucher 3: announcement R on curve and in subgroup
+PASS  voucher 3: Schnorr signature over recomputed digest verifies (expected valid)  [c=4715602892107508886614331865880203197486898946338407565795090323712046815556]
+PASS  voucher 3: same verdict under ZKIR v2 semantics
+PASS  voucher 3: signature.wire == R.x||R.y||response (32-byte LE)  [vector-internal]
+PASS  checkedInCircuit.finalClaimed == final cumulative
+PASS  checkedInCircuit.finalReceiptHead == final receipt head
+INFO  invalid 1: Voucher 3 with cumulative raised by one unit: the signature no longer covers the message
+PASS  invalid 1: digest == recomputed [domainTag, contractTag(its address), channelId, cumulative, receiptHead]
+PASS  invalid 1: signature does NOT verify over its digest  [c=19367914450290004976422942550906452977527292406323542344610093689300548146042 (c >= r, reduced)]
+PASS  invalid 1: same verdict under ZKIR v2 semantics
+INFO  invalid 2: Voucher 3 presented to another deployment with the same channelId: the contract tag differs
+PASS  invalid 2: contractTag == recomputed contract tag for its contractAddress  [computed 0x41b9d62dea66e0d15f5207c16843a42c93baf7b328174870f1fefc9cea06c45b]
+PASS  invalid 2: digest == recomputed [domainTag, contractTag(its address), channelId, cumulative, receiptHead]
+PASS  invalid 2: signature does NOT verify over its digest  [c=16104030203899194396478794473419219376432046861264203589620692455596258113111 (c >= r, reduced)]
+PASS  invalid 2: same verdict under ZKIR v2 semantics
+PASS  requestHashV2 case 1: bodySha256 == SHA-256(body)
+PASS  requestHashV2 case 1: v2 hash recomputed (tag 'x402:midnight:batch:request:v2', POST /v1/quotes?sym=NWC)  [computed 0x007090f7b31bbcab2a0fec71415f75935d6f2b8e4edf11534bb9011acc3e0dbe]
+PASS  requestHashV2 case 1: v1 hash recomputed  [computed 0x0093ac4cae77c49c65717f58d80f8558584a4223552643932ec2c2983f09c61d]
+PASS  requestHashV2 case 2: bodySha256 == SHA-256(body)
+PASS  requestHashV2 case 2: v2 hash recomputed (tag 'x402:midnight:batch:request:v2', GET /v1/data?p=price&e=ACME)  [computed 0x00ddf42d5434b0aed999ef3a00fd3c24313c3c0c4fd70b327b2eecaebb6d0b4b]
+PASS  requestHashV2 case 2: v1 hash recomputed  [computed 0x002f7a90208179230a0204f5c2b3f06dd55eacdeb1c96ed94dbf3d4773dc986a]
+PASS  requestHashV2 case 3: bodySha256 == SHA-256(body)
+PASS  requestHashV2 case 3: v2 hash recomputed (tag 'x402:midnight:batch:request:v2', GET /v1/data?p=fundamentals&e=ACME)  [computed 0x005c0d45eb5bce3b6ab03f3e27b38f667277c913c9cd7e3e695b1d3472007b34]
+PASS  requestHashV2 case 3: v1 hash recomputed  [computed 0x008d0a743287af053a3b79ee3c5fd1dc2922876557a13110a59b323986f914cd]
+PASS  requestHashV2 case 4: bodySha256 == SHA-256(body)
+PASS  requestHashV2 case 4: v2 hash recomputed (tag 'x402:midnight:batch:request:v2', POST /v1/data?p=signals)  [computed 0x00236468019580e048fe81cd0be63cdf7ecde787f426ea6c91940956192627d0]
+PASS  requestHashV2 case 4: v1 hash recomputed  [computed 0x0066c9949116e9c23dc536df40b96793c052d1b31b4dbc6f6321f554a3341be8]
+== records (midnight-batch-settlement/v1)
+PASS  records: tag strings are the specified ones  [{'record': 'x402:midnight:batch:record', 'recordBase': 'x402:midnight:batch:record-base', 'recordSlot': 'x402:midnight:batch:record-slot', 'keystream': 'x402:midnight:batch:keystream'}]
+PASS  records: keys.auditor.publicKey == secret*G
+PASS  records: keys.auditor.publicKey.wire == x||y (32-byte LE)  [vector-internal]
+PASS  records: keys.funder.publicKey == secret*G
+PASS  records: keys.payee.publicKey == secret*G
+PASS  records: channel.channelId == jubjub channelId
+PASS  records step 1 (open, seq 0): ephemeralPoint == ephemeralScalar*G
+PASS  records step 1 (open, seq 0): recordBase == H([domainOf(record-base), channelId, seq])  [computed 0x64cea55f5ec42d20a5419bf0cc0564246b5afd29fc9e8e5f904de007e1497def]
+PASS  records step 1 (open, seq 0): auditor slot == H([domainOf(record-slot), recordBase, 0])
+PASS  records step 1 (open, seq 0): auditor decrypts (10 Fields) to the vector's plaintext
+PASS  records step 1 (open, seq 0): auditor plaintext[0] == actionCode (1)
+PASS  records step 1 (open, seq 0): funder slot == H([domainOf(record-slot), recordBase, 1])
+PASS  records step 1 (open, seq 0): funder decrypts (10 Fields) to the vector's plaintext
+PASS  records step 1 (open, seq 0): funder plaintext[0] == actionCode (1)
+PASS  records step 1 (open, seq 0): payee slot == H([domainOf(record-slot), recordBase, 2])
+PASS  records step 1 (open, seq 0): payee decrypts (10 Fields) to the vector's plaintext
+PASS  records step 1 (open, seq 0): payee plaintext[0] == actionCode (1)
+PASS  records step 2 (toppedUp, seq 1): ephemeralPoint == ephemeralScalar*G
+PASS  records step 2 (toppedUp, seq 1): recordBase == H([domainOf(record-base), channelId, seq])  [computed 0x6a479e1f587f2e2a9d01e82b219672bc31a72a2536b9f7a0aee416f66fd0512b]
+PASS  records step 2 (toppedUp, seq 1): auditor slot == H([domainOf(record-slot), recordBase, 0])
+PASS  records step 2 (toppedUp, seq 1): auditor decrypts (10 Fields) to the vector's plaintext
+PASS  records step 2 (toppedUp, seq 1): auditor plaintext[0] == actionCode (5)
+PASS  records step 2 (toppedUp, seq 1): funder slot == H([domainOf(record-slot), recordBase, 1])
+PASS  records step 2 (toppedUp, seq 1): funder decrypts (10 Fields) to the vector's plaintext
+PASS  records step 2 (toppedUp, seq 1): funder plaintext[0] == actionCode (5)
+PASS  records step 2 (toppedUp, seq 1): payee slot == H([domainOf(record-slot), recordBase, 2])
+PASS  records step 2 (toppedUp, seq 1): payee decrypts (10 Fields) to the vector's plaintext
+PASS  records step 2 (toppedUp, seq 1): payee plaintext[0] == actionCode (5)
+PASS  records step 3 (claim, seq 2): ephemeralPoint == ephemeralScalar*G
+PASS  records step 3 (claim, seq 2): recordBase == H([domainOf(record-base), channelId, seq])  [computed 0x424d82e3a2b7975c6989a8bd53b9c5787eb9cfd1e33b880a85cb60fa4a7bd307]
+PASS  records step 3 (claim, seq 2): auditor slot == H([domainOf(record-slot), recordBase, 0])
+PASS  records step 3 (claim, seq 2): auditor decrypts (10 Fields) to the vector's plaintext
+PASS  records step 3 (claim, seq 2): auditor plaintext[0] == actionCode (2)
+PASS  records step 3 (claim, seq 2): funder slot == H([domainOf(record-slot), recordBase, 1])
+PASS  records step 3 (claim, seq 2): funder decrypts (10 Fields) to the vector's plaintext
+PASS  records step 3 (claim, seq 2): funder plaintext[0] == actionCode (2)
+PASS  records step 3 (claim, seq 2): payee slot == H([domainOf(record-slot), recordBase, 2])
+PASS  records step 3 (claim, seq 2): payee decrypts (10 Fields) to the vector's plaintext
+PASS  records step 3 (claim, seq 2): payee plaintext[0] == actionCode (2)
+PASS  records step 4 (exitStarted, seq 3): ephemeralPoint == ephemeralScalar*G
+PASS  records step 4 (exitStarted, seq 3): recordBase == H([domainOf(record-base), channelId, seq])  [computed 0x24201668bbd40f20eff421076b6a798034d94af48325f44e5124770909747a32]
+PASS  records step 4 (exitStarted, seq 3): auditor slot == H([domainOf(record-slot), recordBase, 0])
+PASS  records step 4 (exitStarted, seq 3): auditor decrypts (10 Fields) to the vector's plaintext
+PASS  records step 4 (exitStarted, seq 3): auditor plaintext[0] == actionCode (3)
+INFO  records step 4 (exitStarted, seq 3): no record for funder
+INFO  records step 4 (exitStarted, seq 3): no record for payee
+PASS  records step 5 (closedByPayee, seq 4): ephemeralPoint == ephemeralScalar*G
+PASS  records step 5 (closedByPayee, seq 4): recordBase == H([domainOf(record-base), channelId, seq])  [computed 0x6fbc2b7d22a75c125217296238562559cecc051eba9f788cde0eb64179277123]
+PASS  records step 5 (closedByPayee, seq 4): auditor slot == H([domainOf(record-slot), recordBase, 0])
+PASS  records step 5 (closedByPayee, seq 4): auditor decrypts (10 Fields) to the vector's plaintext
+PASS  records step 5 (closedByPayee, seq 4): auditor plaintext[0] == actionCode (6)
+PASS  records step 5 (closedByPayee, seq 4): funder slot == H([domainOf(record-slot), recordBase, 1])
+PASS  records step 5 (closedByPayee, seq 4): funder decrypts (10 Fields) to the vector's plaintext
+PASS  records step 5 (closedByPayee, seq 4): funder plaintext[0] == actionCode (6)
+PASS  records step 5 (closedByPayee, seq 4): payee slot == H([domainOf(record-slot), recordBase, 2])
+PASS  records step 5 (closedByPayee, seq 4): payee decrypts (10 Fields) to the vector's plaintext
+PASS  records step 5 (closedByPayee, seq 4): payee plaintext[0] == actionCode (6)
+PASS  records step 6 (closedByExit, seq 5): ephemeralPoint == ephemeralScalar*G
+PASS  records step 6 (closedByExit, seq 5): recordBase == H([domainOf(record-base), channelId, seq])  [computed 0x0703d64ccac959799fc47261a65654edfc805975364100ef9d554c7cce80174f]
+PASS  records step 6 (closedByExit, seq 5): auditor slot == H([domainOf(record-slot), recordBase, 0])
+PASS  records step 6 (closedByExit, seq 5): auditor decrypts (10 Fields) to the vector's plaintext
+PASS  records step 6 (closedByExit, seq 5): auditor plaintext[0] == actionCode (4)
+INFO  records step 6 (closedByExit, seq 5): no record for funder
+INFO  records step 6 (closedByExit, seq 5): no record for payee
+== p256 section (preimage layout; ECDSA checked textbook-style)
+PASS  p256: domainTag/contractTag/channelId fields == recomputed
+PASS  p256: voucherKey on P-256
+PASS  p256: voucherSigningKey*G == voucherKey
+PASS  p256 voucher 1: SHA-256(digestPreimage) == digest
+PASS  p256 voucher 1: preimage words 0..2 (32-byte LE) == domainTag, contractTag, channelId
+PASS  p256 voucher 1: preimage[96:112] == cumulative (16-byte LE), [112:144] == receiptHead (32-byte LE)
+PASS  p256 voucher 1: ECDSA P-256 verifies (expected valid)
+PASS  p256 voucher 2: SHA-256(digestPreimage) == digest
+PASS  p256 voucher 2: preimage words 0..2 (32-byte LE) == domainTag, contractTag, channelId
+PASS  p256 voucher 2: preimage[96:112] == cumulative (16-byte LE), [112:144] == receiptHead (32-byte LE)
+PASS  p256 voucher 2: ECDSA P-256 verifies (expected valid)
+PASS  p256 voucher 3: SHA-256(digestPreimage) == digest
+PASS  p256 voucher 3: preimage words 0..2 (32-byte LE) == domainTag, contractTag, channelId
+PASS  p256 voucher 3: preimage[96:112] == cumulative (16-byte LE), [112:144] == receiptHead (32-byte LE)
+PASS  p256 voucher 3: ECDSA P-256 verifies (expected valid)
+PASS  p256 invalid 1: SHA-256(reconstructed preimage) == digest
+PASS  p256 invalid 1: ECDSA P-256 does NOT verify (expected invalid)
+PASS  p256 invalid 2: contractTag == recomputed for its contractAddress
+PASS  p256 invalid 2: SHA-256(reconstructed preimage) == digest
+PASS  p256 invalid 2: ECDSA P-256 does NOT verify (expected invalid)
+== 148 passed, 0 failed

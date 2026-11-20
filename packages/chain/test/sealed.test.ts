@@ -1,0 +1,41 @@
+/** SR-09: passphrase-wrapped secrets at rest. */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { seal, unseal, readSecretsEnv, writeSealedEnv, isSealed, SecretsError } from '../src/sealed.js';
+
+const PASS = 'test-passphrase-at-least-16-chars';
+beforeAll(() => { process.env.MN_SECRETS_PASSPHRASE = PASS; });
+
+describe('SR-09 sealed secrets', () => {
+  it('round trip; the sealed text holds no plaintext; each seal is fresh (salt and iv)', () => {
+    const secret = 'MN_AUDITOR_SK=123456789012345678901234567890';
+    const a = seal(secret), b = seal(secret);
+    expect(isSealed(a)).toBe(true);
+    expect(a).not.toContain('123456789012345678901234567890');
+    expect(a).not.toBe(b);
+    expect(unseal(a).toString('utf8')).toBe(secret);
+  });
+  it('a wrong passphrase or a tampered byte is refused (authenticated encryption)', () => {
+    const s = seal('x'.repeat(40));
+    expect(() => unseal(s, 'another-passphrase-16chars')).toThrow(SecretsError);
+    const parts = s.split(':');
+    const body = Buffer.from(parts[4], 'base64'); body[0] ^= 1; parts[4] = body.toString('base64');
+    expect(() => unseal(parts.join(':'))).toThrow(/wrong passphrase or tampered/);
+  });
+  it('a short passphrase is refused', () => {
+    const before = process.env.MN_SECRETS_PASSPHRASE;
+    process.env.MN_SECRETS_PASSPHRASE = 'short';
+    try { expect(() => seal('x')).toThrow(/at least 16/); } finally { process.env.MN_SECRETS_PASSPHRASE = before; }
+  });
+  it('env files: the sealed copy is preferred, written with mode 600, and read back', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'sealed-'));
+    const file = path.join(dir, '.env.test');
+    writeFileSync(file, 'A=plain\n');
+    const out = writeSealedEnv(file, { A: 'sealed-value', B: '2' });
+    expect(statSync(out).mode & 0o777).toBe(0o600);
+    expect(readFileSync(out, 'utf8')).not.toContain('sealed-value');
+    expect(readSecretsEnv(file)).toMatchObject({ sealed: true, env: { A: 'sealed-value', B: '2' } });
+  });
+});

@@ -1,0 +1,28 @@
+{
+  "name": "@mn-x402/x402-midnight",
+  "private": true,
+  "type": "module",
+  "description": "x402 batch-settlement on the Midnight network: client, resource-server and facilitator scheme classes that register with the stock @x402/core SDK (M3).",
+  "main": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mn-x402/chain": "*",
+    "@mn-x402/contracts": "*",
+    "@mn-x402/sdk": "*",
+    "@mn-x402/services": "*",
+    "@x402/core": "2.28.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@x402/express": "2.28.0",
+    "@x402/fetch": "2.28.0",
+    "express": "^5.1.0",
+    "typescript": "^5.6.0",
+    "vitest": "4.1.11"
+  }
+}

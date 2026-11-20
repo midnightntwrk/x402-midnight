@@ -1,0 +1,28 @@
+// Pure helpers over the shielded channel's commitments, compiled separately so
+// TypeScript checks state and key openings with the contract's own code (as with
+// voucherDigest) without spending the deployed contract's 7 exported circuits.
+pragma language_version >= 0.27;
+import CompactStandardLibrary;
+
+include "shielded-core";
+
+export pure circuit stateCommitment(st: ChannelState, channelSecret: Field, seq: Uint<32>): Field {
+  return stateCommitOf(st, channelSecret, seq);
+}
+
+// role: 1 = payout key (the refund key has its own salt: refundCommitment).
+export pure circuit keyCommitment(key: ZswapCoinPublicKey, channelSecret: Field, role: Uint<8>): Field {
+  return keyCommitOf(key, channelSecret, role);
+}
+
+export pure circuit refundCommitment(key: ZswapCoinPublicKey, refundSalt: Field): Field {
+  return refundCommitOf(key, refundSalt);
+}
+
+export pure circuit keyDigest(key: ZswapCoinPublicKey): Field {
+  return keyDigestOf(key);
+}
+
+export pure circuit secretCommitment(channelSecret: Field): Field {
+  return secretCommitOf(channelSecret);
+}

@@ -1,0 +1,50 @@
+node_modules/
+dist/
+
+# Secrets: generated locally, never committed
+.env
+.env.*
+!.env.example
+*.seed
+keys/
+
+# Compiler output (regenerate with `npm run compact` in contracts/)
+contracts/src/managed/
+contracts/src/spike/managed/
+
+# Bench and run output
+bench/out/
+*.log
+!docs/shim-verification.log
+midnight-level-db/
+
+.DS_Store
+contracts/src/probe/managed/
+demo/out
+
+# Independent-check Rust build output
+docs/upstream/x402/independent-check/rust/target
+
+# Story demo run output (logs, screenshots, reports)
+demo/story/out
+demo/story/test-results
+# Story demo video: rendered outputs (video, audio, intermediate speech and segments) and the local TTS install
+demo/story/video/out
+demo/story/video/**/*.mp4
+demo/story/video/**/*.webm
+demo/story/video/**/*.wav
+demo/story/video/**/*.m4a
+demo/story/video/**/*.pcm
+demo/story/video/**/*.ass
+demo/story/video/tts/.venv
+demo/story/video/tts/hf-cache
+demo/story/video/tts/__pycache__
+# Inter static TTFs for the narrated cuts (downloaded; see demo/story/video/README.md)
+demo/story/video/fonts/
+
+# Passport: pinned upstream sources and their compiled output (vendor/passport/sync.mjs fetches, verifies and compiles)
+vendor/passport/upstream/
+vendor/passport/managed/
+
+# Passport local demo: sealed accounts and name secrets (npm run passport:local / passport:reset)
+.passport/

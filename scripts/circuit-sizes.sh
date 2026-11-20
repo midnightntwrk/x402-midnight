@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Prints k, rows, fill and key sizes for every compiled circuit, using the zkir-v3
+# binary that ships with the pinned toolchain (compactc 0.35.0 does not print them).
+# Fails (SPEC build rule 9) if any circuit is within 15% of its k ceiling, i.e.
+# rows > 0.85 * 2^k, unless scripts/size-waivers.txt caps it; a waived circuit fails
+# if it exceeds its capped row count. Also fails if no circuits are compiled.
+# Gated: deployable contracts (contracts/src/managed/). M0 spike and probe fixtures
+# (spike/, probe/) are frozen measurement code: printed for the record, not gated.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+zkir="$HOME/.compact/versions/0.35.0/$(ls "$HOME/.compact/versions/0.35.0" | head -1)/zkir-v3"
+waivers="$root/scripts/size-waivers.txt"
+fail=0 n=0
+while read -r f; do
+  rel="${f#"$root/contracts/src/"}"
+  kr=$("$zkir" mock-compile "$f" 2>&1 | grep -oE 'k=[0-9]+, rows=[0-9]+' || true)
+  if [[ -z "$kr" ]]; then echo "sizes: FAIL $rel: zkir-v3 printed no k/rows" >&2; fail=1; continue; fi
+  k="${kr#k=}"; k="${k%%,*}"; rows="${kr##*rows=}"
+  ceiling=$((1 << k)); pct=$((rows * 1000 / ceiling))
+  vk="${f%/zkir/*}/keys/$(basename "${f%.bzkir}").verifier"
+  pk="${f%/zkir/*}/keys/$(basename "${f%.bzkir}").prover"
+  cap=$(awk -v p="$rel" '$1 == p { print $2 }' "$waivers" 2>/dev/null || true)
+  status=ok
+  if [[ "$rel" != managed/* ]]; then status="fixture(not gated)"
+  elif (( rows * 100 > ceiling * 85 )); then
+    if [[ -n "$cap" ]] && (( rows <= cap )); then status="waived(cap=$cap)"
+    else status=FAIL; fail=1; fi
+  elif [[ -n "$cap" ]]; then status="ok(waiver unused)"
+  fi
+  printf '%-52s k=%-2s rows=%-7s fill=%3d.%d%%  vk=%sB pk=%sB  %s\n' "$rel" "$k" "$rows" $((pct / 10)) $((pct % 10)) \
+    "$(wc -c < "$vk" | tr -d ' ')" "$(wc -c < "$pk" | tr -d ' ')" "$status"
+  n=$((n + 1))
+done < <(find "$root/contracts/src" -path '*/managed/*/zkir/*.bzkir' | sort)
+(( n > 0 )) && [[ -d "$root/contracts/src/managed" ]] || { echo "sizes: FAIL no compiled contracts under contracts/src/managed (run npm run compact)" >&2; exit 1; }
+if (( fail )); then echo "sizes: FAIL (rule 9: a circuit is within 15% of its k ceiling)" >&2; exit 1; fi
+echo "sizes: OK ($n circuits)"

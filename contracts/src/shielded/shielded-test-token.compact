@@ -1,0 +1,10 @@
+// Shielded test token for the shielded-custody build: mints this contract's color
+// to a recipient coin key. Run by the recipient's own wallet, so midnight-js
+// attaches a coin ciphertext and the wallet sees the coin (M1.5 probe, check 1).
+pragma language_version >= 0.27;
+import CompactStandardLibrary;
+
+export circuit mintTo(amount: Uint<64>, nonce: Bytes<32>, recipient: ZswapCoinPublicKey): ShieldedCoinInfo {
+  return mintShieldedToken(pad(32, "mn-x402:shielded-test-token"), disclose(amount), disclose(nonce),
+    left<ZswapCoinPublicKey, ContractAddress>(disclose(recipient)));
+}

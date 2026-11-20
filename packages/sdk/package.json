@@ -1,0 +1,25 @@
+{
+  "name": "@mn-x402/sdk",
+  "private": true,
+  "type": "module",
+  "description": "Payer SDK, voucher wire format and off-chain verifiers (digest from the contract's voucherDigest), receipt chain and verifyReceipt().",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.20.0",
+    "@midnight-ntwrk/wallet-sdk-address-format": "4.0.0-rc.0",
+    "@mn-x402/contracts": "*",
+    "@noble/curves": "^2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "4.1.11"
+  }
+}

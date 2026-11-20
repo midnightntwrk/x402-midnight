@@ -1,0 +1,10 @@
+// Contract-minted unshielded test token for channel deposits (SPEC "Demo token").
+// Its color is tokenType(pad(32, "mn-x402:test-token"), <this contract's address>).
+// mintUnshieldedToken / UserAddress per Kapa (docs.midnight.network token examples).
+pragma language_version >= 0.27;
+
+import CompactStandardLibrary;
+
+export circuit mintTo(amount: Uint<64>, to: UserAddress): Bytes<32> {
+  return mintUnshieldedToken(pad(32, "mn-x402:test-token"), disclose(amount), right<ContractAddress, UserAddress>(disclose(to)));
+}

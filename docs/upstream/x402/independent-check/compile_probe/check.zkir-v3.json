@@ -1,0 +1,36 @@
+{
+  "version": { "major": 3, "minor": 1 },
+  "do_communications_commitment": true,
+  "inputs": [
+    { "name": "%msg.0", "type": "Scalar<BLS12-381>" },
+    { "name": "%msg.1", "type": "Scalar<BLS12-381>" },
+    { "name": "%msg.2", "type": "Scalar<BLS12-381>" },
+    { "name": "%msg.3", "type": "Scalar<BLS12-381>" },
+    { "name": "%msg.4", "type": "Scalar<BLS12-381>" },
+    { "name": "%sig.5", "type": "Point<Jubjub>" },
+    { "name": "%sig.6", "type": "Scalar<BLS12-381>" },
+    { "name": "%pk.7", "type": "Point<Jubjub>" }
+  ],
+  "outputs": [
+  ],
+  "instructions": [
+    { "op": "from_coordinates", "output": "%t.8", "inputs": ["0x00", "0x01"] },
+    { "op": "test_eq", "output": "%t.9", "a": "%pk.7", "b": "%t.8" },
+    { "op": "cond_select", "output": "%t.10", "bit": "%t.9", "a": "0x00", "b": "0x01" },
+    { "op": "assert", "cond": "%t.10" },
+    { "op": "into_coordinates", "outputs": ["%t.11", "%ignore.12"], "point": "%sig.5" },
+    { "op": "into_coordinates", "outputs": ["%ignore.13", "%t.14"], "point": "%sig.5" },
+    { "op": "into_coordinates", "outputs": ["%t.15", "%ignore.16"], "point": "%pk.7" },
+    { "op": "into_coordinates", "outputs": ["%ignore.17", "%t.18"], "point": "%pk.7" },
+    { "op": "transient_hash", "output": "%cNative.19", "inputs": ["%t.11", "%t.14", "%t.15", "%t.18", "%msg.0", "%msg.1", "%msg.2", "%msg.3", "%msg.4"] },
+    { "op": "jubjub_scalar_from_native", "output": "%c.20", "native": "%cNative.19" },
+    { "op": "jubjub_scalar_from_native", "output": "%t.21", "native": "%sig.6" },
+    { "op": "ec_mul_generator", "output": "%lhs.22", "scalar": "%t.21" },
+    { "op": "ec_mul", "output": "%t.23", "a": "%pk.7", "scalar": "%c.20" },
+    { "op": "add", "output": "%rhs.24", "a": "%sig.5", "b": "%t.23" },
+    { "op": "test_eq", "output": "%tmp.25", "a": "%lhs.22", "b": "%rhs.24" },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x10", "0x01", "0x01", "0x01", "0x00"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x11", "0x01", "0x01", "0x01", "%tmp.25"] },
+    { "op": "impact", "guard": "0x01", "inputs": ["0x91"] }
+  ]
+}

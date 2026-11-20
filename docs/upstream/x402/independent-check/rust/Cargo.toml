@@ -1,0 +1,26 @@
+[package]
+name = "x402-midnight-vectors-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Recomputes the Poseidon / Jubjub values of the x402 Midnight batch-settlement test vectors with midnight-ledger's own Rust crates."
+
+# Midnight's own implementation: midnight-ledger at revision
+# a3b17c6a5ef632790f78e7b44bef5e4ab232dbf4 (2026-09-14; transient-crypto 4.0.0,
+# base-crypto 1.1.0, coin-structure 3.0.0). To build against a local clone instead,
+# replace each `git = ..., rev = ...` with `path = "<clone>/transient-crypto"` etc.
+[dependencies]
+midnight-transient-crypto = { git = "https://github.com/midnightntwrk/midnight-ledger", rev = "a3b17c6a5ef632790f78e7b44bef5e4ab232dbf4" }
+midnight-base-crypto      = { git = "https://github.com/midnightntwrk/midnight-ledger", rev = "a3b17c6a5ef632790f78e7b44bef5e4ab232dbf4" }
+midnight-coin-structure   = { git = "https://github.com/midnightntwrk/midnight-ledger", rev = "a3b17c6a5ef632790f78e7b44bef5e4ab232dbf4" }
+# Same version transient-crypto resolves to (Cargo.lock copied from the midnight-ledger workspace).
+midnight-curves = "0.3.1"
+serde_json = "1"
+sha2 = "0.11"
+
+[profile.release]
+opt-level = 3
+
+# The midnight-ledger workspace builds every dependency optimised even in dev.
+[profile.dev.package."*"]
+opt-level = 2

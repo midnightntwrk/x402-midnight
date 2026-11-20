@@ -1,0 +1,22 @@
+{
+  "name": "@mn-x402/services",
+  "private": true,
+  "type": "module",
+  "description": "Policy signer, payee gate, facilitator, channel manager (watcher), drip funder and audit viewer. Unshielded custody (M2).",
+  "main": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mn-x402/chain": "*",
+    "@mn-x402/contracts": "*",
+    "@mn-x402/sdk": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "4.1.11"
+  }
+}

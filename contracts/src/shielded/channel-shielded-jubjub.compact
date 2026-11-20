@@ -1,0 +1,370 @@
+// Shielded-custody channel, Jubjub voucher build (M2s; M1.5 spike extended).
+// Stateless custody (MIP-0012): no amount, coin description or party key is written
+// to ledger state in plaintext. Each channel holds ONE shielded coin whose
+// description travels as a private witness; the ledger stores hiding commitments:
+//   stateCommit   = transientCommit(ChannelState{deposited, claimed, receiptHead, coinNonce}, salt(seq))
+//   payoutCommit  = transientCommit(payoutKey, salt("payout"))   opened by claim / closeByPayee
+//   refundCommit  = transientCommit(refundKey, salt(funder-only refundSalt))   opened by finalizeExit (funder; SR-15)
+//   secretCommit  = transientHash(channelSecret)
+// Salts derive in-circuit from a per-channel secret both parties hold (the funder
+// picks it; the payee learns it from its encrypted record), so neither party can
+// lock the other out by re-salting. (Poseidon: see shielded-core.compact.)
+//
+// Who may call (SPEC custody table, M2s decisions):
+//   open, topUp, startExit   funder secret
+//   claim                    anyone holding the state opening (payee, or a facilitator the
+//                            payee delegated one channel to); pays only the committed payout key;
+//                            Open only (SR-12: during an exit the payee settles with closeByPayee)
+//   (closeByPayee, Open or Exiting: the exit settlement)
+//   closeByPayee             payee secret; pays the final delta, leaves the rest RefundPending
+//   finalizeExit             anyone holding the state opening and the refund key (the funder
+//                            in practice); pays only the committed refund key
+//
+// Records (SPEC "Encrypted records"): ephemeral R = r*G; per recipient key P,
+// K = transientHash(domain, (r*P).x, (r*P).y), c_i = m_i + transientHash(tag, K, i),
+// keyed by transientHash(tag, transientHash(tag, channelId, seq), recipient) (SR-14 tags).
+// Events: Misc v1, x402mb/<Action>, payload [version, channelId, seq] only.
+//
+// Authorization never uses the coin public key or the kernel caller (SPEC rule 6).
+pragma language_version >= 0.27;
+import CompactStandardLibrary;
+
+include "shielded-core";
+
+
+struct ShieldedChannel {
+  voucherKey: JubjubPoint;
+  funderAuth: Bytes<32>;
+  payeeAuth: Bytes<32>;
+  secretCommit: Field;
+  payoutCommit: Field;
+  refundCommit: Field;
+  stateCommit: Field;
+  funderEnc: JubjubPoint;
+  payeeEnc: JubjubPoint;
+  disputeWindow: Uint<64>;
+  exitDeadline: Uint<64>;
+  status: ChannelStatus;
+  seq: Uint<32>;
+}
+
+export sealed ledger tokenColor: Bytes<32>;
+export sealed ledger auditorKey: JubjubPoint;
+export ledger channels: Map<Field, ShieldedChannel>;
+export ledger records: Map<Field, Vector<10, Field>>;
+export ledger ephemerals: Map<Field, JubjubPoint>;
+
+witness funderSecret(): Bytes<32>;
+witness payeeSecret(): Bytes<32>;
+witness channelSecret(id: Field): Field;
+witness channelState(id: Field): ChannelState;
+witness payoutKey(id: Field): ZswapCoinPublicKey;
+witness refundKey(id: Field): ZswapCoinPublicKey;
+witness coinIndex(id: Field): Uint<64>;
+witness ephemeralScalar(): JubjubScalar;
+witness refundSalt(id: Field): Field;
+
+constructor(color: Bytes<32>, auditor: JubjubPoint) {
+  // SR-13. The constructor is not proven: this guards an honest deployer's mistake; the
+  // audit viewer also checks the deployed auditorKey against its own key.
+  assert(!disclose(isIdentity(auditor)), "auditor key is the identity");
+  assert(!disclose(hasSmallOrder(auditor)), "auditor key has small order");
+  tokenColor = disclose(color);
+  auditorKey = disclose(auditor);
+}
+
+// ---- voucher (identical message to the unshielded Jubjub build) ---------------
+
+export pure circuit voucherDigest(contractAddr: ContractAddress, channelId: Field, cumulative: Uint<128>, receiptHead: Field): Vector<5, Field> {
+  return [voucherDomain(), contractTagOf(contractAddr), channelId, cumulative as Field, receiptHead];
+}
+
+// Opens the channel secret and hidden state from the caller's witnesses.
+circuit openState(id: Field, ch: ShieldedChannel): [ChannelState, Field] {
+  const s = channelSecret(id);
+  assert(disclose(secretCommitOf(s)) == ch.secretCommit, "bad channel secret");
+  const st = channelState(id);
+  assert(disclose(stateCommitOf(st, s, ch.seq)) == ch.stateCommit, "bad state opening");
+  return [st, s];
+}
+
+circuit openPayout(id: Field, ch: ShieldedChannel, s: Field): ZswapCoinPublicKey {
+  const k = payoutKey(id);
+  assert(disclose(keyCommitOf(k, s, 1)) == ch.payoutCommit, "bad payout key");
+  return k;
+}
+
+circuit openRefund(id: Field, ch: ShieldedChannel): ZswapCoinPublicKey {
+  const k = refundKey(id);
+  assert(disclose(refundCommitOf(k, refundSalt(id))) == ch.refundCommit, "bad refund key");
+  return k;
+}
+
+circuit heldCoin(id: Field, st: ChannelState): QualifiedShieldedCoinInfo {
+  return QualifiedShieldedCoinInfo {
+    nonce: st.coinNonce, color: tokenColor, value: (st.deposited - st.claimed) as Uint<128>, mt_index: coinIndex(id)
+  };
+}
+
+// ---- encrypted records --------------------------------------------------------
+
+circuit recordDomain(): Field {
+  return transientHash<Bytes<32>>(pad(32, "x402:midnight:batch:record"));
+}
+
+circuit recordKey(r: JubjubScalar, p: JubjubPoint): Field {
+  const shared = ecMul(p, r);
+  return transientHash<Vector<3, Field>>([recordDomain(), jubjubPointX(shared), jubjubPointY(shared)]);
+}
+
+circuit seal(k: Field, m: Vector<10, Field>): Vector<10, Field> {
+  const d = domainOf(pad(32, "x402:midnight:batch:keystream"));
+  return map((x: Field, i: Field): Field => x + transientHash<Vector<3, Field>>([d, k, i]), m,
+    [0 as Field, 1 as Field, 2 as Field, 3 as Field, 4 as Field, 5 as Field, 6 as Field, 7 as Field, 8 as Field, 9 as Field]);
+}
+
+// Auditor record:  [action, amount moved, deposited, claimed, cumulative, receiptHead, k0, k1, k2, k3]
+//   open:          k = payoutKey lo, payoutKey hi, refundKey lo, refundKey hi (full keys, 16-byte LE halves)
+//   claim, closeByPayee:  k = transientHash(payoutKey) (the key this call paid), 0, 0, 0
+//   finalizeExit:         k = transientHash(refundKey) (the key this call paid), 0, 0, 0
+//   topUp, startExit:     k = 0, 0, 0, 0
+// Party record:    [action, deposited, claimed, receiptHead, coinNonce, channelSecret, cumulative, 0, 0, 0]
+//   coinNonce = degradeToTransient(nonce): lossless because channel coin nonces are
+//   canonical field encodings (sendShielded evolves them via upgradeFromTransient; open
+//   asserts the deposit nonce round-trips).
+// Actions: 1 open, 2 claim, 3 exit started, 4 closed (refund paid), 5 topped up,
+//          6 closed by payee (remainder RefundPending).
+// Every state change writes the auditor record (FR-20). Funder and payee records are
+// written where the hidden channel state changes (open, topUp, claim, closeByPayee):
+// startExit and finalizeExit change nothing a party cannot derive (seq is public; the
+// refund lands in the funder's own wallet). Separate circuits, not a flag: a ZK circuit pays for
+// both branches of an `if`.
+circuit recordBase(id: Field, seq: Uint<32>, r: JubjubScalar): Field {
+  const base = transientHash<Vector<3, Field>>([domainOf(pad(32, "x402:midnight:batch:record-base")), id, seq as Field]);
+  ephemerals.insert(disclose(base), disclose(ecMulGenerator(r)));
+  return base;
+}
+
+// The ledger key of one recipient's record (0 auditor, 1 funder, 2 payee).
+circuit recordSlot(base: Field, who: Field): Field {
+  return transientHash<Vector<3, Field>>([domainOf(pad(32, "x402:midnight:batch:record-slot")), base, who]);
+}
+
+circuit writeAudit(base: Field, r: JubjubScalar, action: Field, amount: Uint<128>, st: ChannelState,
+                   cumulative: Uint<128>, keys: Vector<4, Field>): [] {
+  const audit: Vector<10, Field> = [action, amount as Field, st.deposited as Field, st.claimed as Field, cumulative as Field,
+    st.receiptHead, keys[0], keys[1], keys[2], keys[3]];
+  records.insert(disclose(recordSlot(base, 0 as Field)), disclose(seal(recordKey(r, auditorKey), audit)));
+}
+
+circuit writeParties(base: Field, r: JubjubScalar, ch: ShieldedChannel, action: Field, st: ChannelState,
+                     cumulative: Uint<128>, s: Field): [] {
+  const party: Vector<10, Field> = [action, st.deposited as Field, st.claimed as Field, st.receiptHead,
+    degradeToTransient(st.coinNonce), s, cumulative as Field, 0 as Field, 0 as Field, 0 as Field];
+  records.insert(disclose(recordSlot(base, 1 as Field)), disclose(seal(recordKey(r, ch.funderEnc), party)));
+  records.insert(disclose(recordSlot(base, 2 as Field)), disclose(seal(recordKey(r, ch.payeeEnc), party)));
+}
+
+circuit digestOf(k: ZswapCoinPublicKey): Vector<4, Field> {
+  return [keyDigestOf(k), 0 as Field, 0 as Field, 0 as Field];
+}
+
+circuit emitSeq(name: Bytes<32>, id: Field, seq: Uint<32>): [] {
+  emit(Misc { name: name, payload: Bytes[
+    eventVersion(), ...(id as Bytes<32>), ...(seq as Bytes<4>), ...default<Bytes<219>>
+  ] });
+}
+
+// ---- entry points ---------------------------------------------------------------
+
+// Funder's wallet: deposits `coin` (a contract-owned output it funds) and registers
+// the channel. The coin's description and the party keys stay private.
+export circuit open(
+  nonce: Field,
+  voucherKey: JubjubPoint,
+  payeeAuth: Bytes<32>,
+  funderEnc: JubjubPoint,
+  payeeEnc: JubjubPoint,
+  coin: ShieldedCoinInfo,
+  disputeWindow: Uint<64>
+): Field {
+  const funderAuth = disclose(funderAuthOf(funderSecret()));
+  const id = channelIdOf(funderAuth, disclose(payeeAuth), disclose(nonce));
+  assert(!channels.member(id), "channel exists");
+  assert(disclose(coin.color == tokenColor), "wrong token");
+  assert(disclose(coin.value > 0), "zero deposit");
+  // The party records carry the nonce as a field (degradeToTransient): a nonce that does not
+  // survive the round trip would leave the payee unable to open the state (review H-1).
+  assert(disclose(upgradeFromTransient(degradeToTransient(coin.nonce)) == coin.nonce), "non-canonical coin nonce");
+  assert(disclose(disputeWindow) > 0, "zero dispute window");
+  // SR-13 (review S-1): a weak record key would expose that party's records.
+  assert(!disclose(isIdentity(funderEnc)), "funder record key is the identity");
+  assert(!disclose(hasSmallOrder(funderEnc)), "funder record key has small order");
+  assert(!disclose(isIdentity(payeeEnc)), "payee record key is the identity");
+  assert(!disclose(hasSmallOrder(payeeEnc)), "payee record key has small order");
+  receiveShielded(disclose(coin));
+  const s = channelSecret(id);
+  const payout = payoutKey(id);
+  const refund = refundKey(id);
+  const st = ChannelState { deposited: coin.value, claimed: 0, receiptHead: 0 as Field, coinNonce: coin.nonce };
+  const ch = ShieldedChannel {
+    voucherKey: disclose(voucherKey), funderAuth: funderAuth, payeeAuth: disclose(payeeAuth),
+    secretCommit: disclose(secretCommitOf(s)), payoutCommit: disclose(keyCommitOf(payout, s, 1)),
+    refundCommit: disclose(refundCommitOf(refund, refundSalt(id))),
+    stateCommit: disclose(stateCommitOf(st, s, 0)), funderEnc: disclose(funderEnc), payeeEnc: disclose(payeeEnc),
+    disputeWindow: disclose(disputeWindow), exitDeadline: 0, status: ChannelStatus.Open, seq: 0
+  };
+  channels.insert(id, ch);
+  const ph = halves(payout.bytes);
+  const rh = halves(refund.bytes);
+  const r = ephemeralScalar();
+  const base = recordBase(id, 0, r);
+  writeAudit(base, r, 1 as Field, coin.value, st, 0, [ph[0], ph[1], rh[0], rh[1]]);
+  writeParties(base, r, ch, 1 as Field, st, 0, s);
+  emitSeq(pad(32, "x402mb/ChannelOpened"), id, 0);
+  return id;
+}
+
+// Funder's wallet: adds `coin` to the channel. The deposit is merged with the channel
+// coin in the same transaction (mergeCoinImmediate), so the channel still holds one
+// coin. A fully drained channel (deposited == claimed) has no coin to merge into and
+// cannot be topped up: open a new channel instead.
+export circuit topUp(channelId: Field, coin: ShieldedCoinInfo): [] {
+  const id = disclose(channelId);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(disclose(funderAuthOf(funderSecret())) == ch.funderAuth, "not the funder");
+  assert(ch.status == ChannelStatus.Open, "channel not open");
+  assert(disclose(coin.color == tokenColor), "wrong token");
+  assert(disclose(coin.value > 0), "zero top-up");
+  const [st, s] = openState(id, ch);
+  assert(disclose(st.deposited > st.claimed), "channel drained");
+  receiveShielded(disclose(coin));
+  const merged = mergeCoinImmediate(disclose(heldCoin(id, st)), disclose(coin));
+  const next = ChannelState { ...st, deposited: (st.deposited + coin.value) as Uint<128>, coinNonce: merged.nonce };
+  const seq = (ch.seq + 1) as Uint<32>;
+  channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(next, s, seq)), seq: seq });
+  const r = ephemeralScalar();
+  const base = recordBase(id, seq, r);
+  writeAudit(base, r, 5 as Field, coin.value, next, st.claimed, [0 as Field, 0 as Field, 0 as Field, 0 as Field]);
+  writeParties(base, r, ch, 5 as Field, next, st.claimed, s);
+  emitSeq(pad(32, "x402mb/ToppedUp"), id, seq);
+}
+
+// Anyone holding the state opening (the payee, or a facilitator the payee delegated
+// this one channel to) settles a voucher. The delta goes only to the committed payout
+// key; the change coin stays with the contract under a fresh commitment.
+export circuit claim(channelId: Field, cumulative: Uint<128>, receiptHead: Field, sig: JubjubSchnorrSignature): [] {
+  const id = disclose(channelId);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  // SR-12 (review M-1): refused while Exiting; during an exit the payee settles with
+  // closeByPayee (payee secret), so the funder has no transaction that touches the channel.
+  assert(ch.status == ChannelStatus.Open, "channel not open");
+  const [st, s] = openState(id, ch);
+  const payout = openPayout(id, ch, s);
+  assert(disclose(jubjubSchnorrVerify<5>(voucherDigest(kernel.self(), id, cumulative, receiptHead), sig, ch.voucherKey)), "bad voucher signature");
+  assert(disclose(st.claimed < cumulative), "cumulative not above claimed");
+  assert(disclose(cumulative <= st.deposited), "cumulative above deposit");
+  const sent = sendShielded(disclose(heldCoin(id, st)), left<ZswapCoinPublicKey, ContractAddress>(disclose(payout)),
+    disclose((cumulative - st.claimed) as Uint<128>));
+  const next = ChannelState {
+    deposited: st.deposited, claimed: cumulative, receiptHead: receiptHead,
+    coinNonce: disclose(sent.change.is_some) ? sent.change.value.nonce : default<Bytes<32>>
+  };
+  const seq = (ch.seq + 1) as Uint<32>;
+  channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(next, s, seq)), seq: seq });
+  const r = ephemeralScalar();
+  const base = recordBase(id, seq, r);
+  writeAudit(base, r, 2 as Field, (cumulative - st.claimed) as Uint<128>, next, cumulative, digestOf(payout));
+  writeParties(base, r, ch, 2 as Field, next, cumulative, s);
+  emitSeq(pad(32, "x402mb/Claimed"), id, seq);
+}
+
+// Payee's wallet: cooperative close. With cumulative > claimed the final voucher is
+// verified and its delta paid to the payout key; with cumulative == claimed nothing is
+// paid and no signature is checked. The remainder stays in the contract as the channel
+// coin, status RefundPending, until the funder withdraws it with finalizeExit (a
+// shielded payout only reaches a wallet that can decrypt it, SPEC FR-23).
+export circuit closeByPayee(channelId: Field, cumulative: Uint<128>, receiptHead: Field, sig: JubjubSchnorrSignature): [] {
+  const id = disclose(channelId);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(disclose(payeeAuthOf(payeeSecret())) == ch.payeeAuth, "not the payee");
+  assert(ch.status == ChannelStatus.Open || ch.status == ChannelStatus.Exiting, "channel closed");
+  const [st, s] = openState(id, ch);
+  const payout = openPayout(id, ch, s);
+  assert(disclose(cumulative >= st.claimed), "cumulative below claimed");
+  assert(disclose(cumulative <= st.deposited), "cumulative above deposit");
+  const settles = disclose(cumulative > st.claimed);
+  const head = settles ? receiptHead : st.receiptHead;
+  const nonce = settleFinal(id, ch, st, payout, cumulative, head, sig, settles);
+  const next = ChannelState { deposited: st.deposited, claimed: cumulative, receiptHead: head, coinNonce: nonce };
+  const seq = (ch.seq + 1) as Uint<32>;
+  channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(next, s, seq)), seq: seq,
+    status: ChannelStatus.RefundPending });
+  const r = ephemeralScalar();
+  const base = recordBase(id, seq, r);
+  writeAudit(base, r, 6 as Field, (cumulative - st.claimed) as Uint<128>, next, cumulative, digestOf(payout));
+  writeParties(base, r, ch, 6 as Field, next, cumulative, s);
+  emitSeq(pad(32, "x402mb/RefundPending"), id, seq);
+}
+
+// closeByPayee's optional final settlement; returns the surviving channel-coin nonce.
+circuit settleFinal(id: Field, ch: ShieldedChannel, st: ChannelState, payout: ZswapCoinPublicKey, cumulative: Uint<128>,
+                    head: Field, sig: JubjubSchnorrSignature, settles: Boolean): Bytes<32> {
+  if (settles) {
+    assert(disclose(jubjubSchnorrVerify<5>(voucherDigest(kernel.self(), id, cumulative, head), sig, ch.voucherKey)), "bad voucher signature");
+    const sent = sendShielded(disclose(heldCoin(id, st)), left<ZswapCoinPublicKey, ContractAddress>(disclose(payout)),
+      disclose((cumulative - st.claimed) as Uint<128>));
+    return disclose(sent.change.is_some) ? sent.change.value.nonce : default<Bytes<32>>;
+  }
+  return st.coinNonce;
+}
+
+// Funder: starts the exit. The deadline is public (timing), the state is not.
+export circuit startExit(channelId: Field, exitDeadline: Uint<64>): [] {
+  const id = disclose(channelId);
+  const deadline = disclose(exitDeadline);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(disclose(funderAuthOf(funderSecret())) == ch.funderAuth, "not the funder");
+  assert(ch.status == ChannelStatus.Open, "channel not open");
+  assert(deadline > ch.disputeWindow, "deadline not after dispute window");
+  assert(blockTimeLte((deadline - ch.disputeWindow) as Uint<64>), "dispute window too short");
+  const [st, s] = openState(id, ch);
+  const seq = (ch.seq + 1) as Uint<32>;
+  channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(st, s, seq)), seq: seq,
+    exitDeadline: deadline, status: ChannelStatus.Exiting });
+  const r = ephemeralScalar();
+  writeAudit(recordBase(id, seq, r), r, 3 as Field, 0, st, st.claimed, [0 as Field, 0 as Field, 0 as Field, 0 as Field]);
+  emitSeq(pad(32, "x402mb/ExitStarted"), id, seq);
+}
+
+// After the exit deadline, or at any time once the payee closed (RefundPending): the
+// remainder goes to the committed refund key, whoever submits (invariant 3). Building it
+// needs the state opening and the refund key (the funder in practice) and, to reach the
+// funder's wallet, the funder's coin encryption key. No funder-auth hash (row budget;
+// authorizes nothing the commitments don't).
+export circuit finalizeExit(channelId: Field): [] {
+  const id = disclose(channelId);
+  assert(channels.member(id), "unknown channel");
+  const ch = channels.lookup(id);
+  assert(ch.status == ChannelStatus.Exiting || ch.status == ChannelStatus.RefundPending, "channel not exiting");
+  if (ch.status == ChannelStatus.Exiting) {
+    assert(blockTimeGte(ch.exitDeadline), "exit deadline not reached");
+  }
+  const [st, s] = openState(id, ch);
+  const refundTo = openRefund(id, ch);
+  const refund = (st.deposited - st.claimed) as Uint<128>;
+  if (disclose(refund > 0)) {
+    sendShielded(disclose(heldCoin(id, st)), left<ZswapCoinPublicKey, ContractAddress>(disclose(refundTo)), disclose(refund));
+  }
+  const closed = ChannelState { ...st, coinNonce: default<Bytes<32>> };
+  const seq = (ch.seq + 1) as Uint<32>;
+  channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(closed, s, seq)), seq: seq,
+    status: ChannelStatus.Closed });
+  const r = ephemeralScalar();
+  writeAudit(recordBase(id, seq, r), r, 4 as Field, refund, closed, st.claimed, digestOf(refundTo));
+  emitSeq(pad(32, "x402mb/ChannelClosed"), id, seq);
+}

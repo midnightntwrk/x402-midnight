@@ -1,0 +1,21 @@
+// Channel contract, Jubjub build (default): Schnorr over the native embedded curve.
+//   jubjubSchnorrVerify<#N>(msg: Vector<N, Field>, signature: JubjubSchnorrSignature, pk: JubjubPoint): Boolean
+//   (asserts pk is not the identity) -- compiler source LFDT-Minokawa/compact v0.35.0
+// Signed message: Vector<5, Field> = [domain, contractTag, channelId, cumulative, receiptHead].
+pragma language_version >= 0.27;
+
+import CompactStandardLibrary;
+
+type VoucherKey = JubjubPoint;
+type VoucherSig = JubjubSchnorrSignature;
+type VoucherMsg = Vector<5, Field>;
+
+export pure circuit voucherDigest(contractAddr: ContractAddress, channelId: Field, cumulative: Uint<128>, receiptHead: Field): VoucherMsg {
+  return [voucherDomain(), contractTagOf(contractAddr), channelId, cumulative as Field, receiptHead];
+}
+
+circuit verifyVoucher(msg: VoucherMsg, sig: VoucherSig, key: VoucherKey): Boolean {
+  return jubjubSchnorrVerify<5>(msg, sig, key);
+}
+
+include "channel-core";

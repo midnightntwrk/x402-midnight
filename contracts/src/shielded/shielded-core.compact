@@ -1,0 +1,99 @@
+// Shared by channel-shielded-jubjub.compact (the deployed contract) and
+// shielded-pure.compact (pure helpers TypeScript calls to check openings, kept out
+// of the deployed contract so it stays at 7 exported circuits, SPEC rule 9).
+//
+// Commitments use Poseidon (transientHash / transientCommit): ~150 rows instead of
+// ~3.9k for SHA-256 persistentHash. Approved for the PoC. PRODUCTION CAVEAT: the
+// ledger holds these commitments for the life of a channel; if transientHash ever
+// changed across a network upgrade they could no longer be opened and the channel's
+// funds would be stranded. Production needs a stability guarantee for transientHash
+// or a migration path. Auth hashes stay persistentHash (SPEC rule 6).
+
+export enum ChannelStatus { Open, Exiting, Closed, RefundPending }
+
+export struct ChannelState {
+  deposited: Uint<128>;
+  claimed: Uint<128>;
+  receiptHead: Field;
+  // The channel coin: color = tokenColor, value = deposited - claimed (zero bytes once drained).
+  coinNonce: Bytes<32>;
+}
+
+circuit voucherDomain(): Field {
+  return transientHash<Bytes<32>>(pad(32, "x402:midnight:batch:voucher"));
+}
+
+// ---- helpers -------------------------------------------------------------------
+
+pure circuit eventVersion(): Uint<8> { return 1; }
+
+circuit funderAuthOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "x402:midnight:batch:funder-auth"), secret]);
+}
+
+circuit payeeAuthOf(secret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "x402:midnight:batch:payee-auth"), secret]);
+}
+
+circuit domainOf(tag: Bytes<32>): Field {
+  return transientHash<Bytes<32>>(tag);
+}
+
+// Domain tags (SR-14): every Poseidon input starts with a tag naming its purpose. The
+// channel-id and contract-tag tags are the unshielded build's, so voucher messages stay
+// identical across the Jubjub builds.
+circuit channelIdOf(funderAuth: Bytes<32>, payeeAuth: Bytes<32>, nonce: Field): Field {
+  return transientHash<[Field, Bytes<32>, Bytes<32>, Field]>([domainOf(pad(32, "x402:midnight:batch:channel-id")), funderAuth, payeeAuth, nonce]);
+}
+
+circuit contractTagOf(addr: ContractAddress): Field {
+  return transientHash<[Field, ContractAddress]>([domainOf(pad(32, "x402:midnight:batch:contract-tag")), addr]);
+}
+
+circuit secretCommitOf(s: Field): Field {
+  return transientHash<Vector<2, Field>>([domainOf(pad(32, "x402:midnight:batch:chan-secret")), s]);
+}
+
+circuit stateSalt(s: Field, seq: Uint<32>): Field {
+  return transientHash<Vector<3, Field>>([domainOf(pad(32, "x402:midnight:batch:state-salt")), s, seq as Field]);
+}
+
+circuit keySalt(s: Field, role: Uint<8>): Field {
+  return transientHash<Vector<3, Field>>([domainOf(pad(32, "x402:midnight:batch:key-salt")), s, role as Field]);
+}
+
+circuit stateCommitOf(st: ChannelState, s: Field, seq: Uint<32>): Field {
+  return transientCommit<ChannelState>(st, stateSalt(s, seq));
+}
+
+circuit keyCommitOf(k: ZswapCoinPublicKey, s: Field, role: Uint<8>): Field {
+  return transientCommit<ZswapCoinPublicKey>(k, keySalt(s, role));
+}
+
+// SR-15 (review L-2): the refund key's commitment is salted with a value only the funder
+// holds (not the channel secret, which the payee and its delegates hold), so they cannot
+// test refund-key guesses against it.
+circuit refundCommitOf(k: ZswapCoinPublicKey, funderSalt: Field): Field {
+  return transientCommit<ZswapCoinPublicKey>(k, transientHash<Vector<2, Field>>([domainOf(pad(32, "x402:midnight:batch:refund-salt")), funderSalt]));
+}
+
+// SR-13 (review S-1): record keys must be prime-order points. Jubjub's cofactor is 8, so
+// 8P is the identity exactly when P is the identity or has small order.
+circuit isIdentity(p: JubjubPoint): Boolean {
+  return jubjubPointX(p) == (0 as Field) && jubjubPointY(p) == (1 as Field);
+}
+
+circuit hasSmallOrder(p: JubjubPoint): Boolean {
+  const p2 = ecAdd(p, p);
+  const p4 = ecAdd(p2, p2);
+  return isIdentity(ecAdd(p4, p4));
+}
+
+// Little-endian halves of 32 bytes as two Fields (each < 2^128). ~9.6k rows: open only.
+circuit halves(b: Bytes<32>): Vector<2, Field> {
+  return [(slice<16>(b, 0) as Uint<128>) as Field, (slice<16>(b, 16) as Uint<128>) as Field];
+}
+
+circuit keyDigestOf(k: ZswapCoinPublicKey): Field {
+  return transientHash<[Field, ZswapCoinPublicKey]>([domainOf(pad(32, "x402:midnight:batch:key-digest")), k]);
+}
