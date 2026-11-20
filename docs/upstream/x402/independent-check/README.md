@@ -23,11 +23,12 @@ python3 -I docs/upstream/x402/independent-check/verify_jubjub_vectors.py \
   - the reduction of a hash into a Jubjub scalar, which ZKIR 3.1 emits as `jubjub_scalar_from_native` (reduce mod r).
 - **Compact's field representation** of byte arrays, `Bytes<32>` and `ContractAddress`.
 - **The Schnorr check of `jubjubSchnorrVerify`:**
-  - taken from the ZKIR that compactc 0.35.0 emits for a probe contract (`compile_probe/`; ZKIR 3.1 with
-    `--feature-zkir-v3`, which this project uses, and ZKIR 2 for comparison);
+  - taken from the ZKIR that compactc emits for a probe contract (`compile_probe/`; ZKIR 3.1, captured with 0.35.0
+    and `--feature-zkir-v3`, and ZKIR 2 for comparison). Compactc 0.36.1, which emits ZKIR 3.1 only, emits the
+    same `check` circuit byte for byte (2026-11-20);
   - the stdlib's body is compiled into compactc and is not in the Rust sources.
 
-**What it checks** (`run-v0.3.txt`: 157 passed, 0 failed, 2026-10-21; `run-v0.2.txt`, 148, is the v0.2 file's run). The binding's own formulas come from the
+**What it checks** (`run-v0.3-2026-11-20.txt`: 157 passed, 0 failed, on contract revision v0.3.0; `run-v0.3.txt`, the same 157 on 2026-10-21; `run-v0.2.txt`, 148, is the v0.2 file's run). The binding's own formulas come from the
 specification:
 
 - **Jubjub:**
@@ -63,6 +64,25 @@ checks. A copy with a rid hash and the rid receipt step's head changed fails exa
 - The Poseidon MDS security checks of the Sage script were not reimplemented; the first candidate it would produce
   equals Midnight's matrix.
 
+## P-256 with OpenSSL
+
+`openssl/check_p256.py` checks the P-256 section with the `openssl` command-line tool: each voucher's signature
+verifies with `openssl pkeyutl -verify` over the digest as given (no prehash, like the contract's
+`secp256r1EcdsaVerify`), each invalid case is refused, and SHA-256 of each digest preimage is its digest.
+
+```bash
+python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py \
+  docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
+# expected: "== 8 passed, 0 failed" (run-openssl-v0.3-2026-11-20.txt, OpenSSL 4.1.0)
+```
+
+## In the contract's own claim circuit
+
+`bench/src/x402-vectors.ts --check <vectors>` regenerates every value from the current build and runtime, reuses
+the file's Jubjub signatures (each only for the digest it was committed with), claims every voucher in the real
+`claim` circuit, refuses both invalid cases there, and exits 1 unless the output equals the file
+(`run-circuit-v0.3-2026-11-20.txt`: identical, on contract revision v0.3.0).
+
 ## Against Midnight's own Rust implementation (the check a Midnight engineer runs)
 
 The Python verifier reimplements Midnight's primitives from their source. The stronger check computes every
@@ -74,7 +94,8 @@ signature check. It never reimplements a primitive.
 # Rust 1.95 (rust/rust-toolchain.toml pins it); the first build fetches midnight-ledger at the pinned revision
 cd docs/upstream/x402/independent-check/rust
 cargo run --release -- ../../specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
-# expected: "== 115 passed, 0 failed", exit status 0 (run-rust-v0.3.txt; 110 for the v0.2 file, run-rust-v0.2.txt)
+# expected: "== 115 passed, 0 failed", exit status 0 (run-rust-v0.3-2026-11-20.txt at ledger-9.1.0.2; run-rust-v0.3.txt
+# at the earlier revision; 110 for the v0.2 file, run-rust-v0.2.txt)
 ```
 
 What it computes with Midnight's code:
@@ -87,9 +108,10 @@ What it computes with Midnight's code:
 | Jubjub voucher signatures (valid and invalid) | `transient_crypto::schnorr::verify`, plus the compiled `jubjubSchnorrVerify<5>` equation rebuilt from `EmbeddedGroupAffine` / `EmbeddedFr` under both ZKIR 3.1 and ZKIR 2 scalar conversion; all three must agree |
 | Encrypted records | `EmbeddedGroupAffine` for `r·G` and `s·R`, `transient_hash` for the record base, slot, key and keystream; every record decrypts to its plaintext |
 
-**Which revision.** `midnight-ledger` rev `a3b17c6` (2026-09-14): transient-crypto 4.0.0, base-crypto 1.1.0 and
-coin-structure 3.0.0, with `Cargo.lock` seeded from that revision's workspace lock (midnight-circuits 7.2.4,
-midnight-curves 0.3.1). An engineer checking another ledger release changes the `rev` in `rust/Cargo.toml`, or
+**Which revision.** `midnight-ledger` tag `ledger-9.1.0.2` (`055e413`, 2026-11-16), the source of
+`@midnightntwrk/ledger-v9` 1.0.2: transient-crypto 3.1.0, base-crypto 1.1.1 and coin-structure 3.0.1, with
+`Cargo.lock` seeded from that tag's workspace lock (midnight-circuits 7.3.0, midnight-curves 0.3.1). The earlier
+runs used rev `a3b17c6` (2026-09-14; midnight-circuits 7.2.4) and passed the same 115 checks. An engineer checking another ledger release changes the `rev` in `rust/Cargo.toml`, or
 points the three dependencies at a local clone with `path =`, and runs it again.
 
 **Not covered by Midnight's crates.** These use no Midnight primitive and are covered by the Python verifier and

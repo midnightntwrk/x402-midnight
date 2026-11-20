@@ -20,10 +20,10 @@ those primitives itself.
 
 | Crate | Version | Source |
 |---|---|---|
-| `midnight-transient-crypto` | 4.0.0 | `midnightntwrk/midnight-ledger` rev `a3b17c6a5ef632790f78e7b44bef5e4ab232dbf4` (2026-09-14) |
-| `midnight-base-crypto` | 1.1.0 | same rev |
-| `midnight-coin-structure` | 3.0.0 | same rev |
-| `midnight-circuits` (Poseidon) | 7.2.4 | crates.io, pinned by `Cargo.lock` |
+| `midnight-transient-crypto` | 3.1.0 | `midnightntwrk/midnight-ledger` tag `ledger-9.1.0.2`, rev `055e413da8dca271a8a636544ea85f705936351d` (2026-11-16; the source of `@midnightntwrk/ledger-v9` 1.0.2) |
+| `midnight-base-crypto` | 1.1.1 | same rev |
+| `midnight-coin-structure` | 3.0.1 | same rev |
+| `midnight-circuits` (Poseidon) | 7.3.0 | crates.io, pinned by `Cargo.lock` |
 | `midnight-curves` (BLS12-381, Jubjub) | 0.3.1 | crates.io, pinned by `Cargo.lock` |
 
 `Cargo.lock` starts from the lock file of the midnight-ledger workspace at that revision,
@@ -100,8 +100,8 @@ The **encoding of hash inputs** follows the code path the Compact runtime takes 
 - **The body of `jubjubSchnorrVerify` itself.** The Compact stdlib compiles that body into
   `compactc`, and it is not in the Rust sources. This program checks the vectors two ways:
   - against Midnight's Rust library verifier (`transient_crypto::schnorr`);
-  - against the challenge and verification equation read from the ZKIR that compactc 0.35.0
-    emits (`independent-check/compile_probe/`).
+  - against the challenge and verification equation read from the ZKIR that compactc emits
+    (`independent-check/compile_probe/`; 0.35.0 and 0.36.1 emit it identically).
 
   Both accept the valid vouchers and reject the invalid ones. The library verifier is
   slightly stricter: it also rejects an identity announcement.
