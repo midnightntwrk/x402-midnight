@@ -28,9 +28,9 @@ import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   SimChain, contractProviders, deriveAddresses, networkChannelOps, unshieldedChainState, indexerEventSource, ledgerChannelRegistry,
   type ChainState, type ChannelOps, type ChannelRegistry, type ChainWallet, type TxOutcome,

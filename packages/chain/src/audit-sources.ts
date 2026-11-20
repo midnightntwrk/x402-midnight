@@ -3,13 +3,14 @@
  * reads events or ledger fields itself). The indexer implementation serves the CLI and the
  * audit-viewer web page; the simulator implementation serves tests. Read-only: no wallet.
  */
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { contractModule, type BuildName } from '@mn-x402/contracts/channel';
 import { shieldedModule as SJ } from '@mn-x402/contracts/shielded';
 import { unshieldedChainState, indexerEventSource, ledgerChannelRegistry, type ObservedEvent, type ChannelRegistry } from './chain-state.js';
 import { indexerShieldedAccess, shieldedAuditLog, type AuditedEvent, type SimShieldedChain } from './shielded.js';
 import type { SimChain } from './channel-ops.js';
 import type { NetworkConfig } from './config.js';
+import { readContractState } from './providers.js';
 
 export type Custody = 'unshielded' | 'shielded';
 export interface ContractKind { readonly custody: Custody; readonly build: BuildName }
@@ -44,7 +45,7 @@ export function indexerAuditSources(config: Pick<NetworkConfig, 'indexerHttp' | 
   const pdp = indexerPublicDataProvider(config.indexerHttp, config.indexerWs);
   return {
     async detect(address) {
-      const cs: any = await pdp.queryContractState(address);
+      const cs: any = await readContractState(pdp, address);
       return cs ? detectKind(cs.data) : undefined;
     },
     unshieldedHistory: (address) => replay(indexerEventSource(pdp, address), address),

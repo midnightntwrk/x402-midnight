@@ -11,7 +11,7 @@ import {
 } from '@mn-x402/sdk';
 
 export const SCHEME = 'batch-settlement';
-/** `midnight:undeployed` (local devnet) and `midnight:stagenet`: usable, not conformant references. */
+/** `midnight:undeployed` (local devnet, not a conformant reference) and `midnight:preprod`. */
 export const NETWORKS = NETWORK_IDS;
 export type MidnightNetwork = (typeof NETWORKS)[keyof typeof NETWORKS];
 export type Custody = 'unshielded' | 'shielded';

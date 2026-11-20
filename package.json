@@ -1,42 +1,33 @@
 {
-  "name": "mn-x402-channels",
+  "name": "x402-midnight",
   "private": true,
   "type": "module",
-  "description": "Midnight network binding of the x402 batch-settlement scheme (PoC, ledger 9)",
+  "license": "Apache-2.0",
+  "description": "Midnight binding of the x402 batch-settlement scheme, with the enforced-audit extension: contracts, scheme packages for @x402/core, services, and the evidence harnesses.",
   "engines": {
-    "node": ">=22",
+    "node": ">=22.12",
     "npm": ">=11"
   },
   "workspaces": [
     "contracts",
     "packages/*",
-    "integrations/*",
     "services",
     "bench",
-    "demo",
-    "demo/story"
+    "m3"
   ],
   "scripts": {
     "lint:auth": "bash scripts/check-forbidden.sh",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "devnet:up": "docker compose -f devnet/compose.yml up -d --wait",
-    "devnet:down": "docker compose -f devnet/compose.yml down -v",
-    "devnet:logs": "docker compose -f devnet/compose.yml logs -f --tail=100",
-    "shim:verify": "node scripts/shim-pins.mjs --check",
-    "story": "npm run story --workspace demo/story --",
-    "passport:sync": "node vendor/passport/sync.mjs",
-    "passport:local": "node --import tsx scripts/passport-local.ts",
-    "passport:reset": "node --import tsx scripts/passport-reset.ts",
-    "passport:stagenet": "node --import tsx scripts/passport-local.ts --network stagenet",
-    "passport:check": "node --import tsx scripts/passport-check.ts",
-    "passport:inspect": "node --import tsx scripts/passport-inspect.ts"
+    "devnet:stop": "docker compose -f devnet/compose.yml stop",
+    "devnet:logs": "docker compose -f devnet/compose.yml logs -f --tail=100"
   },
   "overrides": {
-    "@midnight-ntwrk/compact-runtime": "0.20.0",
-    "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
-    "@midnightntwrk/onchain-runtime-v4": "4.0.0-rc.4",
-    "@midnight-ntwrk/compact-js": "3.0.0-rc.3"
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2",
+    "@midnight-ntwrk/compact-js": "3.0.2"
   },
   "packageManager": "npm@11.21.0"
 }

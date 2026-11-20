@@ -1,15 +1,18 @@
-# Local ledger-9 devnet: node + indexer + ZKIR 3.1 proof server.
-# Node + indexer are the pair upstream midnight-js testkit-js runs
-# (env/devnet.env). Neither indexer 4.4.0-rc.2 nor rc.5 can follow node
-# 2.1.0-rc.4 ("cannot find the block header for block 0x00…00"), so the node
-# stays on 2.1.0-beta.1 (ledger-9.1.0.0-rc.4). The indexer is ghcr-only and
-# needs `docker login ghcr.io` with a read:packages token. Record any tag
-# change in README.md.
-name: mn-x402-devnet
+# Local ledger-9 devnet for x402-midnight: node, indexer and proof server at the release set
+# (node 2.1.101, ledger 9.1.0.1; indexer 4.4.101; proof server 9.0.2), the versions upstream
+# midnight-js testkit-js runs (testkit-js/env/devnet.env).
+#
+# Its own compose project, ports and volumes, so it never touches another project's devnet:
+#   node 19944, indexer 18088, proof server 16300; volumes x402-midnight-devnet_{node,indexer}.
+# The node and indexer images are on ghcr.io (`docker login ghcr.io` with a read:packages token).
+#
+#   npm run devnet:up      start (and create on first use)
+#   npm run devnet:stop    stop, keeping the chain
+#   docker compose -f devnet/compose.yml down -v   delete the chain and its volumes
+name: x402-midnight-devnet
 
-# Bounded container logs. proof-server --verbose logs every proof's full
-# preimage: it reached 26 GB in about an hour of benchmarking and filled the
-# Docker VM disk (the node then stops: "Essential task storage-monitor failed").
+# Bounded container logs. The proof server must never run with --verbose: it logs every proof's
+# full preimage, witness secrets included (scripts/check-forbidden.sh fails the build if it does).
 x-logging: &bounded-logs
   driver: json-file
   options:
@@ -19,12 +22,14 @@ x-logging: &bounded-logs
 services:
   node:
     logging: *bounded-logs
-    image: ghcr.io/midnight-ntwrk/midnight-node:${MIDNIGHT_NODE_VERSION:-2.1.0-beta.1}
+    image: ghcr.io/midnight-ntwrk/midnight-node:${MIDNIGHT_NODE_VERSION:-2.1.101}
     ports:
-      - '9944:9944'
+      - '19944:9944'
     environment:
       CFG_PRESET: 'dev'
       SIDECHAIN_BLOCK_BENEFICIARY: '04bcf7ad3be7a5c790460be82a713af570f22e0f801f6659ab8e84a52be6969e'
+    volumes:
+      - node:/node/chain
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://localhost:9944/health']
       interval: 2s
@@ -34,9 +39,9 @@ services:
 
   indexer:
     logging: *bounded-logs
-    image: ghcr.io/midnight-ntwrk/indexer-standalone:${INDEXER_VERSION:-4.4.0-rc.5}
+    image: ghcr.io/midnight-ntwrk/indexer-standalone:${INDEXER_VERSION:-4.4.101}
     ports:
-      - '8088:8088'
+      - '18088:8088'
     environment:
       RUST_LOG: 'indexer=info,chain_indexer=info,indexer_api=info,wallet_indexer=info,indexer_common=info,fastrace_opentelemetry=off,warn'
       APP__INFRA__NODE__URL: 'ws://node:9944'
@@ -44,11 +49,13 @@ services:
       APP__INFRA__STORAGE__PASSWORD: 'indexer'
       APP__INFRA__PUB_SUB__PASSWORD: 'indexer'
       APP__INFRA__LEDGER_STATE_STORAGE__PASSWORD: 'indexer'
-      # Local-only placeholder secret (same value as upstream testkit).
+      # Local-only placeholder secret (the same value as upstream testkit-js).
       APP__INFRA__SECRET: '303132333435363738393031323334353637383930313233343536373839303132'
       APP__INFRA__SPO_NODE__BLOCKFROST_ID: 'dummy-not-using-spo'
-      # No SPO node locally; keep the spo-indexer subtask from exiting the process.
+      # No SPO node locally; keeps the spo-indexer subtask from exiting the process.
       APP__INFRA__SPO_NODE__RECONNECT_MAX_DELAY: '24h'
+    volumes:
+      - indexer:/data
     healthcheck:
       test: ['CMD-SHELL', 'cat /var/run/indexer-standalone/running']
       interval: 2s
@@ -61,26 +68,15 @@ services:
 
   proof-server:
     logging: *bounded-logs
-    image: midnightntwrk/proof-server:${PROOF_SERVER_VERSION:-9.0.0-rc.8}
-    # --job-capacity: rc.8's built-in default is 10 (not unlimited); a wallet
-    # proving several DUST spends at once overflowed it ("Job Queue full").
+    image: midnightntwrk/proof-server:${PROOF_SERVER_VERSION:-9.0.2}
+    # One proof server for contract circuits and the wallets' DUST proofs. --job-capacity: the wallet
+    # queues at most 10 requests per backend, but several wallets and the contract prover share it.
     command: ['midnight-proof-server --num-workers ${PROOF_WORKERS:-4} --job-capacity 100']
     ports:
-      - '6300:6300'
+      - '16300:6300'
     environment:
       RUST_BACKTRACE: 'full'
-    # No healthcheck: the 9.0.0-rc.8 image has no shell or curl. Probe from the
-    # host instead: GET :6300/health -> {"status":"ok"}, GET :6300/version.
 
-  # Stagenet only: Stagenet (node 2.0.0, older ledger-9 build) rejects DUST-spend
-  # proofs from proof-server 9.0.0-rc.8 with error 170 (InvalidDustSpendProof).
-  # Proofs from 9.0.0-rc.5 are accepted. The wallet's own proofs go here
-  # (MN_WALLET_PROOF_SERVER=http://localhost:6310); contract circuits (ZKIR 3.1)
-  # stay on rc.8 at :6300. Start with: docker compose -f devnet/compose.yml --profile stagenet up -d
-  proof-server-dust-stagenet:
-    logging: *bounded-logs
-    profiles: ['stagenet']
-    image: midnightntwrk/proof-server:9.0.0-rc.5_experimental
-    command: ['midnight-proof-server --num-workers 4']
-    ports:
-      - '6310:6300'
+volumes:
+  node:
+  indexer:

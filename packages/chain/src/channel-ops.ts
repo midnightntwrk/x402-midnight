@@ -5,12 +5,13 @@
  * private state holds that party's secret only (funder, payee, or none).
  */
 import path from 'node:path';
-import { submitCallTx, withContractScopedTransaction } from '@midnight-ntwrk/midnight-js-contracts';
+import { submitCallTx, withContractScopedTransaction } from '@midnightntwrk/midnight-js-contracts';
 import { MANAGED_DIR, type BuildName } from '@mn-x402/contracts/channel';
 import { ChannelSimulator } from '@mn-x402/contracts/simulator';
 import { witnesses, type ChannelPrivateState } from '@mn-x402/contracts/witnesses';
 import { PushEventSource, channelFromLedger, type EventSource, type ChannelRegistry } from './chain-state.js';
 import { contractProviders } from './providers.js';
+import { asLedgerTx } from './wallet.js';
 import { nodeErrorCode } from './fees.js';
 import type { ChainWallet } from './wallet.js';
 import { trapOutside } from './traps.js';
@@ -162,15 +163,16 @@ export async function networkChannelOps(opts: {
     wallet: opts.wallet, managedDir: path.join(opts.contractsSrc, MANAGED_DIR[opts.build]),
     name: `channel-${opts.build}-${opts.partyName}`, witnesses, stateDir: opts.stateDir,
   });
-  await cp.providers.privateStateProvider.setContractAddress(opts.contractAddress);
-  await cp.providers.privateStateProvider.set(opts.partyName, opts.party);
+  // midnight-js 5: private state is reached per contract.
+  const states = cp.providers.privateStateProvider.forContract(opts.contractAddress);
+  await states.set(opts.partyName, opts.party);
   return opsFrom(opts.contractAddress, async (circuitId, args) => {
     const before = cp.proveMs.length;
     try {
       const r: any = await submitCallTx(cp.providers, {
         compiledContract: cp.compiledContract, contractAddress: opts.contractAddress, circuitId, args, privateStateId: opts.partyName,
       } as any);
-      return { result: r.private.result, txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs[before] ?? NaN), outputs: unshieldedOutputsOf(r.public.tx) };
+      return { result: r.private.result, txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs[before] ?? NaN), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)) };
     } catch (e) {
       throw new TxFailedError(`${circuitId}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
     }
@@ -185,7 +187,7 @@ export async function networkChannelOps(opts: {
           results.push(c?.private?.result);
         }
       }, { scopeName: `${circuitId}-x${argsList.length}` });
-      return { txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs.slice(before).reduce((a, b) => a + b, 0)), outputs: unshieldedOutputsOf(r.public.tx), results };
+      return { txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs.slice(before).reduce((a, b) => a + b, 0)), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)), results };
     } catch (e) {
       throw new TxFailedError(`${circuitId} x${argsList.length}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
     }

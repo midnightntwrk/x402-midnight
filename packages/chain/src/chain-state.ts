@@ -17,6 +17,7 @@
  * settles against state it could not verify.
  */
 import { decodeIndexerEvent, contractModule, type BuildName, type ChannelEvent } from '@mn-x402/contracts/channel';
+import { readContractState } from './providers.js';
 
 export type ChannelStatus = 'Open' | 'Exiting' | 'Closed' | 'RefundPending';
 
@@ -292,7 +293,7 @@ export function channelFromLedger(id: bigint, ch: any): LedgerChannel {
 /** Registry over a contract's public ledger (one query per call). */
 export function ledgerChannelRegistry(publicDataProvider: any, build: BuildName, contractAddress: string): ChannelRegistry {
   const snapshot = async (id: bigint) => {
-    const cs: any = await publicDataProvider.queryContractState(contractAddress);
+    const cs: any = await readContractState(publicDataProvider, contractAddress);
     if (!cs) return undefined;
     const channels = contractModule(build).ledger(cs.data).channels;
     return channels.member(id) ? channelFromLedger(id, channels.lookup(id)) : undefined;

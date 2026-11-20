@@ -13,7 +13,7 @@
  * Internally the services keep bigints and the build name; only this module knows the wire.
  */
 import * as RT from '@midnight-ntwrk/compact-runtime';
-import { MidnightBech32m, UnshieldedAddress, ShieldedCoinPublicKey, mainnet } from '@midnight-ntwrk/wallet-sdk-address-format';
+import { MidnightBech32m, UnshieldedAddress, ShieldedCoinPublicKey, mainnet } from '@midnightntwrk/wallet-sdk-address-format';
 import type { BuildName } from '@mn-x402/contracts/channel';
 import { isAgentId, isRequestId, type RequestHashVersion } from './receipts.js';
 import { resentFrom } from './voucher.js';

@@ -5,15 +5,16 @@
  * wallet backend).
  */
 import { randomBytes } from 'node:crypto';
-import { validatePassword } from '@midnight-ntwrk/midnight-js-utils';
+import { validatePassword } from '@midnightntwrk/midnight-js-utils';
 import path from 'node:path';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
-import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
-import { CompiledContract } from '@midnight-ntwrk/midnight-js-protocol/compact-js';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
+import { levelPrivateStateProvider } from '@midnightntwrk/midnight-js-level-private-state-provider';
+import { CompiledContract } from '@midnightntwrk/midnight-js-protocol/v9/compact-js';
+import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import type { ChainWallet } from './wallet.js';
+import { TTL_SECONDS } from './config.js';
 
 export interface ContractProviders {
   readonly providers: any;
@@ -30,7 +31,6 @@ export async function contractProviders(opts: {
   stateDir: string;
 }): Promise<ContractProviders> {
   const { wallet, managedDir, name, witnesses, stateDir } = opts;
-  setNetworkId(wallet.config.networkId as any);
   const mod = await import(path.join(managedDir, 'contract/index.js'));
   // compact-js's combinators are typed per contract; this helper is generic, so
   // they are applied through an untyped alias.
@@ -45,7 +45,7 @@ export async function contractProviders(opts: {
   // them to the proof server with each request; the proof server runs on the same host.
   const zkConfigProvider = memoizeZk(new NodeZkConfigProvider<any>(managedDir));
   const proveMs: number[] = [];
-  const prover = httpClientProofProvider(wallet.config.proofServers.contract, zkConfigProvider as any);
+  const prover = httpClientProofProvider({ url: wallet.config.proofServers.contract, zkConfigProvider: zkConfigProvider as any });
   const proofProvider = new Proxy(prover as any, {
     get(t, p, r) {
       if (p !== 'proveTx') return Reflect.get(t, p, r);
@@ -66,8 +66,19 @@ export async function contractProviders(opts: {
     proofProvider,
     walletProvider: wallet.walletProvider,
     midnightProvider: wallet.midnightProvider,
+    // midnight-js 5: the network id and transaction lifetime travel with the provider set (no global network id).
+    config: { networkId: wallet.config.networkId, ttlSeconds: TTL_SECONDS },
   };
   return { providers, compiledContract, proveMs };
+}
+
+/**
+ * A contract's current state, decoded with this process's runtime. midnight-js 5 returns on-chain state as serialized,
+ * era-tagged records; this is the one place that decodes them (ledger 9 only).
+ */
+export async function readContractState(publicDataProvider: any, contractAddress: string): Promise<ContractState | null> {
+  const read = await publicDataProvider.queryContractState(contractAddress);
+  return read ? read.contractState.deserialize({ v9: ContractState }) : null;
 }
 
 const ZK_METHODS = new Set(['get', 'getZKIR', 'getProverKey', 'getVerifierKey', 'getVerifierKeys']);

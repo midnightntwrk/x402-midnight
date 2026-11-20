@@ -67,6 +67,22 @@ const REQUESTS = [
 ];
 
 const MSG5 = new RT.CompactTypeVector(5, RT.CompactTypeField);
+
+/**
+ *   npx tsx bench/src/x402-vectors.ts --check <vectors.json>
+ * regenerates every value from the current build and the current runtime, reusing the file's Jubjub signatures (each
+ * one only for the digest it was committed with), claims each voucher in the real `claim` circuit, and exits 1 unless
+ * the output equals the file byte for byte.
+ */
+const CHECK_FILE = process.argv[2] === '--check' ? process.argv[3] : undefined;
+const COMMITTED: any = CHECK_FILE ? JSON.parse(readFileSync(CHECK_FILE, 'utf8')) : undefined;
+function committedJubjubSig(d: bigint[]) {
+  const want = JSON.stringify(d.map(F));
+  const v = [...COMMITTED.jubjub.vouchers, ...COMMITTED.jubjub.invalid].find((x: any) => JSON.stringify(x.digest) === want);
+  if (!v) throw new Error(`--check: no committed Jubjub signature for digest ${want}; the digest changed`);
+  const s = v.signature;
+  return { announcement: { x: BigInt(s.announcement.x), y: BigInt(s.announcement.y) }, response: BigInt(s.response) };
+}
 const le = (x: bigint, n: number) => { const o = Buffer.alloc(n); for (let i = 0; i < n; i++) { o[i] = Number(x & 0xffn); x >>= 8n; } return o; };
 const addrArg = (h: string) => ({ bytes: RT.encodeContractAddress(h) });
 const digestOf = (build: BuildName, addr: string, id: bigint, cum: bigint, head: bigint) =>
@@ -80,7 +96,9 @@ function keyAndSigner(build: BuildName) {
       // wire: x || y, each 32 bytes little-endian
       keyWire: { x: F(pk.x), y: F(pk.y), wire: keyToWireHex('jubjub', pk) },
       secret: F(JUBJUB_SK),
-      sign: (d: bigint[]) => RT.jubjubSchnorrSign(MSG5, d, JUBJUB_SK),
+      // --check mode: reuse the committed signature for exactly this digest (Jubjub signing is randomized, so only
+      // reusing it lets the output reproduce the committed file byte for byte); a digest the file lacks is an error.
+      sign: (d: bigint[]) => (COMMITTED ? committedJubjubSig(d) : RT.jubjubSchnorrSign(MSG5, d, JUBJUB_SK)),
       // wire: R.x || R.y || response, each 32 bytes little-endian
       sigWire: (s: any) => ({ announcement: { x: F(s.announcement.x), y: F(s.announcement.y) }, response: F(s.response),
         wire: hex(Buffer.concat([le(s.announcement.x, 32), le(s.announcement.y, 32), le(s.response, 32)])) }),
@@ -367,6 +385,20 @@ const out = {
   records: await records(),
 };
 const text = JSON.stringify(out, null, 2) + '\n';
+if (CHECK_FILE) {
+  // Everything but the generation time and the free-text description (which names the toolchain) must be identical.
+  const diffs: string[] = [];
+  const walk = (a: any, b: any, path: string) => {
+    if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[k], b[k], `${path}.${k}`);
+    } else if (a !== b) diffs.push(`${path}: committed ${JSON.stringify(a)?.slice(0, 80)} / now ${JSON.stringify(b)?.slice(0, 80)}`);
+  };
+  const strip = ({ generatedAt: _g, description: _d, ...rest }: any) => rest;
+  walk(strip(COMMITTED), strip(JSON.parse(text)), '$');
+  for (const b of ['jubjub', 'p256'] as const) console.error(`[vectors --check] ${b}: ${out[b].checkedInCircuit.steps.join('; ')}`);
+  console.error(diffs.length ? `[vectors --check] ${diffs.length} values differ:\n${diffs.join('\n')}` : '[vectors --check] every value identical to the committed file (generatedAt and description excepted)');
+  process.exit(diffs.length ? 1 : 0);
+}
 if (process.argv[2]) writeFileSync(process.argv[2], text);
 else process.stdout.write(text);
 for (const b of ['jubjub', 'p256'] as const) console.error(`[vectors] ${b}: ${out[b].checkedInCircuit.steps.join('; ')}`);

@@ -1,6 +1,6 @@
 /**
  * M3 demo: an agent pays a metered API through the STOCK x402 SDK, once in each custody
- * mode, on a real network (local devnet or Stagenet).
+ * mode, on a real network (the local devnet or Preprod).
  *
  *   treasury (funder wallet)   deploys a Jubjub unshielded and a Jubjub shielded channel
  *                              contract, opens one channel per agent out of band, runs the
@@ -20,7 +20,7 @@
  *   MN_NETWORK=local    npx tsx src/run.ts [calls]
  *   MN_REQUEST_BINDING=server-id: the agents use the stock paid fetch alone (they cannot see the request) and bind
  *     each voucher to the request id the payee issues in its 402 (spec "Request binding by server id")
- *   MN_NETWORK=stagenet (MN_SEED, MN_PAYEE_SEED, MN_FACILITATOR_SEED from .env.stagenet)
+ *   MN_NETWORK=preprod (MN_SEED, MN_PAYEE_SEED, MN_FACILITATOR_SEED from a sealed env file; MN_BLOCKFROST_PROJECT_ID)
  */
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -28,9 +28,9 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { deployContract, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
 import { paymentMiddleware, x402ResourceServer } from '@x402/express';
 import { HTTPFacilitatorClient } from '@x402/core/server';
@@ -52,13 +52,13 @@ import {
   MidnightBatchClientScheme, MidnightBatchServerScheme, RemoteSettlement, withRequestBinding, preferCustody, enforcedAuditDeclaration, requestIdHeader, NETWORKS, type Custody,
 } from '@mn-x402/x402-midnight';
 import { x402Error, requestHashServerId } from '@mn-x402/sdk';
-import { collectDumps, needlesFor, scan, type TxRef } from '../../bench/src/leak-scan.js';
+import { collectDumps, needlesFor, scan, type TxRef } from '@mn-x402/bench/leak-scan';
 import { sharedFacilitator } from './facilitator-service.js';
 import { publicObserverView, auditorRows, type ObserverView } from './views.js';
 import { renderReport } from './report.js';
 
 const NETWORK = (process.env.MN_NETWORK ?? 'local') as NetworkName;
-const NET = NETWORK === 'stagenet' ? NETWORKS.stagenet : NETWORKS.local;
+const NET = NETWORKS[NETWORK];
 const CALLS = Number(process.argv[2] ?? 1000);
 const SERVER_ID = process.env.MN_REQUEST_BINDING === 'server-id';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -109,10 +109,9 @@ interface TxRec { mode: Custody; label: string; party: Party; txId: string; prov
 async function main() {
   // ---- wallets: three parties ----
   const seed = (env: string, n: number) => process.env[env] ?? (NETWORK === 'local' ? `${'0'.repeat(63)}${n}` : undefined);
-  const shim = (port: number) => (NETWORK === 'stagenet' ? { shimUrl: `http://127.0.0.1:${port}` } : {});
   const treasury = await openWallet(NETWORK, process.env.MN_SEED ?? LOCAL_GENESIS_SEED);
-  const payee = await openWallet(NETWORK, seed('MN_PAYEE_SEED', 2)!, shim(7341));
-  const facWallet = await openWallet(NETWORK, seed('MN_FACILITATOR_SEED', 3)!, shim(7342));
+  const payee = await openWallet(NETWORK, seed('MN_PAYEE_SEED', 2)!);
+  const facWallet = await openWallet(NETWORK, seed('MN_FACILITATOR_SEED', 3)!);
   await Promise.all([treasury.ready(), payee.ready(), facWallet.ready()]);
   setTrapLogger((e) => log({ event: 'wasm-trap', ...e }));
   const wallets: Record<Party, ChainWallet> = { treasury, payee, facilitator: facWallet };
@@ -457,16 +456,6 @@ async function main() {
   writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, big, 2));
   writeFileSync(path.join(OUT, 'index.html'), renderReport(JSON.parse(JSON.stringify(report, big))));
 
-  if (treasury.shimStatus) {
-    // @ts-ignore -- plain ESM helper shared with `npm run shim:verify`
-    const { currentPins } = await import('../../scripts/shim-pins.mjs');
-    for (const [name, w] of Object.entries(wallets)) {
-      const s = await w.shimStatus!();
-      const entry = { t: new Date().toISOString(), network: NETWORK, pins: currentPins(), shimLoaded: s.pins, roundTripsIdentical: s.roundTripsIdentical, result: s.roundTripsIdentical > 0 ? 'PASS' : 'NO-DATA', run: `${path.basename(OUT)}:${name}` };
-      appendFileSync(path.resolve(here, '../../docs/shim-verification.log'), JSON.stringify(entry) + '\n');
-      log({ event: 'shim-verification', ...entry });
-    }
-  }
   log({ event: 'summary', failures, ok: failures.length === 0, comparison: Object.fromEntries(Object.entries(comparison).map(([k, v]) => [k, { onChainTxs: v.onChainTxs, dust: v.dust, dustByParty: v.dustByParty, rttP95: v.rttP95 }])), out: OUT });
   sf.stop();
   for (const s of [signerSrv, apiSrv, sf.server]) s.close();

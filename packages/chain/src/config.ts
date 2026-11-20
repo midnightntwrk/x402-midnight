@@ -1,22 +1,25 @@
 /**
- * Network configuration. Everything that differs between the local devnet and
- * Stagenet lives here, including the PROOF-SERVER SPLIT (see README "Proof
- * servers"):
+ * Network configuration. Everything that differs between the local devnet and Preprod lives here.
  *
- *   proofServers.contract    proves contract circuits (ZKIR 3.1). 9.0.0-rc.8.
+ *   proofServers.contract    proves contract circuits (ZKIR 3.1).
  *   proofServers.walletDust  proves the wallet's own DUST-spend proofs.
- *                            Stagenet (node 2.0.0) rejects rc.8 DUST proofs with
- *                            170 InvalidDustSpendProof; 9.0.0-rc.5 is accepted.
  *
- *   wallet                   'facade'     = wallet-sdk 2.0.0-rc.0 in process.
- *                            'beta2-shim' = TEMPORARY: wallet-sdk 2.0.0-beta.2
- *                            in shims/stagenet-beta2, because rc.0 cannot sync
- *                            unshielded balances against the Stagenet indexer.
+ * On the release set (proof server 9.0.2, node 2.1.101) one proof server serves both, so the two
+ * entries are the same URL by default. They stay separate so that a deployment can split them.
+ *
+ * The local devnet is this repository's own compose project (devnet/compose.yml) on its own ports:
+ * node 19944, indexer 18088, proof server 16300.
+ *
+ * Preprod's RPC and indexer are served by Blockfrost: the endpoints are midnight-js's own
+ * `networks.preprod(projectId)`, with the project id from MN_BLOCKFROST_PROJECT_ID. The URLs then
+ * carry the id, so they are never logged. Nothing here talks to Mainnet.
  *
  * Every field can be overridden from the environment (MN_* names below).
  */
-export type NetworkName = 'local' | 'stagenet';
-export type WalletBackend = 'facade' | 'beta2-shim';
+import { networks } from '@midnightntwrk/midnight-js-utils';
+
+export type NetworkName = 'local' | 'preprod';
+export type WalletBackend = 'facade';
 
 export interface NetworkConfig {
   readonly name: NetworkName;
@@ -26,35 +29,40 @@ export interface NetworkConfig {
   readonly nodeRpc: string;
   readonly proofServers: { readonly contract: string; readonly walletDust: string };
   readonly wallet: WalletBackend;
-  readonly shimUrl: string;
 }
 
-const DEFAULTS: Record<NetworkName, NetworkConfig> = {
-  local: {
+const LOCAL_PROOF_SERVER = 'http://localhost:16300';
+
+const DEFAULTS: Record<NetworkName, () => NetworkConfig> = {
+  local: () => ({
     name: 'local',
     networkId: 'undeployed',
-    indexerHttp: 'http://localhost:8088/api/v4/graphql',
-    indexerWs: 'ws://localhost:8088/api/v4/graphql/ws',
-    nodeRpc: 'ws://localhost:9944',
-    proofServers: { contract: 'http://localhost:6300', walletDust: 'http://localhost:6300' },
+    indexerHttp: 'http://localhost:18088/api/v4/graphql',
+    indexerWs: 'ws://localhost:18088/api/v4/graphql/ws',
+    nodeRpc: 'ws://localhost:19944',
+    proofServers: { contract: LOCAL_PROOF_SERVER, walletDust: LOCAL_PROOF_SERVER },
     wallet: 'facade',
-    shimUrl: '',
-  },
-  stagenet: {
-    name: 'stagenet',
-    networkId: 'stagenet',
-    indexerHttp: 'https://indexer.stagenet.shielded.tools/api/v4/graphql',
-    indexerWs: 'wss://indexer.stagenet.shielded.tools/api/v4/graphql/ws',
-    nodeRpc: 'wss://rpc.stagenet.shielded.tools',
-    proofServers: { contract: 'http://localhost:6300', walletDust: 'http://localhost:6310' },
-    wallet: 'beta2-shim',
-    shimUrl: 'http://127.0.0.1:7340',
+  }),
+  preprod: () => {
+    const id = process.env.MN_BLOCKFROST_PROJECT_ID;
+    if (!id) throw new Error('MN_BLOCKFROST_PROJECT_ID is not set: Preprod is served by Blockfrost and needs a project id');
+    const n = networks.preprod(id);
+    return {
+      name: 'preprod',
+      networkId: n.networkId,
+      indexerHttp: n.indexer.queryURL,
+      indexerWs: n.indexer.subscriptionURL,
+      nodeRpc: n.nodeWsURL,
+      proofServers: { contract: LOCAL_PROOF_SERVER, walletDust: LOCAL_PROOF_SERVER },
+      wallet: 'facade',
+    };
   },
 };
 
 export function networkConfig(name: NetworkName = (process.env.MN_NETWORK ?? 'local') as NetworkName): NetworkConfig {
-  const d = DEFAULTS[name];
-  if (!d) throw new Error(`unknown network ${name}; expected one of ${Object.keys(DEFAULTS).join(', ')}`);
+  const make = DEFAULTS[name];
+  if (!make) throw new Error(`unknown network ${name}; expected one of ${Object.keys(DEFAULTS).join(', ')}`);
+  const d = make();
   const e = process.env;
   return {
     name,
@@ -64,9 +72,11 @@ export function networkConfig(name: NetworkName = (process.env.MN_NETWORK ?? 'lo
     nodeRpc: e.MN_NODE_RPC ?? d.nodeRpc,
     proofServers: {
       contract: e.MN_PROOF_SERVER ?? d.proofServers.contract,
-      walletDust: e.MN_WALLET_PROOF_SERVER ?? d.proofServers.walletDust,
+      walletDust: e.MN_WALLET_PROOF_SERVER ?? e.MN_PROOF_SERVER ?? d.proofServers.walletDust,
     },
-    wallet: (e.MN_WALLET_BACKEND as WalletBackend | undefined) ?? d.wallet,
-    shimUrl: e.MN_SHIM_URL ?? d.shimUrl,
+    wallet: 'facade',
   };
 }
+
+/** Transaction lifetime, in seconds, that the providers' MidnightConfig gives every transaction they build. */
+export const TTL_SECONDS = Number(process.env.MN_TTL_SECONDS ?? 3600);

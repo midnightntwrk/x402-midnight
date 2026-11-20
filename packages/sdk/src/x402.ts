@@ -9,10 +9,10 @@ import type { VoucherScheme } from './wire.js';
 export const X402_VERSION = 2;
 export const SCHEME = 'batch-settlement';
 /**
- * Network ids in the `midnight` CAIP-2 namespace (drafted for registration: mainnet, preprod and preview). The local
- * devnet uses Midnight's own local id `undeployed`; it and Stagenet are not conformant references.
+ * Network ids in the `midnight` CAIP-2 namespace (registered by MIP-0008: mainnet, preprod and preview). The local
+ * devnet uses Midnight's own local id `undeployed`, which is not a conformant reference.
  */
-export const NETWORK_IDS = { local: 'midnight:undeployed', stagenet: 'midnight:stagenet' } as const;
+export const NETWORK_IDS = { local: 'midnight:undeployed', preprod: 'midnight:preprod' } as const;
 export const HEADER_PAYMENT = 'payment-signature';
 export const HEADER_PAYMENT_RESPONSE = 'payment-response';
 /** Optional hint on an unpaid request (shared channels): the agent's pseudonymous id, so a payee that blocks it answers 403 before a voucher is signed. */

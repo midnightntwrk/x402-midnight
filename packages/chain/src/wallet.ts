@@ -1,30 +1,20 @@
 /**
- * Wallet backends behind one interface, so bench, tests and (from M2) services
- * use the same code on the local devnet and on Stagenet.
+ * The wallet backend: wallet-sdk 2.0.1 in process (WalletFacade), behind one interface, so the services, the tests
+ * and the evidence harnesses use the same code on the local devnet and on Preprod.
  *
- *   FacadeWallet      wallet-sdk 2.0.0-rc.0 in process (local devnet).
- *   ShimWallet        TEMPORARY Stagenet backend: balancing, signing and
- *                     submission are delegated to shims/stagenet-beta2
- *                     (wallet-sdk 2.0.0-beta.2) over a localhost API, because
- *                     rc.0 cannot sync unshielded balances against the Stagenet
- *                     indexer. Draft upstream issue:
- *                     docs/upstream/wallet-sdk-rc0-unshielded-sync.md
- *
- * Both apply the fee policy in fees.ts: a live-parameter overhead estimate per
- * transaction, and a rebalance-and-resubmit on 138 BalanceCheckOverspend.
+ * It applies the fee policy in fees.ts: a live-parameter overhead estimate per transaction, and a
+ * rebalance-and-resubmit on 138 BalanceCheckOverspend.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import * as ledger from '@midnightntwrk/ledger-v9';
 import {
   WalletFacade, WalletSeeds, ShieldedWallet, UnshieldedWallet, DustWallet, PublicKey,
-  createKeystore, InMemoryTransactionHistoryStorage, WalletEntrySchema, WalletTransaction, ProtocolVersion,
+  createKeystore, InMemoryTransactionHistoryStorage, WalletEntrySchema, mergeWalletEntries, WalletTransaction, ProtocolVersion,
   ShieldedAddress, ShieldedCoinPublicKey, ShieldedEncryptionPublicKey, UnshieldedAddress,
-} from '@midnight-ntwrk/wallet-sdk';
+} from '@midnightntwrk/wallet-sdk';
 import {
-  createWalletProvider, createMidnightProvider, type WalletProvider, type MidnightProvider,
-} from '@midnight-ntwrk/midnight-js-types';
+  createLedger9WalletProvider, createLedger9MidnightProvider, type WalletProvider, type MidnightProvider,
+} from '@midnightntwrk/midnight-js-types';
 import { WebSocket as WsPolyfill } from 'ws';
 import { networkConfig, type NetworkConfig, type NetworkName, type WalletBackend } from './config.js';
 import {
@@ -60,11 +50,9 @@ export interface ChainWallet {
   readonly walletProvider: WalletProvider;
   readonly midnightProvider: MidnightProvider;
   readonly feeLog: FeeRecord[];
-  /** beta2-shim only: the shim's loaded pins and its count of byte-identical rc round trips. */
-  shimStatus?(): Promise<{ pins: Record<string, string>; roundTripsIdentical: number }>;
   /**
    * Balances `tx` for the given token kinds alone and finalizes it (a sponsor pays DUST for a transaction another wallet
-   * balanced; see sponsoredProviders). Facade in process; the Stagenet shim over its /balance route.
+   * balanced).
    */
   balanceOnly?(tx: any, form: 'unbound' | 'finalized', kinds: Array<'shielded' | 'unshielded' | 'dust'>, ttl?: Date): Promise<any>;
   /** Resolves when the wallet can pay fees (DUST synced and available). */
@@ -147,21 +135,42 @@ export function retryingProviders(
   submit: (finalized: any) => Promise<string>,
   revert?: (finalized: any) => Promise<void>,
 ) {
-  const release = (tx: any, why: string) => (revert ? revert(tx) : Promise.reject(new Error('no revert'))).then(() => { feeLog.push({ attempt: 0, overheadSpeck: 0n, provenFeeSpeck: 0n, erasedFeeSpeck: 0n, outcome: 'reverted', note: why }); }, () => undefined);
-  const origin = new WeakMap<object, { unbound: any; ttl?: Date; overheadSpeck: bigint; est: any; attempt: number }>();
-  const walletProvider = createWalletProvider({
+  const core = retryingCore(live, feeLog, balance, submit, revert);
+  const walletProvider = createLedger9WalletProvider({
     getCoinPublicKey: () => keys.coinPublicKey as any,
     getEncryptionPublicKey: () => keys.encryptionPublicKey as any,
-    balanceTx: async (unbound: any, ttl?: Date) => {
+    balanceTx: (handle: any, ttl?: Date) => core.balanceTx(asLedgerTx(handle), ttl),
+  });
+  const midnightProvider = createLedger9MidnightProvider((finalized: any) => core.submitTx(finalized) as any);
+  return { walletProvider, midnightProvider };
+}
+
+/**
+ * The fee policy over ledger transactions: balance with the estimated overhead, and on 138 rebalance the original
+ * unbound transaction with a larger one and resubmit. retryingProviders wraps it in midnight-js 5's ledger-9
+ * providers. Exported for tests.
+ */
+export function retryingCore(
+  live: Pick<LiveParams, 'get'>,
+  feeLog: FeeRecord[],
+  balance: (unbound: any, overheadSpeck: bigint, ttl?: Date) => Promise<any>,
+  submit: (finalized: any) => Promise<string>,
+  revert?: (finalized: any) => Promise<void>,
+) {
+  const release = (tx: any, why: string) => (revert ? revert(tx) : Promise.reject(new Error('no revert'))).then(() => { feeLog.push({ attempt: 0, overheadSpeck: 0n, provenFeeSpeck: 0n, erasedFeeSpeck: 0n, outcome: 'reverted', note: why }); }, () => undefined);
+  // midnight-js 5 hands the providers LedgerTransaction handles and seals what they return into new handles, so a
+  // balanced transaction is remembered by the digest of its bytes, not by object identity.
+  const origin = new Map<string, { unbound: any; ttl?: Date; overheadSpeck: bigint; est: any; attempt: number }>();
+  const balanceTx = async (unbound: any, ttl?: Date) => {
       const est = await estimateOverhead(unbound, live);
       const finalized = await balance(unbound, est.overheadSpeck, ttl);
-      origin.set(finalized, { unbound, ttl, overheadSpeck: est.overheadSpeck, est, attempt: 1 });
+      origin.set(txDigest(finalized), { unbound, ttl, overheadSpeck: est.overheadSpeck, est, attempt: 1 });
       return finalized;
-    },
-  });
-  const midnightProvider = createMidnightProvider(async (finalized: any) => {
+  };
+  const submitTx = async (finalized: any): Promise<string> => {
     let current = finalized;
-    let info = origin.get(finalized);
+    let info = origin.get(txDigest(finalized));
+    origin.delete(txDigest(finalized));
     for (;;) {
       try {
         const txId = await submit(current);
@@ -181,11 +190,17 @@ export function retryingProviders(
         info = { ...info, overheadSpeck, attempt: info.attempt + 1 };
       }
     }
-  });
-  return { walletProvider, midnightProvider };
+  };
+  return { balanceTx, submitTx };
 }
 
-// ---- rc.0 facade ------------------------------------------------------------
+/** A ledger-v9 Transaction from a midnight-js LedgerTransaction handle (or the transaction itself). */
+export function asLedgerTx(tx: any): any {
+  return tx && typeof tx.deserialize === 'function' && typeof tx.era === 'string' ? tx.deserialize({ v9: ledger.Transaction }) : tx;
+}
+const txDigest = (tx: any) => createHash('sha256').update(tx.serialize()).digest('hex');
+
+// ---- wallet-sdk facade ------------------------------------------------------------
 
 const V9_RANGE = ProtocolVersion.makeRange(ProtocolVersion.V9NativeForkVersion, ProtocolVersion.MaxSupportedVersion);
 function unwrapV9<T>(handle: any): T {
@@ -205,7 +220,7 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
       indexerClientConnection: { indexerHttpUrl: config.indexerHttp, indexerWsUrl: config.indexerWs },
       provingServerUrl: new URL(config.proofServers.walletDust),
       relayURL: new URL(config.nodeRpc),
-      txHistoryStorage: new InMemoryTransactionHistoryStorage(WalletEntrySchema),
+      txHistoryStorage: new InMemoryTransactionHistoryStorage(WalletEntrySchema, mergeWalletEntries),
       costParameters,
     } as any,
     shielded: (c: any) => ShieldedWallet(c).startWithSeed(d.seeds.shielded),
@@ -219,24 +234,27 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
   let lock: Promise<unknown> = Promise.resolve();
   const serial = <T>(f: () => Promise<T>) => { const p = lock.then(f, f); lock = p.catch(() => undefined); return p; };
 
+  // The wallet seals transactions with the protocol version it is acting at (wallet-sdk 2.0: WalletTransaction.adopt).
+  const adopt = async <S extends 'Unbound' | 'Finalized'>(stage: S, tx: any) =>
+    WalletTransaction.adopt(stage, asLedgerTx(tx), (await firstState(wallet)).activeProtocolVersion);
   const balance = (unbound: any, overheadSpeck: bigint, ttl?: Date) => serial(async () => {
     costParameters.additionalFeeOverhead = overheadSpeck;
-    const handle = wallet.adoptTransaction(unbound.serialize(), 'Unbound');
+    const handle = await adopt('Unbound', unbound);
     const recipe = await wallet.balanceUnboundTransaction(handle, { ttl: ttl ?? new Date(Date.now() + 3_600_000) });
     // signRecipe signs unshielded inputs added by balancing (needed for
     // receiveUnshielded); with none it leaves the recipe unchanged.
     const signed = await wallet.signRecipe(recipe, d.keystore.signDataAsync);
     return unwrapV9<any>(await wallet.finalizeRecipe(signed));
   });
-  const submit = async (finalized: any) => String(await wallet.submitTransaction(wallet.adoptTransaction(finalized.serialize(), 'Finalized')));
-  const revert = async (finalized: any) => { await wallet.revert(wallet.adoptTransaction(finalized.serialize(), 'Finalized'), 'refused or replaced'); };
+  const submit = async (finalized: any) => String(await wallet.submitTransaction(await adopt('Finalized', finalized)));
+  const revert = async (finalized: any) => { await wallet.revert(await adopt('Finalized', finalized), 'refused or replaced'); };
   const { walletProvider, midnightProvider } = retryingProviders(d, live, feeLog, balance, submit, revert);
   const balanceOnly = (tx: any, form: 'unbound' | 'finalized', kinds: Array<'shielded' | 'unshielded' | 'dust'>, ttl?: Date) => serial(async () => {
-    if (kinds.includes('dust')) costParameters.additionalFeeOverhead = (await estimateOverhead(tx, live)).overheadSpeck;
+    if (kinds.includes('dust')) costParameters.additionalFeeOverhead = (await estimateOverhead(asLedgerTx(tx), live)).overheadSpeck;
     const opts = { ttl: ttl ?? new Date(Date.now() + 3_600_000), tokenKindsToBalance: kinds };
     const recipe = form === 'unbound'
-      ? await wallet.balanceUnboundTransaction(wallet.adoptTransaction(tx.serialize(), 'Unbound'), opts)
-      : await wallet.balanceFinalizedTransaction(wallet.adoptTransaction(tx.serialize(), 'Finalized'), opts);
+      ? await wallet.balanceUnboundTransaction(await adopt('Unbound', tx), opts)
+      : await wallet.balanceFinalizedTransaction(await adopt('Finalized', tx), opts);
     return unwrapV9<any>(await wallet.finalizeRecipe(await wallet.signRecipe(recipe, d.keystore.signDataAsync)));
   });
 
@@ -317,147 +335,7 @@ function waitForDust(wallet: WalletFacade, timeoutMs: number): Promise<void> {
   });
 }
 
-// ---- TEMPORARY Stagenet shim --------------------------------------------------
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const SHIM_DIR = path.resolve(here, '../../../shims/stagenet-beta2');
-
-export async function shimWallet(config: NetworkConfig, seed: string): Promise<ChainWallet> {
-  const d = deriveAddresses(seed, config.networkId);
-  const url = config.shimUrl;
-  let child: ChildProcess | undefined;
-
-  const get = async (p: string) => { const r = await fetch(url + p); const j: any = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j; };
-  const postOnce = async (p: string, body: unknown) => {
-    const r = await fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)) });
-    const j: any = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j;
-  };
-
-  // Start the shim if nothing answers at shimUrl. The seed reaches it through
-  // the environment only; it is never logged.
-  const spawnShim = () => {
-    // Own process group, so stop() ends the shim itself and not only the npx wrapper.
-    child = spawn('npx', ['tsx', 'src/server.ts'], {
-      cwd: SHIM_DIR, stdio: ['ignore', 'ignore', 'inherit'], detached: true,
-      env: { ...process.env, MN_STAGENET_SEED: seed, MN_PROOF_SERVER: config.proofServers.walletDust,
-             MN_SHIM_PORT: new URL(url).port, NODE_OPTIONS: '--max-old-space-size=8192' },
-    });
-    // Never leave a shim behind, however this process ends (crash, process.exit).
-    const pid = child.pid;
-    if (pid) process.on('exit', () => { try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ } });
-  };
-  const reachable = await get('/state').then(() => true, () => false);
-  if (!reachable) spawnShim();
-
-  /**
-   * Watchdog for a shim this process started: on Stagenet the shim's wallet sync can break after the
-   * indexer or node closes its websockets (typically after a long idle), and /balance then hangs until
-   * the fetch timeout. On a transport failure, restart the shim, wait for it to re-sync and retry once.
-   * Both calls are safe to repeat: /balance only builds; a re-submitted transaction is refused as a duplicate.
-   */
-  const post = async (p: string, body: unknown) => {
-    try { return await postOnce(p, body); }
-    catch (e) {
-      const msg = `${(e as any)?.message ?? e} ${(e as any)?.cause?.code ?? ''}`;
-      if (!child || !/fetch failed|ECONNREFUSED|ECONNRESET|UND_ERR|socket hang up|other side closed/i.test(msg)) throw e;
-      console.error(JSON.stringify({ event: 'shim-restart', port: new URL(url).port, path: p, reason: msg.slice(0, 160) }));
-      const old = child.pid;
-      if (old) { try { process.kill(-old, 'SIGTERM'); } catch { /* gone */ } }
-      for (let i = 0; i < 30 && (await get('/state').then(() => true, () => false)); i++) await new Promise((r) => setTimeout(r, 1_000));
-      spawnShim();
-      await waitFor(async () => { const st = await get('/state'); if (!st.synced) throw new Error('shim not synced'); return st; }, 900_000);
-      return postOnce(p, body);
-    }
-  };
-
-  const st0 = await waitFor(() => get('/state'), 180_000);
-  if (Buffer.from(hexBytes(st0.unshieldedAddressHex)).compare(Buffer.from(d.unshieldedAddress)) !== 0) {
-    throw new Error('shim wallet address does not match this seed (another seed is running at shimUrl)');
-  }
-
-  const live = new LiveParams(config.indexerHttp);
-  const feeLog: FeeRecord[] = [];
-  const balance = async (unbound: any, overheadSpeck: bigint, ttl?: Date) => {
-    const r = await post('/balance', {
-      txHex: Buffer.from(unbound.serialize()).toString('hex'), overheadSpeck,
-      ttlMs: ttl ? Math.max(60_000, ttl.getTime() - Date.now()) : 3_600_000,
-    });
-    return ledger.Transaction.deserialize('signature', 'proof', 'binding', hexBytes(r.txHex));
-  };
-  const submit = async (finalized: any) => (await post('/submit', { txHex: Buffer.from(finalized.serialize()).toString('hex') })).txId as string;
-  const revert = async (finalized: any) => { await post('/revert', { txHex: Buffer.from(finalized.serialize()).toString('hex') }); };
-  const { walletProvider, midnightProvider } = retryingProviders(d, live, feeLog, balance, submit, revert);
-  const balanceOnly = async (tx: any, form: 'unbound' | 'finalized', kinds: Array<'shielded' | 'unshielded' | 'dust'>, ttl?: Date) => {
-    const overheadSpeck = kinds.includes('dust') ? (await estimateOverhead(tx, live)).overheadSpeck : 0n;
-    const r = await post('/balance', { txHex: Buffer.from(tx.serialize()).toString('hex'), overheadSpeck, kinds, form, ttlMs: ttl ? Math.max(60_000, ttl.getTime() - Date.now()) : 3_600_000 });
-    return ledger.Transaction.deserialize('signature', 'proof', 'binding', hexBytes(r.txHex));
-  };
-
-  return {
-    config, backend: 'beta2-shim', feeLog, walletProvider, midnightProvider, balanceOnly,
-    coinPublicKey: d.coinPublicKey, encryptionPublicKey: d.encryptionPublicKey, unshieldedAddress: d.unshieldedAddress,
-    ready: async (timeoutMs = 900_000) => {
-      await waitFor(async () => { const s = await get('/state'); if (!s.synced) throw new Error('shim not synced'); return s; }, timeoutMs);
-    },
-    unshieldedBalances: async () => {
-      const s = await get('/state');
-      return Object.fromEntries(Object.entries(s.unshieldedBalances ?? {}).map(([k, v]) => [k, BigInt(v as any)]));
-    },
-    shieldedBalances: async () => {
-      const s = await get('/state');
-      return Object.fromEntries(Object.entries(s.shieldedBalances ?? {}).map(([k, v]) => [k, BigInt(v as any)]));
-    },
-    transfer: async (kind, color, amount, to) => (await post('/transfer', {
-      kind, color, amount, unshieldedAddressHex: to.unshieldedAddress ? Buffer.from(to.unshieldedAddress).toString('hex') : undefined,
-      coinPublicKey: to.coinPublicKey, encryptionPublicKey: to.encryptionPublicKey,
-    })).txId as string,
-    shimStatus: async () => { const s = await get('/state'); return { pins: s.pins ?? {}, roundTripsIdentical: Number(s.roundTripsIdentical ?? 0) }; },
-    tokenUtxos: async (kind, color) => {
-      const s = await get('/state');
-      return ((s.tokenUtxos?.[kind]?.[color] ?? []) as string[]).map((v) => BigInt(v));
-    },
-    dustStatus: async () => {
-      const s = await get('/state');
-      return {
-        nightUtxos: ((s.nightUtxos ?? []) as any[]).map((u) => ({ value: BigInt(u.value), registered: !!u.registered })),
-        dustCoins: Number(s.dustCoins ?? 0), dustBalanceSpeck: BigInt(s.dustBalanceSpeck ?? 0),
-      };
-    },
-    stop: async () => { if (child?.pid) { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } } },
-  };
-}
-
-async function waitFor<T>(f: () => Promise<T>, timeoutMs: number, everyMs = 3_000): Promise<T> {
-  const until = Date.now() + timeoutMs;
-  let last: unknown;
-  while (Date.now() < until) {
-    try { return await f(); } catch (e) { last = e; }
-    await new Promise((r) => setTimeout(r, everyMs));
-  }
-  throw new Error(`timed out after ${timeoutMs / 1000}s: ${String((last as any)?.message ?? last)}`);
-}
-
-/** The wallet for a network, with the backend its config names. */
+/** The wallet for a network. */
 export async function openWallet(network: NetworkName, seed = seedFromEnv(network), overrides: Partial<NetworkConfig> = {}): Promise<ChainWallet> {
-  // overrides: e.g. a second party's own shim port on Stagenet ({ shimUrl: 'http://127.0.0.1:7341' }).
-  const config = { ...networkConfig(network), ...overrides };
-  return config.wallet === 'beta2-shim' ? shimWallet(config, seed) : facadeWallet(config, seed);
-}
-
-/**
- * Providers for a transaction whose tokens come from `spender` and whose DUST fee comes from `sponsor`: the spender
- * balances shielded and unshielded value only, the sponsor then balances DUST only and submits. For coins a service
- * holds at keys with no DUST of their own, such as a closed line's refund key (docs/passport, Feature 1).
- */
-export function sponsoredProviders(spender: ChainWallet, sponsor: ChainWallet) {
-  if (!spender.balanceOnly || !sponsor.balanceOnly) throw new Error('this wallet backend cannot balance a sponsored transaction');
-  const walletProvider = createWalletProvider({
-    getCoinPublicKey: () => spender.coinPublicKey as any,
-    getEncryptionPublicKey: () => spender.encryptionPublicKey as any,
-    balanceTx: async (unbound: any, ttl?: Date) => {
-      const tokens = await spender.balanceOnly!(unbound, 'unbound', ['shielded', 'unshielded'], ttl);
-      return sponsor.balanceOnly!(tokens, 'finalized', ['dust'], ttl);
-    },
-  });
-  return { walletProvider, midnightProvider: sponsor.midnightProvider };
+  return facadeWallet({ ...networkConfig(network), ...overrides }, seed);
 }

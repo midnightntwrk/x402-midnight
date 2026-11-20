@@ -1,6 +1,6 @@
 /** SR-09: the devnet's per-process private-state password always passes midnight-js's validator. */
 import { describe, it, expect } from 'vitest';
-import { validatePassword } from '@midnight-ntwrk/midnight-js-utils';
+import { validatePassword } from '@midnightntwrk/midnight-js-utils';
 import { privateStatePassword } from '../src/providers.js';
 
 describe('private-state password', () => {

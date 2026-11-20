@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Prints k, rows, fill and key sizes for every compiled circuit, using the zkir-v3
-# binary that ships with the pinned toolchain (compactc 0.35.0 does not print them).
+# binary that ships with the pinned toolchain (COMPACT_TOOLCHAIN, default 0.36.1; compactc does not print them).
 # Fails (SPEC build rule 9) if any circuit is within 15% of its k ceiling, i.e.
 # rows > 0.85 * 2^k, unless scripts/size-waivers.txt caps it; a waived circuit fails
 # if it exceeds its capped row count. Also fails if no circuits are compiled.
-# Gated: deployable contracts (contracts/src/managed/). M0 spike and probe fixtures
-# (spike/, probe/) are frozen measurement code: printed for the record, not gated.
+# Gated: every deployable contract under contracts/src/managed/.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-zkir="$HOME/.compact/versions/0.35.0/$(ls "$HOME/.compact/versions/0.35.0" | head -1)/zkir-v3"
+tc="${COMPACT_TOOLCHAIN:-0.36.1}"
+zkir="$HOME/.compact/versions/$tc/$(ls "$HOME/.compact/versions/$tc" | head -1)/zkir-v3"
 waivers="$root/scripts/size-waivers.txt"
 fail=0 n=0
 while read -r f; do

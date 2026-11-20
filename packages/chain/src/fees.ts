@@ -16,7 +16,6 @@
  *     doubled, up to MAX_ATTEMPTS.
  */
 import * as ledger from '@midnightntwrk/ledger-v9';
-import { parseHexLedgerParameters } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
 
 /** 1 DUST = 1e15 Speck. */
 export const SPECK_PER_DUST = 1_000_000_000_000_000n;
@@ -37,7 +36,7 @@ export class LiveParams {
     });
     const { data } = (await r.json()) as any;
     if (!data?.block?.ledgerParameters) throw new Error('indexer returned no ledgerParameters');
-    this.cached = { at: Date.now(), params: parseHexLedgerParameters(data.block.ledgerParameters) as any, height: data.block.height };
+    this.cached = { at: Date.now(), params: ledger.LedgerParameters.deserialize(Buffer.from(String(data.block.ledgerParameters).replace(/^0x/, ''), 'hex')), height: data.block.height };
     return this.cached;
   }
 }

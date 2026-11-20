@@ -11,8 +11,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { networkConfig, type NetworkName } from '@mn-x402/chain';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { networkConfig, readContractState, type NetworkName } from '@mn-x402/chain';
 
 const [address, ...dirs] = process.argv.slice(2);
 if (!address || !dirs.length) { console.error('usage: verifier-keys.ts <contract address> <keys dir>...'); process.exit(2); }
@@ -20,7 +20,7 @@ const N = networkConfig((process.env.MN_NETWORK ?? 'local') as NetworkName);
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 const name = (op: string | Uint8Array) => (typeof op === 'string' ? op : Buffer.from(op).toString('utf8'));
 
-const cs: any = await indexerPublicDataProvider(N.indexerHttp, N.indexerWs).queryContractState(address);
+const cs: any = await readContractState(indexerPublicDataProvider(N.indexerHttp, N.indexerWs), address);
 if (!cs) { console.error(`no contract state at ${address}`); process.exit(1); }
 const onchain = new Map<string, Uint8Array>((cs.operations() as Array<string | Uint8Array>).map((op) => [name(op), cs.operation(op).verifierKey as Uint8Array]));
 let ok = true;

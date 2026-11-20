@@ -52,6 +52,7 @@ export class GroupCommitLog<T> {
   private readonly waiters: Array<{ resolve: () => void; reject: (e: unknown) => void }> = [];
   private flushing?: Promise<void>;
   private fh?: FileHandle;
+  private idle?: NodeJS.Timeout;
   /** Records per flush, for metrics. */
   readonly batchSizes: number[] = [];
 
@@ -81,6 +82,23 @@ export class GroupCommitLog<T> {
     } catch (e) {
       for (const w of waiters) w.reject(e);
     }
+    this.closeWhenIdle();
+  }
+
+  /**
+   * The handle stays open while records keep coming, and is closed after a second without any. Node 26 refuses to
+   * close a FileHandle during garbage collection (ERR_INVALID_STATE), so a log that is dropped must not hold one. The
+   * pending timer keeps the log reachable until it has closed the handle; it does not keep the process alive.
+   */
+  private closeWhenIdle() {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => {
+      if (this.flushing || this.pending.length || !this.fh) return;
+      const fh = this.fh;
+      this.fh = undefined;
+      fh.close().catch(() => undefined);
+    }, 1_000);
+    this.idle.unref();
   }
 
   readAll(): T[] {

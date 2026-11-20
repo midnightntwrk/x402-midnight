@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as RT from '@midnight-ntwrk/compact-runtime';
 import * as ledger from '@midnightntwrk/ledger-v9';
-import { submitCallTx, withContractScopedTransaction } from '@midnight-ntwrk/midnight-js-contracts';
+import { submitCallTx, withContractScopedTransaction } from '@midnightntwrk/midnight-js-contracts';
 import {
   shieldedModule as SJ, shieldedWitnesses, decodeShieldedEvent, writesPartyRecords, decryptRecord, decodePartyRecord, decodeAuditRecord,
   recordKeyOf, recordBase, stateCommitment, keyCommitment, secretCommitment, SHIELDED_STATUS, SHIELDED_MANAGED_DIR,
@@ -30,6 +30,8 @@ import {
 } from './chain-state.js';
 import { TxFailedError, unshieldedOutputsOf, type TxOutcome } from './channel-ops.js';
 import { contractProviders } from './providers.js';
+import { readContractState } from './providers.js';
+import { asLedgerTx } from './wallet.js';
 import { nodeErrorCode } from './fees.js';
 import { deriveAddresses, type ChainWallet } from './wallet.js';
 import { isWasmTrap, reportTrap, trapOutside, maxCandidates } from './traps.js';
@@ -264,7 +266,7 @@ export const shieldedChainState = (contractAddress: string, source: EventSource,
 export function indexerShieldedAccess(publicDataProvider: any, indexerHttp: string, contractAddress: string): ShieldedLedgerAccess {
   const windows = new Map<number, IndexWindow>();
   return {
-    ledger: async () => SJ.ledger((await publicDataProvider.queryContractState(contractAddress)).data),
+    ledger: async () => SJ.ledger((await readContractState(publicDataProvider, contractAddress))!.data),
     async txWindow(eventId) {
       const hit = windows.get(eventId);
       if (hit) return hit;
@@ -530,28 +532,29 @@ export async function networkShieldedOps(opts: {
     wallet: opts.wallet, managedDir: path.join(opts.contractsSrc, SHIELDED_MANAGED_DIR),
     name: `shielded-${opts.partyName}`, witnesses: shieldedWitnesses, stateDir: opts.stateDir,
   });
-  await cp.providers.privateStateProvider.setContractAddress(opts.contractAddress);
+  // midnight-js 5: private state is reached per contract.
+  const states = cp.providers.privateStateProvider.forContract(opts.contractAddress);
   return shieldedOpsFrom(opts.contractAddress, opts.party, async (circuitId, args, ps, enc) => {
-    await cp.providers.privateStateProvider.set(opts.partyName, ps);
+    await states.set(opts.partyName, ps);
     const before = cp.proveMs.length;
     try {
       const r: any = await submitCallTx(cp.providers, {
         compiledContract: cp.compiledContract, contractAddress: opts.contractAddress, circuitId, args, privateStateId: opts.partyName,
         ...(enc ? { additionalCoinEncPublicKeyMappings: enc } : {}),
       } as any);
-      return { result: r.private.result, txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs[before] ?? NaN), outputs: unshieldedOutputsOf(r.public.tx), tx: r.public.tx };
+      return { result: r.private.result, txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs[before] ?? NaN), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)), tx: asLedgerTx(r.public.tx) };
     } catch (e) {
       throw new TxFailedError(`${circuitId}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
     }
   }, opts.wallet.coinPublicKey, async (circuitId, argsList, ps, enc) => {
-    await cp.providers.privateStateProvider.set(opts.partyName, ps);
+    await states.set(opts.partyName, ps);
     const before = cp.proveMs.length;
     try {
       const r: any = await withContractScopedTransaction(cp.providers, async (ctx: any) => {
         // The payout encryption keys go on every call (the scope's own mapping alone did not reach the calls).
         for (const args of argsList) await submitCallTx(cp.providers, { compiledContract: cp.compiledContract, contractAddress: opts.contractAddress, circuitId, args, privateStateId: opts.partyName, ...(enc ? { additionalCoinEncPublicKeyMappings: enc } : {}) } as any, ctx);
       }, { scopeName: `${circuitId}-x${argsList.length}`, ...(enc ? { additionalCoinEncPublicKeyMappings: enc } : {}) });
-      return { txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs.slice(before).reduce((a: number, b: number) => a + b, 0)), outputs: unshieldedOutputsOf(r.public.tx), tx: r.public.tx };
+      return { txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs.slice(before).reduce((a: number, b: number) => a + b, 0)), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)), tx: asLedgerTx(r.public.tx) };
     } catch (e) {
       throw new TxFailedError(`${circuitId} x${argsList.length}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
     }

@@ -21,9 +21,9 @@ import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
 import {
   openWallet, contractProviders, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource, ledgerChannelRegistry, deriveAddresses,
@@ -37,7 +37,7 @@ import { PolicySigner, PayeeGate, Facilitator, ProvingQueue, UnshieldedSettlemen
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTRACTS = path.resolve(here, '../../contracts/src');
 const SCENARIOS = (process.argv[2] ?? 'A,B,C,D').split(',');
-// Devnet by default; MN_NETWORK=stagenet runs the same scenarios there (wallet seeds from the sealed env file).
+// Devnet by default; MN_NETWORK=preprod runs the same scenarios there (wallet seeds from the sealed env file).
 const NETWORK = (process.env.MN_NETWORK ?? 'local') as NetworkName;
 const RUN = new Date().toISOString().replace(/[:.]/g, '-');
 const OUT = path.resolve(here, `../out/m4-liveness-${NETWORK}-${RUN}`);
@@ -50,11 +50,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 /**
  * Window profile. Default: the conformant withdrawDelay (900 s). MN_PROFILE=non-conformant-drill keeps the 5-minute
- * drill window, on the local devnet only: it refuses Stagenet, and its results are labeled non-conformant.
+ * drill window, on the local devnet only: it refuses every other network, and its results are labeled non-conformant.
  */
 const PROFILE = (process.env.MN_PROFILE ?? 'conformant') as ConformanceProfile;
 if (PROFILE !== 'conformant' && PROFILE !== 'non-conformant-drill') throw new Error(`MN_PROFILE must be conformant or non-conformant-drill, not ${PROFILE}`);
-if (PROFILE === 'non-conformant-drill' && NETWORK !== 'local') throw new Error('the non-conformant drill profile runs on the local devnet only; run the drills on Stagenet with the conformant 900 s window');
+if (PROFILE === 'non-conformant-drill' && NETWORK !== 'local') throw new Error('the non-conformant drill profile runs on the local devnet only; run the drills elsewhere with the conformant 900 s window');
 const PRICE = 10_000n, WINDOW = PROFILE === 'non-conformant-drill' ? 300n : BigInt(CONFORMANT_WITHDRAW_DELAY), DEPOSIT = 1_000_000n;
 const PROOF_SERVER = 'mn-x402-devnet-proof-server-1';
 
@@ -96,7 +96,7 @@ async function main() {
   // ready() resolves only once the wallet can pay fees: for this wallet it must time out.
   let noDustReady = 'not opened';
   const noDust = SCENARIOS.includes('C') ? await (async () => {
-    const w = await openWallet(NETWORK, randomBytes(32).toString('hex'), NETWORK === 'stagenet' ? { shimUrl: 'http://127.0.0.1:7343' } : {});
+    const w = await openWallet(NETWORK, randomBytes(32).toString('hex'), {});
     noDustReady = await w.ready(90_000).then(() => 'ready (has DUST!)', (e) => `never ready: ${String((e as any)?.message ?? e).slice(0, 120)}`);
     return w;
   })() : undefined;
@@ -117,7 +117,7 @@ async function main() {
       const payeeState = unshieldedChainState(address, sc === 'C' ? indexerEventSource(pdp, address) : stall.source);
       await payeeState.ready();
       await Promise.all([payeeState.waitFor(id, (v) => !!v, 300_000), funderState.waitFor(id, (v) => !!v, 300_000)]);
-      const gate = new PayeeGate({ build: 'jubjub', network: NETWORK_IDS[NETWORK === 'stagenet' ? 'stagenet' : 'local'], contractAddress: address, asset: hex(color), payTo: hex(payeeAddr), payeeAuth: hex(payeeAuthOf(payeeSecret)), price: PRICE, withdrawDelay: WINDOW, profile: PROFILE, dataDir: path.join(OUT, `payee-${sc}`) }, payeeState, registry);
+      const gate = new PayeeGate({ build: 'jubjub', network: NETWORK_IDS[NETWORK], contractAddress: address, asset: hex(color), payTo: hex(payeeAddr), payeeAuth: hex(payeeAuthOf(payeeSecret)), price: PRICE, withdrawDelay: WINDOW, profile: PROFILE, dataDir: path.join(OUT, `payee-${sc}`) }, payeeState, registry);
       await gate.register(id);
       const signer = new PolicySigner({ scheme, chain: { [address]: funderState }, dataDir: path.join(OUT, `signer-${sc}`), policies: [{ agentId: 'a', contractAddress: address, channelId: id, payee: hex(payeeAddr), perCallMax: PRICE, periodBudget: 10n ** 12n, periodMs: 3_600_000 }] });
       const queue = new ProvingQueue(2, 1);

@@ -14,8 +14,8 @@
  * scan of every channel tx, state snapshot and event, with an unshielded positive control.
  *
  *   MN_NETWORK=local    npx tsx src/m2s-lifecycle.ts [a,b,c,d,x]
- *   MN_NETWORK=stagenet (MN_SEED funder, MN_PAYEE_SEED payee, MN_FACILITATOR_SEED shared
- *   facilitator, from .env.stagenet)
+ *   MN_NETWORK=preprod (MN_SEED funder, MN_PAYEE_SEED payee, MN_FACILITATOR_SEED shared
+ *   facilitator, from a sealed env file; MN_BLOCKFROST_PROJECT_ID)
  *
  * Wallets: funder, payee and the shared facilitator (a third party). Voucher, record and
  * auditor keys are generated per run, in memory only.
@@ -25,9 +25,9 @@ import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
 import {
   openWallet, contractProviders, networkChannelOps, deriveAddresses, indexerEventSource, shieldedChainState, indexerShieldedAccess,
@@ -85,10 +85,10 @@ const deepError = (e: any): string => {
 async function main() {
   const funder = await openWallet(NETWORK, process.env.MN_SEED ?? LOCAL_GENESIS_SEED);
   const payee = await openWallet(NETWORK, process.env.MN_PAYEE_SEED ?? '0000000000000000000000000000000000000000000000000000000000000002',
-    NETWORK === 'stagenet' ? { shimUrl: 'http://127.0.0.1:7341' } : {});
+  );
   // The shared facilitator is a third party with its own funded wallet, never the funder's or the payee's.
   const facWallet = await openWallet(NETWORK, process.env.MN_FACILITATOR_SEED ?? '0000000000000000000000000000000000000000000000000000000000000003',
-    NETWORK === 'stagenet' ? { shimUrl: 'http://127.0.0.1:7342' } : {});
+  );
   await Promise.all([funder.ready(), payee.ready(), facWallet.ready()]);
   setTrapLogger((e) => log({ event: 'wasm-trap', ...e }));
   const PAYOUT: CoinKey = { bytes: Buffer.from(payee.coinPublicKey, 'hex') };
@@ -138,7 +138,7 @@ async function main() {
   const channelSecrets = new Map<bigint, bigint>();
   const signer = new PolicySigner({ scheme, policies: [], chain: { [address]: funderState }, dataDir: path.join(OUT, 'signer') });
   const gate = new PayeeGate({
-    build: 'jubjub', network: NETWORK_IDS[NETWORK === 'stagenet' ? 'stagenet' : 'local'], contractAddress: address, asset: color, payTo: hex(PAYOUT.bytes),
+    build: 'jubjub', network: NETWORK_IDS[NETWORK], contractAddress: address, asset: color, payTo: hex(PAYOUT.bytes),
     payeeAuth: hex(payeeAuthOf(payeeSecret)), price: PRICE, withdrawDelay: WINDOW, dataDir: path.join(OUT, 'payee'), custody: 'shielded',
   }, payeeState, shieldedRegistry(access, payeeState, PAYOUT));
   const queue = new ProvingQueue(2);
@@ -507,7 +507,7 @@ async function main() {
     for (const [id, ps] of payeeSecrets) secrets[`payee secret ${String(id).slice(0, 6)}`] = ps;
     for (const [id, cs] of channelSecrets) secrets[`channel secret ${String(id).slice(0, 6)}`] = cs;
     for (const [id, k] of encKeys) { secrets[`funder record key ${String(id).slice(0, 6)}`] = k.fe.sk; secrets[`payee record key ${String(id).slice(0, 6)}`] = k.pe.sk; }
-    const containers = ['mn-x402-devnet-proof-server-1', 'mn-x402-devnet-proof-server-dust-stagenet-1', ...(NETWORK === 'local' ? ['mn-x402-devnet-node-1', 'mn-x402-devnet-indexer-1'] : [])];
+    const containers = ['x402-midnight-devnet-proof-server-1', ...(NETWORK === 'local' ? ['x402-midnight-devnet-node-1', 'x402-midnight-devnet-indexer-1'] : [])];
     const runLogs = path.resolve(here, '../out'); // the harness's own stdout/stderr go to bench/out/run-*.log
     const needles = secretNeedles(secrets);
     // Positive control: a canary file holding one secret in hex must be found.
@@ -517,20 +517,11 @@ async function main() {
     const control = scanForSecrets([canaryDir], [], needles);
     check(control.hits.some((h) => h.what === 'funderSecret'), 'SR-09 positive control: the scan finds a secret planted in a log');
     rmSync(canaryDir, { recursive: true });
-    const r = scanForSecrets([OUT, ...['run-m2s-local.log', 'run-m2s-stagenet.log'].map((f) => path.join(runLogs, f))], containers, needles);
+    const r = scanForSecrets([OUT, ...['run-m2s-local.log', 'run-m2s-preprod.log'].map((f) => path.join(runLogs, f))], containers, needles);
     writeFileSync(path.join(OUT, 'secret-scan.json'), JSON.stringify({ secrets: Object.keys(secrets), ...r }, big, 2));
     check(r.hits.length === 0, `SR-09: none of ${Object.keys(secrets).length} secrets in ${r.files} files (logs, JSONL, private-state stores; ${(r.bytes / 1e6).toFixed(1)} MB) or ${r.containers} container logs`, r.hits.slice(0, 10));
   });
 
-  if (funder.shimStatus) {
-    const st = await funder.shimStatus();
-    // @ts-ignore -- plain ESM helper shared with `npm run shim:verify`
-    const { currentPins } = await import('../../scripts/shim-pins.mjs');
-    const entry = { t: new Date().toISOString(), network: NETWORK, pins: currentPins(), shimLoaded: st.pins, roundTripsIdentical: st.roundTripsIdentical,
-      result: st.roundTripsIdentical > 0 ? 'PASS' : 'NO-DATA', run: path.basename(OUT) };
-    appendFileSync(path.resolve(here, '../../docs/shim-verification.log'), JSON.stringify(entry) + '\n');
-    log({ event: 'shim-verification', ...entry });
-  }
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ results, txs, queue: queue.samples, signMs: { p50: pct(signer.signMs, 0.5), p95: pct(signer.signMs, 0.95) }, verifyMs: { p50: pct(gate.verifyMs, 0.5), p95: pct(gate.verifyMs, 0.95) }, fees: funder.feeLog.concat(payee.feeLog), facilitatorFees: facWallet.feeLog, traps: trapLog }, big, 2));
   log({ event: 'summary', lifecycles: LIFECYCLES, failures, ok: failures.length === 0, wasmTraps: { candidateSearch: trapLog.filter((t) => t.where === 'mt-index-candidate').length, outside: trapLog.filter((t) => t.where === 'outside').length }, out: OUT });
   await Promise.all([funder.stop(), payee.stop(), facWallet.stop()]);

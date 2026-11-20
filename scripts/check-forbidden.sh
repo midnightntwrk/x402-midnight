@@ -6,7 +6,7 @@ set -euo pipefail
 
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 dirs=()
-for d in contracts packages services demo bench integrations; do
+for d in contracts packages services bench m3; do
   [[ -d "$root/$d" ]] && dirs+=("$root/$d")
 done
 if [[ ${#dirs[@]} -gt 0 ]] && grep -rnE 'ownPublicKey|kernel\.caller' "${dirs[@]}" \
