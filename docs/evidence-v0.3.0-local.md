@@ -1,0 +1,14 @@
+# Onchain evidence, v0.3.0, local devnet (2026-11-20)
+
+`scripts/evidence-local.sh` at `a57b7e3`, on this repository's devnet (node 2.1.101, indexer-standalone 4.4.101,
+proof server 9.0.2), contracts v0.3.0 (Compact 0.36.1). Started 2026-11-20T21:53:13Z, done 2026-11-21T02:25:36Z.
+Raw logs and outputs are in `bench/out/` (git-ignored).
+
+| Step | Exit | Seconds | Result |
+|---|---|---|---|
+| M2s lifecycles b, e, a, c, d, x, w | 0 | 1043 | no failures; audit viewer reconstructs 8 of 8 channels and matches ground truth; leak scan 387 needles over 42 dumps, 0 hits, positive control 23 hits; SR-09 0 of 37 secrets in 79 files (15.3 MB) and 3 container logs, positive control found |
+| SR-06 exit liveness A-D, key compromise E | 0 | 2104 | 12 checks ok; A-D loss 0; E kill switch immediate, loss 750000 <= bound 750000, startExit to finalizeExit 1603 s (900 s dispute window) |
+| M3, 1,000 paid calls per custody mode | 0 | 462 | no failures; all 1000 payments verify against receiptHead anchors in both modes; shielded reconstruction 0 discrepancies; unshielded 4 txs 1.327 DUST, shielded 5 txs 2.675 DUST |
+| M3, request binding by server id | 0 | 468 | no failures; unshielded 4 txs 1.397 DUST, shielded 5 txs 2.773 DUST |
+| Scale month, shared channels | 0 | 2431 | 10 agents, 20 vendors, 30 days; 49,773 payments (51 refused over cap); 23 channels in 2 shards; 273 txs, 90.2 DUST |
+| Scale month, per-agent channels | 0 | 9835 | 49,824 payments, none refused; 202 channels; 1,310 txs, 461.5 DUST |
