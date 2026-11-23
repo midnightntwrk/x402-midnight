@@ -2,8 +2,9 @@
 # Prints k, rows, fill and key sizes for every compiled circuit, using the zkir-v3
 # binary that ships with the pinned toolchain (COMPACT_TOOLCHAIN, default 0.36.1; compactc does not print them).
 # Fails (SPEC build rule 9) if any circuit is within 15% of its k ceiling, i.e.
-# rows > 0.85 * 2^k, unless scripts/size-waivers.txt caps it; a waived circuit fails
-# if it exceeds its capped row count. Also fails if no circuits are compiled.
+# rows > 0.85 * 2^k, unless scripts/size-waivers.txt caps it for this toolchain; a waived
+# circuit fails if it exceeds its capped row count. A waiver recorded for another toolchain
+# does not apply (it must be re-checked on every bump). Also fails if no circuits are compiled.
 # Gated: every deployable contract under contracts/src/managed/.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,11 +20,13 @@ while read -r f; do
   ceiling=$((1 << k)); pct=$((rows * 1000 / ceiling))
   vk="${f%/zkir/*}/keys/$(basename "${f%.bzkir}").verifier"
   pk="${f%/zkir/*}/keys/$(basename "${f%.bzkir}").prover"
-  cap=$(awk -v p="$rel" '$1 == p { print $2 }' "$waivers" 2>/dev/null || true)
+  cap=$(awk -v p="$rel" -v t="$tc" '$1 == p && $3 == t { print $2 }' "$waivers" 2>/dev/null || true)
+  other=$(awk -v p="$rel" -v t="$tc" '$1 == p && $3 != t { print $3 }' "$waivers" 2>/dev/null || true)
   status=ok
   if [[ "$rel" != managed/* ]]; then status="fixture(not gated)"
   elif (( rows * 100 > ceiling * 85 )); then
     if [[ -n "$cap" ]] && (( rows <= cap )); then status="waived(cap=$cap)"
+    elif [[ -n "$other" ]]; then status="FAIL(waiver is for toolchain $other: re-check)"; fail=1
     else status=FAIL; fail=1; fi
   elif [[ -n "$cap" ]]; then status="ok(waiver unused)"
   fi
@@ -33,4 +36,5 @@ while read -r f; do
 done < <(find "$root/contracts/src" -path '*/managed/*/zkir/*.bzkir' | sort)
 (( n > 0 )) && [[ -d "$root/contracts/src/managed" ]] || { echo "sizes: FAIL no compiled contracts under contracts/src/managed (run npm run compact)" >&2; exit 1; }
 if (( fail )); then echo "sizes: FAIL (rule 9: a circuit is within 15% of its k ceiling)" >&2; exit 1; fi
-echo "sizes: OK ($n circuits)"
+waived=$(grep -cvE '^[[:space:]]*(#|$)' "$waivers" || true)
+echo "sizes: OK ($n circuits; waivers listed in scripts/size-waivers.txt: $waived)"

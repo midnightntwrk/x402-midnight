@@ -1,5 +1,12 @@
-# SPEC build rule 9 waivers: <bzkir path relative to contracts/src> <max rows>.
-# A waived circuit may exceed 85% of 2^k but fails CI if it grows past max rows.
-# None. (A waiver for Jubjub claim was approved on 2026-10-05 and withdrawn the
-# same day: packing the Claimed payload without interior zero gaps brought it
-# under 85%. See RESULTS.md "Event cost".)
+# SPEC build rule 9 waivers: <bzkir path relative to contracts/src> <max rows> <toolchain>
+# A waived circuit may exceed 85% of 2^k, but fails if it grows past max rows. A waiver applies
+# only under the toolchain it names: on any other toolchain the circuit is checked against 85%
+# again, so every toolchain bump re-checks the waivers (update or drop each line by hand).
+#
+# v0.3.0, approved 2026-11-23. Reason: these circuits are byte-identical to v0.2.0 (same .zkir and
+# .bzkir); the new prover in toolchain 0.36.1 (midnight-zkir 3.2.0, midnight-circuits 7.3.0) lays
+# them out in more rows. Under 0.35.0 (zkir 3.1.0-rc.1) all three were under 85%. See
+# docs/verifier-keys-v0.3.0.md.
+managed/channel-jubjub/zkir/startExit.bzkir          32356  0.36.1
+managed/channel-p256/zkir/claim.bzkir                119125 0.36.1
+managed/channel-shielded-jubjub/zkir/topUp.bzkir     57719  0.36.1
