@@ -2,7 +2,7 @@
 
 This file maps each conformance test in [`specs/extensions/enforced-audit.md`](specs/extensions/enforced-audit.md) (C1–C9) to the tests and runs that cover it in this repository, for the shielded custody mode (`contracts/src/shielded/channel-shielded-jubjub.compact`). It is our evidence file, not part of the upstream extension.
 
-**Contract revision `v0.3.0`** (2026-11-20): the `v0.2.0` sources recompiled with Compact toolchain 0.36.1 (language 0.28.0, compact-runtime 0.21.0), on Midnight.js 5.0.2, wallet SDK 2.0.1 and ledger 9.1.0.2.
+**Contract revision `v0.3.0`** (2026-11-20): the `v0.2.0` sources recompiled with Compact toolchain 0.36.1 (language 0.28.0, compact-runtime 0.21.0), on Midnight.js 5.0.2, wallet SDK 2.0.1 and ledger-v9 1.0.2 (the `midnight-ledger` tag `ledger-9.1.0.2`); the networks report ledger 9.1.0.1 (node 2.1.101).
 
 - **Circuits:** byte-identical to `v0.2.0` (every `.zkir` and `.bzkir` file).
 - **Verifier keys:** all 18 channel circuits' keys changed with the toolchain's prover (zkir 3.2.0); the test tokens' did not ([`docs/verifier-keys-v0.3.0.md`](../../verifier-keys-v0.3.0.md)).
@@ -76,6 +76,36 @@ The evidence below is from `v0.3.0` on this repository's local devnet (node 2.1.
     - Preprod: *pending*.
   - SR-09, the companion secret scan: none of 37 run secrets in 79 files (logs, JSONL, private-state stores; 15.3 MB) or 3 container logs; its positive control found the planted secret (same M2s run).
 
+## Binding behaviour added in v0.4
+
+Not `enforced-audit` requirements: the `batch-settlement` binding's v0.4 rules (*Voucher Management*, *POST /settle*,
+*Network Identifiers*, `requestNonce`, *Request binding by server id*), each with the tests that cover it. The
+binding's "Not yet in the reference implementation" list is empty.
+
+- ☑ **B1: `settlement_pending` with the transaction id; the retry waits on the same transaction (POST /settle, Unconfirmed transactions)**
+  - `packages/x402-midnight/test/settle-v04.test.ts:49`: "settlement_pending carries the transaction id; the retry waits on the same transaction and succeeds; presented again it is refused"
+  - `packages/x402-midnight/test/settle-v04.test.ts:78`: "a pending settlement that then fails answers transaction_failed on the retry, and the store forgets it"
+  - `packages/x402-midnight/test/settle-v04.test.ts:93`: "a pending settlement this process no longer follows is finished from the chain (restart, shared store)"
+  - `packages/chain/test/fees.test.ts:54`: "reports each transaction id as it is sent, before the node answers (settlement_pending), the replacement too"
+- ☑ **B2: the retry refusals, with `extra.channelStates[]` (POST /settle, Retries and duplicates)**
+  - `packages/x402-midnight/test/settle-v04.test.ts:49`: a confirmed claim presented again is `cumulative_below_claimed`; a second redemption while one is in flight is `channel_busy`
+  - `packages/x402-midnight/test/settle-v04.test.ts:108`: "close on a closed channel is channel_closed with its state, never success"
+  - `packages/x402-midnight/test/settle-v04.test.ts:159`: "adopts channelStates[] only when it names exactly the submitted channels, for this network, each consistent"
+  - `packages/x402-midnight/test/settle-v04.test.ts:170`: "RemoteSettlement retries only settlement_pending, once, with the identical payload"
+- ☑ **B3: `extra.voucherManager: "facilitator"` refused with `invalid_batch_settlement_midnight_extra` (Voucher Management)**
+  - `packages/x402-midnight/test/settle-v04.test.ts:138`: "voucherManager \"facilitator\" is refused with extra, on verify and settle; \"server\" and absent are accepted"
+- ☑ **B4: batch capacity, and `maxClaimChannels` in `/supported` (POST /settle, Batch capacity; GET /supported)**
+  - `packages/x402-midnight/test/settle-v04.test.ts:119`: "batch capacity: claims[] above maxClaimChannels is refused whole; /supported advertises only maxClaimChannels above 1"
+- ☑ **B5: `requestNonce` of 32–64 hex characters on every path (Receipt chain)**
+  - `packages/x402-midnight/test/settle-v04.test.ts:199`: "a 16-hex-character nonce is refused; 32 and 64 are accepted"
+- ☑ **B6: MIP-0008 instance check before a wallet signs or submits (Network Identifiers, Instance check)**
+  - `packages/chain/test/instance.test.ts:30`: "passes for the registered chain name and genesis"
+  - `packages/chain/test/instance.test.ts:34`: "refuses another network, a reset or forked instance, and an unreadable genesis"
+  - `packages/chain/test/instance.test.ts:41`: "an unregistered name is reported unregistered, and a wallet opens on it only in the local mode"
+  - On chain (devnet): every wallet of the M3 run passed the check before opening (unregistered `undeployed`, local mode).
+- ☑ **B7: `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers` (Request binding by server id, Browsers)**
+  - `packages/x402-midnight/test/stock-sdk.test.ts:337`: "PAYMENT-REQUEST-ID is listed in Access-Control-Expose-Headers, merged with what the server already exposes (spec v0.4, browsers)"
+
 ## Evidence runs
 
 | Run | Network | Revision | Result |
@@ -85,6 +115,7 @@ The evidence below is from `v0.3.0` on this repository's local devnet (node 2.1.
 | M3 with request binding by server id | devnet | `v0.3.0` | 33 of 33, `m3-local-server-id-2026-11-20T22-53-23-955Z` |
 | M3 again on `@x402/*` 2.32.0 | devnet | `v0.3.0` | 31 of 31, `m3-local-2026-11-23T23-59-32-923Z` |
 | M2 lifecycles a–d, unshielded, both voucher schemes (positive-control mode for C9, not covered by this file) | devnet | `v0.3.0` | 28 of 28, `m2-local-2026-11-24T00-52-21-484Z` |
+| M3 after the v0.4 behaviour (B1–B7) | devnet | `v0.3.0` | 31 of 31, `m3-local-2026-11-24T04-23-24-060Z` |
 | M2s and M2 lifecycles, both custody modes | Preprod | `v0.3.0` | *pending* |
 | M3, 1,000 paid calls per custody mode | Preprod | `v0.3.0` | *pending* |
 
