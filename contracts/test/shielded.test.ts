@@ -2,7 +2,7 @@
  * M1.5 shielded-custody spike (channel-shielded-jubjub) in the simulator:
  * open -> claim -> claim -> startExit -> finalizeExit, the encrypted records
  * against ground truth, and the SPEC tampering cases. On-chain visibility and the
- * leak scan are bench/src/shielded-lifecycle.ts.
+ * leak scan are bench/src/m2s-lifecycle.ts.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as RT from '@midnight-ntwrk/compact-runtime';

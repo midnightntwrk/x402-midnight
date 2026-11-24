@@ -7,7 +7,7 @@
  * (ChannelManager.periodEnd, payee side), not a close. A channel closes only on relationship end, idle timeout,
  * exit or key rotation.
  *
- * Runbooks (docs/runbooks/shared-channels.md):
+ * Procedures (the binding spec, *Shared channels*):
  *   rotate(slot)        planned key rotation: open the new channel first while the agents keep paying on the old
  *                       one, then switch the slot (no pause beyond nothing: the switch is one store write), retire
  *                       the old channel and close it with its final voucher (startExit; the payee's watcher answers
@@ -63,7 +63,7 @@ export interface FunderBackend {
 
 /**
  * One funder wallet cannot have two transactions spending deposit tokens in flight: the wallet selects the same
- * token coin for both and the node refuses one (measured on the devnet, bench/src/probe/concurrent-open.ts). So the
+ * token coin for both and the node refuses one (measured on the devnet with a one-off probe in mn-x402-channels). So the
  * token-spending calls (open, topUp and their batched forms) are serialized per backend, and batching recovers the
  * throughput. Unshielded exits and finalizations spend no tokens and stay concurrent; shielded ones are serialized too.
  */

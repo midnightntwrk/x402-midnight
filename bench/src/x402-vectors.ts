@@ -238,7 +238,7 @@ async function build(b: BuildName) {
 // ---- requestHash v2 ----------------------------------------------------------------------
 function requestHashV2Vectors() {
   const cases = [
-    // The encoding note's own example (docs/request-hash-v2.md).
+    // The original encoding example.
     { method: 'POST', path: '/v1/quotes?sym=NWC', body: '{"q":1}', nonce: '00112233445566778899aabbccddeeff', agentId: '0123456789abcdef0123456789abcdef' },
     ...REQUESTS.map((r) => ({ method: r.method, path: r.url, body: r.body, nonce: r.nonce, agentId: AGENT_ID })),
   ];

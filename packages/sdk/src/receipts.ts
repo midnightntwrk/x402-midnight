@@ -2,7 +2,7 @@
  * Per-payment evidence (SPEC "Agent controls", FR-13, FR-22).
  *
  *   requestHash v1 = H(method, url, body hash, nonce)            off-chain only (per-agent channels)
- *   requestHash v2 = H(tag, method, url, body hash, nonce, agentId) (shared channels; docs/request-hash-v2.md)
+ *   requestHash v2 = H(tag, method, url, body hash, nonce, agentId) (shared channels; the binding spec, Receipt chain)
  *   requestHash (server id) = H(tag, requestId, nonce[, agentId])  (fallback when the client can't see the request)
  *   receiptHead' = transientHash<Vector<4, Field>>([receiptDomain, receiptHead, requestHash, charge])
  *   receiptDomain = transientHash<Bytes<32>>(pad(32, "x402:midnight:batch:receipt"))
@@ -81,7 +81,7 @@ export interface RequestFacts2 {
 }
 
 /**
- * requestHash v2 (docs/request-hash-v2.md). The preimage is the UTF-8 line
+ * requestHash v2 (the binding spec, Receipt chain: docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md). The preimage is the UTF-8 line
  *
  *   "x402:midnight:batch:request:v2" LF METHOD LF path LF bodyHash LF nonce LF agentId
  *

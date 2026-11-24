@@ -39,7 +39,7 @@ import { isWasmTrap, reportTrap, trapOutside, maxCandidates } from './traps.js';
 /**
  * A zswap commitment-tree index window [start, end) of one transaction, with the
  * contract-owned outputs the ledger inserted for this contract (commitment -> mt_index),
- * from the transaction's `zswapLedgerEvents` (docs/upstream/no-api-to-locate-contract-held-coin-mt-index.md).
+ * from the transaction's `zswapLedgerEvents` (docs/notes/no-api-to-locate-contract-held-coin-mt-index.md).
  */
 export interface IndexWindow { start: number; end: number; contractOutputs?: ReadonlyArray<{ commitment: string; mtIndex: number }> }
 
@@ -450,7 +450,7 @@ function shieldedOpsFrom(contractAddress: string, party: ShieldedParty, call: Ra
   // Candidate mt_index search over the coin's creating-tx window, capped. A wrong candidate
   // fails either at the proof server (an unprovable Merkle path) or, when it points at a
   // different existing coin, as a WASM trap while midnight-js builds the input
-  // (docs/upstream/midnight-js-wrong-mt-index-trap.md). Both move to the next candidate,
+  // (docs/notes/midnight-js-wrong-mt-index-trap.md). Both move to the next candidate,
   // and every trap is logged with its context; any other error is final.
   const spend = async (circuit: string, args: unknown[], id: bigint, o: ShieldedOpening, keys: { payoutKey?: CoinKey; refundKey?: CoinKey; payeeSecret?: Uint8Array }, enc?: Map<string, string>) => {
     // The exact index (from the ledger's zswapOutput events): one attempt, outside the candidate

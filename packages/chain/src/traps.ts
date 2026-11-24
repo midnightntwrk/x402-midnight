@@ -3,7 +3,7 @@
  *
  * Exactly one trap is expected and retried: building a shielded spend with a wrong
  * `mt_index` candidate for the channel coin, which midnight-js reports as a trap
- * instead of an error (docs/upstream/midnight-js-wrong-mt-index-trap.md). That retry
+ * instead of an error (docs/notes/midnight-js-wrong-mt-index-trap.md). That retry
  * lives in the candidate search in shielded.ts, is capped, and logs every trap with
  * its context. A trap anywhere else is a bug: it is logged and thrown as a
  * WasmTrapError, never retried.

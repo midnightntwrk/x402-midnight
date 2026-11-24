@@ -4,7 +4,7 @@
  *
  * Covered here (contract-level): FR-01, FR-02, FR-03, FR-05, FR-06, FR-07, FR-16,
  * invariants 1-7, and the SPEC test-plan adversarial list. On-chain lifecycles
- * (devnet + Stagenet) live in bench/src/lifecycle.ts.
+ * live in bench/src/m2-lifecycle.ts.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as RT from '@midnight-ntwrk/compact-runtime';
