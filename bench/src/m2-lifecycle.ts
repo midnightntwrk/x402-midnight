@@ -10,7 +10,7 @@
  *   (d) two channels settling in the same window (contention; queue depth/wait)
  *
  *   MN_NETWORK=local    npx tsx src/m2-lifecycle.ts [a,b,c,d] [jubjub,p256]
- *   MN_NETWORK=stagenet npx tsx src/m2-lifecycle.ts ...   (seed from .env.stagenet)
+ *   MN_NETWORK=preprod  npx tsx src/m2-lifecycle.ts ...   (MN_SEED and MN_BLOCKFROST_PROJECT_ID from sealed env files)
  *
  * Per build: one channel contract and one set of services (policy signer + HTTP,
  * payee gate + HTTP API, facilitator with its proving queue, channel manager,
@@ -26,9 +26,9 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as RT from '@midnight-ntwrk/compact-runtime';
-import { deployContract, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   openWallet, contractProviders, deriveAddresses, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource,
   ledgerChannelRegistry, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
@@ -41,8 +41,6 @@ import {
   PolicySigner, PayeeGate, Facilitator, ProvingQueue, UnshieldedSettlement, ChannelManager, DripFunder,
   auditUnshielded, auditCsv, policySignerServer, listen, type ExportRecord,
 } from '@mn-x402/services';
-// @ts-ignore -- plain ESM helper shared with `npm run shim:verify`
-import { currentPins } from '../../scripts/shim-pins.mjs';
 
 const NETWORK = (process.env.MN_NETWORK ?? 'local') as NetworkName;
 const LIFECYCLES = (process.argv[2] ?? 'a,b,c,d').split(',');
@@ -134,7 +132,7 @@ async function main() {
     const scheme = build === 'jubjub' ? jubjubScheme(RT.sampleJubjubSchnorrSk()) : p256Scheme(new LocalP256Kms());
     const signer = new PolicySigner({ scheme, policies: [], chain: { [address]: state }, dataDir: path.join(OUT, build, 'signer') });
     const gate = new PayeeGate({
-      build, network: NETWORK_IDS[NETWORK === 'stagenet' ? 'stagenet' : 'local'], contractAddress: address, asset: color,
+      build, network: NETWORK_IDS[NETWORK], contractAddress: address, asset: color,
       payTo: hex(payeeAddr), payeeAuth: hex(payeeAuthOf(payeePS.payeeSecret)), price: PRICE, withdrawDelay: WINDOW,
       dataDir: path.join(OUT, build, 'payee'),
     }, state, registry);
@@ -342,13 +340,6 @@ async function main() {
     s.state.stop();
   }
 
-  if (wallet.shimStatus) {
-    const st = await wallet.shimStatus();
-    const entry = { t: new Date().toISOString(), network: NETWORK, pins: currentPins(), shimLoaded: st.pins, roundTripsIdentical: st.roundTripsIdentical,
-      result: st.roundTripsIdentical > 0 && failures.length === 0 ? 'PASS' : st.roundTripsIdentical > 0 ? 'PASS (round trips); lifecycle failures logged separately' : 'NO-DATA', run: path.basename(OUT) };
-    appendFileSync(path.join(ROOT, 'docs/shim-verification.log'), JSON.stringify(entry) + '\n');
-    log({ event: 'shim-verification', ...entry });
-  }
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, big, 2));
   log({ event: 'summary', builds: BUILDS, lifecycles: LIFECYCLES, failures, ok: failures.length === 0, out: OUT });
   await wallet.stop();
