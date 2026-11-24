@@ -27,3 +27,11 @@ Added 2026-11-24, after the spec v0.4 behaviour (`6170ae5`: `settlement_pending`
 |---|---|---|
 | M3, 1,000 paid calls per custody mode | 0 | 31 of 31 checks (`m3-local-2026-11-24T04-23-24-060Z`); p95 13.7 ms unshielded, 12.9 ms shielded; unshielded 4 txs 1.583 DUST, shielded 5 txs 3.093 DUST. Every wallet passed the instance check before opening (`undeployed`, unregistered, local mode) |
 | Saved wallet state, devnet genesis wallet | 0 | First open synced in 4.1 s and saved a sealed snapshot (mode 600); the second resumed from it in 0.6 s with the same balances (11 token types, 5 NIGHT UTXOs, 7 DUST coins); `wallet-state.ts discard` removed it |
+
+Added 2026-11-24, after `bench/src/shared-lifecycle.ts` was imported (shared company-vendor channels, L1–L11, Jubjub
+build; local only):
+
+| Step | Exit | Result |
+|---|---|---|
+| Shared-channel lifecycles, unshielded | 1 (run) | 16 of 16 checks (`shared-lifecycle-local-2026-11-24T04-59-32-243Z`): L1–L11, including the batching facilitator's two claims (one per vendor channel) in one transaction; 11 transactions, 4.131 DUST; compromise drill pause 23.6 s as the paying agents saw it, planned rotation 0 s over 128 calls |
+| Shared-channel lifecycles, shielded | 1 (run) | 15 of 16 checks (same run): L1–L10 pass; compromise drill pause 52.3 s, planned rotation 0 s over 151 calls; 10 transactions, 6.668 DUST. **L11 fails:** the node refused the transaction carrying two shielded `claim` calls, "guaranteed execution would fail: ran out of gas budget". The same check passed on the pre-release ledger-9 stack in `mn-x402-channels` (devnet and Stagenet, October 2026); on ledger 9.1.0.1 two shielded claims exceed the guaranteed-phase budget. One shielded claim per transaction lands (every other shielded claim in this run and in M2s/M3) |
