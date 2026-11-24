@@ -9,6 +9,14 @@
       "compactRuntime": "0.21.0",
       "date": "2026-11-20",
       "result": "byte-identical; nothing regenerated"
+    },
+    {
+      "contractRevision": "v0.3.0",
+      "compactToolchain": "0.36.1",
+      "compactRuntime": "0.21.0",
+      "date": "2026-11-24",
+      "checkers": ["bench/src/x402-vectors.ts --check (claimed in circuit)", "independent-check/verify_jubjub_vectors.py", "independent-check/openssl/check_p256.py", "independent-check/rust"],
+      "result": "byte-identical; nothing regenerated"
     }
   ],
   "receiptChain": {

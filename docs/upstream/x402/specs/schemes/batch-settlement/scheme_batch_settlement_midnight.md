@@ -741,7 +741,7 @@ Machine-readable vectors are in [`scheme_batch_settlement_midnight.vectors.json`
 
 **How they were generated.** From the compiled contracts (contract revision `v0.2.0`: compactc 0.35.0, compact-runtime 0.20.0), with the reference implementation's request hashes (v1, v2 and rid), receipt chain and wire codec, and the shielded contract's records from the runtime's simulator.
 
-**Re-checked on `v0.3.0`** (Compact toolchain 0.36.1, compact-runtime 0.21.0, ledger-v9 1.0.2), 2026-11-20: every value byte-identical, nothing regenerated. Every valid voucher was claimed again, in order, by the recompiled `claim` circuit, and both invalid cases were refused.
+**Re-checked on `v0.3.0`** (Compact toolchain 0.36.1, compact-runtime 0.21.0, ledger-v9 1.0.2), 2026-11-20, and again on 2026-11-24 with all four checkers: every value byte-identical, nothing regenerated. Every valid voucher was claimed again, in order, by the recompiled `claim` circuit, and both invalid cases were refused.
 
 **How they were checked:**
 
@@ -819,7 +819,7 @@ Signatures are deterministic (RFC 6979). The JSON file also carries the 144-byte
 
 ### `requestHash` v2
 
-Tag `x402:midnight:batch:request:v2`. The first case is the encoding note's own example; the others are the three requests above with one agent. The JSON file also gives each case's v1 hash.
+Tag `x402:midnight:batch:request:v2`. The first case is the original encoding example; the others are the three requests above with one agent. The JSON file also gives each case's v1 hash.
 
 | # | Request | `agentId` | `requestHash` (v2) |
 |---|---|---|---|

@@ -213,6 +213,7 @@ A binding claiming `enforced-audit` publishes tests, with results, that show:
 - **Auditor key compromise** exposes every record encrypted to that key, permanently: records stay onchain.
   - The auditor key belongs in a hardware module or an isolated audit service, and never in a browser.
   - Version 1 has no rotation (R8).
+- **Key binding.** R6 binds a key to the deployment, not to an identity. A client that requires a particular auditor obtains that auditor's public key from the auditor, out of band. Proof of possession at deployment is future work (OpenZeppelin/stellar-contracts#983).
 - **Permanence and post-quantum.** Records are stored indefinitely, encrypted under elliptic-curve keys that are not post-quantum secure.
 - **Submitter-chosen randomness** (for example `r = 0`) can make one transaction's records readable to others. R2 keeps their contents correct. They contain only what the submitter already knew about that commitment.
 - **Scope.** The extension covers what the settlement layer enforces: amounts, balances, recipients and the per-payment anchors. It says nothing about what was bought.
