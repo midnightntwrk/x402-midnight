@@ -12,6 +12,8 @@
  *   npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed -- \
  *     env MN_NETWORK=preprod npx tsx scripts/preprod-setup.ts status
  * Needs the local proof server (npm run devnet:up starts one on :16300) for DUST spends; `status` does not.
+ * Each wallet's synced state is saved, sealed, in .wallet-state/ (packages/chain/src/wallet-state.ts), so later runs resume
+ * from it; `npx tsx scripts/wallet-state.ts discard` deletes it.
  */
 import { openWallet, networkConfig, checkChainInstance, NIGHT_TOKEN, type ChainWallet } from '../packages/chain/src/index.js';
 
@@ -32,7 +34,7 @@ const wallets: Array<[string, ChainWallet]> = await Promise.all(roles.map(async 
   if (!seed) throw new Error(`${k} is not set`);
   const w = await openWallet('preprod', seed);
   await w.synced(SYNC_MS); // in parallel: each wallet's first sync can take hours
-  log({ event: 'synced', role, seconds: Math.round((Date.now() - t0) / 1000) });
+  log({ event: 'synced', role, seconds: Math.round((Date.now() - t0) / 1000), resumedFromSnapshot: !!w.resumedFromSnapshot });
   return [role, w] as [string, ChainWallet];
 }));
 const status = async (role: string, w: ChainWallet) => {

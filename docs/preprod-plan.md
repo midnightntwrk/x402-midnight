@@ -87,11 +87,14 @@ Every Preprod command first checks MIP-0008's instance: the node must report `Mi
 2. `npx tsx scripts/preprod-setup.ts register` — one registration transaction per wallet.
 3. `npx tsx scripts/preprod-setup.ts split 6` — treasury self-transfers until it holds 6 NIGHT UTXOs (5 transactions).
 4. Wait about two hours for DUST; `status` again.
-5. The runs, with `MN_READY_TIMEOUT_MS` raised to cover a full sync: M2s, then M2, then M3.
+5. The runs: M2s, then M2, then M3. They resume each wallet from its saved state, so `MN_READY_TIMEOUT_MS` needs to
+   cover only the catch-up since the last save.
 
 ## Open before the runs
 
-- **Wallet sync per run.** Wallet state is in memory, so every harness run syncs each wallet from scratch. If step 1
-  shows hours, the runs should persist synced wallet state between runs (sealed, git-ignored) before step 5.
+- **Saved wallet state.** Each wallet saves its synced state, sealed, in `.wallet-state/` (git-ignored; one file per
+  wallet and chain instance, keyed by the genesis the MIP-0008 check read), on sync, on stop and every 5 minutes, so
+  only step 1 pays the first sync and every later run resumes. `npx tsx scripts/wallet-state.ts discard` deletes it
+  all (the next run then syncs from scratch); `MN_WALLET_STATE=off` turns it off for one run.
 - **`scripts/preprod-setup.ts`** is typechecked but has not run against Preprod; its instance check was tested
   against the local devnet (refuses `preprod` and `mainnet` there).
