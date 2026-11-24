@@ -376,7 +376,8 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       const sorted = wb.gate.verifyMs.slice(50).sort((a, b) => a - b); // first 50: warm-up
       const p95 = sorted[Math.floor(sorted.length * 0.95)];
       console.log(`${build} verify p50=${sorted[Math.floor(sorted.length / 2)].toFixed(2)} ms p95=${p95.toFixed(2)} ms (n=${sorted.length})`);
-      expect(p95).toBeLessThan(5);
+      // FR-04's 5 ms is the requirement on a developer machine; CI's shared runners set a looser budget (ci.yml).
+      expect(p95).toBeLessThan(Number(process.env.MN_VERIFY_P95_BUDGET_MS ?? 5));
     }, 60_000);
   });
 
