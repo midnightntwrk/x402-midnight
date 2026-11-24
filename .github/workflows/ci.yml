@@ -1,0 +1,53 @@
+# Unit and simulator suites, the forbidden-pattern lint, rule 9 sizes and the vector checks, on Node 22 and 24.
+# Contracts are compiled with `--skip-zk` (no prover keys): the suites run the circuits in the simulator, and
+# zkir mock-compile reads k and rows from the text ZKIR. No network, no devnet, no secrets.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  COMPACT_DEVTOOLS: '0.5.3'
+  COMPACT_DEVTOOLS_SHA256: dfaaeccefe0d77095293208171bcefc48529b8d094dada3670b0e0684932d605
+  COMPACT_TOOLCHAIN: '0.36.1'
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Compact devtools ${{ env.COMPACT_DEVTOOLS }} and toolchain ${{ env.COMPACT_TOOLCHAIN }}
+        run: |
+          f=compact-x86_64-unknown-linux-musl.tar.xz
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/$f" \
+            "https://github.com/midnightntwrk/compact/releases/download/compact-v$COMPACT_DEVTOOLS/$f"
+          echo "$COMPACT_DEVTOOLS_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
+          install -D "$RUNNER_TEMP/compact-x86_64-unknown-linux-musl/compact" "$HOME/.local/bin/compact"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/compact" update "$COMPACT_TOOLCHAIN"
+      - run: npx -y npm@11 ci --no-audit --no-fund
+      - name: Compile contracts (no prover keys)
+        run: npm run compact:skip-zk -w @mn-x402/contracts
+      - run: npm run sizes -w @mn-x402/contracts
+      - run: npm run lint:auth
+      - run: npm run typecheck
+      - run: npm test
+      - name: Vectors, claimed in the circuit and checked independently (Python, OpenSSL)
+        run: |
+          v=docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
+          (cd bench && npx tsx src/x402-vectors.ts --check "../$v")
+          python3 -I docs/upstream/x402/independent-check/verify_jubjub_vectors.py "$v"
+          python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py "$v"

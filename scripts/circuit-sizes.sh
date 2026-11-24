@@ -5,21 +5,27 @@
 # rows > 0.85 * 2^k, unless scripts/size-waivers.txt caps it for this toolchain; a waived
 # circuit fails if it exceeds its capped row count. A waiver recorded for another toolchain
 # does not apply (it must be re-checked on every bump). Also fails if no circuits are compiled.
-# Gated: every deployable contract under contracts/src/managed/.
+# Gated: every deployable contract under contracts/src/managed/. Reads the text ZKIR (.zkir), which
+# every compile emits, `compact compile --skip-zk` included (CI uses that); mock-compile gives the same
+# k and rows as for the .bzkir. Waivers name the .bzkir path.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tc="${COMPACT_TOOLCHAIN:-0.36.1}"
 zkir="$HOME/.compact/versions/$tc/$(ls "$HOME/.compact/versions/$tc" | head -1)/zkir-v3"
 waivers="$root/scripts/size-waivers.txt"
 fail=0 n=0
+ext=zkir
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT   # mock-compile writes a .bzkir beside its input: keep it out of managed/
+size() { [[ -f "$1" ]] && wc -c < "$1" | tr -d ' ' || echo -; }
 while read -r f; do
-  rel="${f#"$root/contracts/src/"}"
-  kr=$("$zkir" mock-compile "$f" 2>&1 | grep -oE 'k=[0-9]+, rows=[0-9]+' || true)
+  rel="${f#"$root/contracts/src/"}"; rel="${rel%.$ext}.bzkir"
+  cp "$f" "$tmp/c.zkir"
+  kr=$("$zkir" mock-compile "$tmp/c.zkir" 2>&1 | grep -oE 'k=[0-9]+, rows=[0-9]+' || true)
   if [[ -z "$kr" ]]; then echo "sizes: FAIL $rel: zkir-v3 printed no k/rows" >&2; fail=1; continue; fi
   k="${kr#k=}"; k="${k%%,*}"; rows="${kr##*rows=}"
   ceiling=$((1 << k)); pct=$((rows * 1000 / ceiling))
-  vk="${f%/zkir/*}/keys/$(basename "${f%.bzkir}").verifier"
-  pk="${f%/zkir/*}/keys/$(basename "${f%.bzkir}").prover"
+  vk="${f%/zkir/*}/keys/$(basename "${f%.$ext}").verifier"
+  pk="${f%/zkir/*}/keys/$(basename "${f%.$ext}").prover"
   cap=$(awk -v p="$rel" -v t="$tc" '$1 == p && $3 == t { print $2 }' "$waivers" 2>/dev/null || true)
   other=$(awk -v p="$rel" -v t="$tc" '$1 == p && $3 != t { print $3 }' "$waivers" 2>/dev/null || true)
   status=ok
@@ -31,9 +37,9 @@ while read -r f; do
   elif [[ -n "$cap" ]]; then status="ok(waiver unused)"
   fi
   printf '%-52s k=%-2s rows=%-7s fill=%3d.%d%%  vk=%sB pk=%sB  %s\n' "$rel" "$k" "$rows" $((pct / 10)) $((pct % 10)) \
-    "$(wc -c < "$vk" | tr -d ' ')" "$(wc -c < "$pk" | tr -d ' ')" "$status"
+    "$(size "$vk")" "$(size "$pk")" "$status"
   n=$((n + 1))
-done < <(find "$root/contracts/src" -path '*/managed/*/zkir/*.bzkir' | sort)
+done < <(find "$root/contracts/src" -path "*/managed/*/zkir/*.$ext" | sort)
 (( n > 0 )) && [[ -d "$root/contracts/src/managed" ]] || { echo "sizes: FAIL no compiled contracts under contracts/src/managed (run npm run compact)" >&2; exit 1; }
 if (( fail )); then echo "sizes: FAIL (rule 9: a circuit is within 15% of its k ceiling)" >&2; exit 1; fi
 waived=$(grep -cvE '^[[:space:]]*(#|$)' "$waivers" || true)
