@@ -38,14 +38,17 @@ The initial profile covers Midnight mainnet and its public test networks ([Midni
 
 ## Governance
 
-> **To be completed with Midnight's maintainers before submission.** This section must name the change controllers for the namespace profile and its CAIP profiles, and say where protocol changes and new public networks are announced.
-> The submitter cannot speak for the network's governance.
+Midnight's network identifiers are defined by [MIP-0008][], *CAIP-2 Network Identifiers for Midnight*, a Midnight Improvement Proposal, **pending MIP-0008 acceptance (midnightntwrk/midnight-improvement-proposals#436)**.
+MIP-0008 holds the canonical registry of network names and genesis identifiers, and its reset and reuse rules; a new network or a reset is recorded there first, by the Midnight Foundation, and this profile follows it.
+MIP-0008 defers the ChainAgnostic namespace registration until it is Accepted.
 
-The resources below document the network and its implementation; they are not governing authorities.
+> **To be completed with Midnight's maintainers before submission:** the change controllers for this namespace profile, and the named co-author from the midnightntwrk maintainers.
+
 Changes to this profile are reviewed through the CASA namespace process.
 
 ## References
 
+- [MIP-0008][] - CAIP-2 Network Identifiers for Midnight
 - [Midnight][] - Midnight website
 - [Midnight Docs][] - Midnight developer documentation
 - [Midnight Node][] - Midnight node implementation
@@ -59,6 +62,7 @@ Changes to this profile are reviewed through the CASA namespace process.
 [Midnight Wallet]: https://github.com/midnightntwrk/midnight-wallet
 [CAIP-2]: https://chainagnostic.org/CAIPs/caip-2
 [caip2]: ./caip2.md
+[MIP-0008]: https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0008-caip-2-network-identifiers.md
 
 ## Copyright
 

@@ -4,6 +4,8 @@
 
 The `enforced-audit` extension lets a resource server declare that a payment option settles on a **confidential** binding whose settlement layer itself writes an audit record for a designated auditor. The record is written inside every state change, so it cannot be skipped, and it holds exactly the values that state change enforced. The auditor decrypts the records with its own key: no party hands over a viewing key, a spending key or an export it chose.
 
+**A settlement-enforced encrypted record, not a delivery receipt.** The record says what the settlement layer enforced: amounts, balances, recipients and the per-payment anchors. It does not attest what was delivered, and nothing in it is signed by the resource server about its response. Delivery receipts, signed by the server or a third party outside settlement, answer a different question; the two can be combined (*Relation to Other Extensions*).
+
 The extension does not move funds or change a scheme. It does three things:
 
 - It states a set of requirements a binding must meet to claim the extension.
@@ -197,6 +199,8 @@ A binding claiming `enforced-audit` publishes tests, with results, that show:
 | Work | Relation |
 |---|---|
 | `offer-and-receipt`; proposed delivery-receipt (#3783), AIR (#2922) and `authority` (#3220) | Those produce signed artifacts outside settlement. This extension makes settlement itself the source of the audit trail, and can carry their per-payment evidence in its anchors |
+| Signed delivery receipts for the `/verify`–`/settle` gap (RFC #4116); delivery-receipt negative vectors (#4298, stacked on #3783) | They attest delivery: what the server returned, signed outside settlement, for buyers and third-party catalogs. This extension attests settlement, not delivery. Where they speak of auditors, they mean readers of signed delivery claims, not a key that settlement writes records to. A delivery receipt's hash can be one of the per-payment values a receipt chain anchors |
+| PrivateX402 (Nethermind, ethresear.ch, February 2026) | Privacy-preserving payment channels for agents, with cumulative receipts, aggregated claims and a TEE settlement proof. It has no auditor record. It is the closest prior art for confidential batched payments; this extension adds what settlement enforces for a designated auditor |
 | Confidential-token auditor keys (Solana Token-2022 confidential transfers; Stellar confidential tokens) | This extension builds on their pattern of an auditor ciphertext proven valid in every transfer. It adds hidden parties, per-commitment records with a public sequence number, and per-payment anchors. The auditor key is bound to the deployment, so it cannot be rotated or cleared after deployment (R6) |
 | Viewing-key audit, as in the proposed Zcash `exact` binding (#1634) | There, disclosure is voluntary, covers the holder's whole history and cannot be revoked. Here the auditor's access is fixed at deployment, cannot be withheld, and covers only the payment options that declare it |
 | The withdrawn `privacy_class` taxonomy (#2326) | Payments covered by this extension correspond to its `attested-private` class |
