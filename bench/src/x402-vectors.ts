@@ -386,17 +386,18 @@ const out = {
 };
 const text = JSON.stringify(out, null, 2) + '\n';
 if (CHECK_FILE) {
-  // Everything but the generation time and the free-text description (which names the toolchain) must be identical.
+  // Everything but the generation time, the free-text description (which names the toolchain) and the record of
+  // later re-checks must be identical.
   const diffs: string[] = [];
   const walk = (a: any, b: any, path: string) => {
     if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
       for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[k], b[k], `${path}.${k}`);
     } else if (a !== b) diffs.push(`${path}: committed ${JSON.stringify(a)?.slice(0, 80)} / now ${JSON.stringify(b)?.slice(0, 80)}`);
   };
-  const strip = ({ generatedAt: _g, description: _d, ...rest }: any) => rest;
+  const strip = ({ generatedAt: _g, description: _d, rechecked: _r, ...rest }: any) => rest;
   walk(strip(COMMITTED), strip(JSON.parse(text)), '$');
   for (const b of ['jubjub', 'p256'] as const) console.error(`[vectors --check] ${b}: ${out[b].checkedInCircuit.steps.join('; ')}`);
-  console.error(diffs.length ? `[vectors --check] ${diffs.length} values differ:\n${diffs.join('\n')}` : '[vectors --check] every value identical to the committed file (generatedAt and description excepted)');
+  console.error(diffs.length ? `[vectors --check] ${diffs.length} values differ:\n${diffs.join('\n')}` : '[vectors --check] every value identical to the committed file (generatedAt, description and rechecked excepted)');
   process.exit(diffs.length ? 1 : 0);
 }
 if (process.argv[2]) writeFileSync(process.argv[2], text);
