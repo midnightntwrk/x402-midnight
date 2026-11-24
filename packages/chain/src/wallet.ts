@@ -57,6 +57,8 @@ export interface ChainWallet {
   balanceOnly?(tx: any, form: 'unbound' | 'finalized', kinds: Array<'shielded' | 'unshielded' | 'dust'>, ttl?: Date): Promise<any>;
   /** Resolves when the wallet can pay fees (DUST synced and available). */
   ready(timeoutMs?: number): Promise<void>;
+  /** Resolves when the wallet has synced, DUST or not (a fresh wallet before its first registration). */
+  synced(timeoutMs?: number): Promise<void>;
   /** Unshielded balances by token color (hex). */
   unshieldedBalances(): Promise<Record<string, bigint>>;
   /** Shielded balances by token color (hex), from the wallet's own synced state. */
@@ -261,7 +263,13 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
   return {
     config, backend: 'facade', feeLog, walletProvider, midnightProvider, balanceOnly,
     coinPublicKey: d.coinPublicKey, encryptionPublicKey: d.encryptionPublicKey, unshieldedAddress: d.unshieldedAddress,
-    ready: (timeoutMs = 600_000) => waitForDust(wallet, timeoutMs),
+    ready: (timeoutMs = Number(process.env.MN_READY_TIMEOUT_MS ?? 600_000)) => waitForDust(wallet, timeoutMs),
+    synced: async (timeoutMs = 600_000) => {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([wallet.waitForSyncedState(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`wallet not synced within ${timeoutMs / 1000}s`)), timeoutMs); })]);
+      } finally { clearTimeout(timer); }
+    },
     unshieldedBalances: async () => {
       const st: any = await firstState(wallet);
       return Object.fromEntries(Object.entries(st?.unshielded?.balances ?? {}).map(([k, v]) => [k, BigInt(v as any)]));

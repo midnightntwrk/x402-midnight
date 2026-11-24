@@ -8,3 +8,4 @@ export * from './shielded.js';
 export * from './traps.js';
 export * from './audit-sources.js';
 export * from './sealed.js';
+export * from './instance.js';

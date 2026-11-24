@@ -6,6 +6,7 @@
  *   npx tsx scripts/sealed-env.ts seal .env.stagenet     # writes .env.stagenet.sealed (mode 600)
  *   npx tsx scripts/sealed-env.ts check .env.stagenet.sealed   # prints the variable NAMES only
  *   npx tsx scripts/sealed-env.ts run .env.stagenet.sealed -- <command> [args...]
+ *   npx tsx scripts/sealed-env.ts run a.sealed b.sealed -- <command>   # several files, merged; a name in two files is an error
  *
  * `seal` leaves the plaintext file in place: deleting it is the owner's decision.
  * No value is ever printed.
@@ -39,12 +40,21 @@ switch (cmd) {
   case 'run': {
     const dash = rest.indexOf('--');
     const argv = dash >= 0 ? rest.slice(dash + 1) : rest;
-    const { env } = readSecretsEnv(file);
+    const files = [file, ...(dash >= 0 ? rest.slice(0, dash) : [])];
+    const env: Record<string, string> = {};
+    for (const f of files) {
+      const r = readSecretsEnv(f);
+      if (!r.sealed && !Object.keys(r.env).length) throw new Error(`${r.path}: not found`);
+      for (const [k, v] of Object.entries(r.env)) {
+        if (k in env) throw new Error(`${k} is set in more than one file`);
+        env[k] = v;
+      }
+    }
     const r = spawnSync(argv[0], argv.slice(1), { stdio: 'inherit', env: { ...process.env, ...env } });
     process.exitCode = r.status ?? 1;
     break;
   }
   default:
-    console.error('usage: sealed-env.ts keychain-init | seal <file> | check <file.sealed> | run <file.sealed> -- <command...>');
+    console.error('usage: sealed-env.ts keychain-init | seal <file> | check <file.sealed> | run <file.sealed>... -- <command...>');
     process.exitCode = 2;
 }
