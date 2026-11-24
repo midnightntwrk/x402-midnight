@@ -74,7 +74,7 @@ was DUST: 8.554 in all (0.548 for the first, useful one; 8.007 for the other 22)
   `chooseCoin`) predicts exactly n, then checks the count once; anything else stops it with exit 1, no retry.
 - Every script that submits on Preprod has a hard transaction limit per process (`packages/chain/src/tx-limit.ts`);
   the wallet refuses to open on Preprod until the script sets one. Limits: `preprod-setup.ts` status 0, register 3,
-  split 1; M2s 90, M2 90, M3 30 (about 2.5 times each local run); `MN_TX_LIMIT` overrides.
+  split 1; M2s 110, M2 90, M3 48 (about 2.5 times the submissions of each local run: 44, 36, 19); `MN_TX_LIMIT` overrides.
 - Retries are bounded and only for named conditions: the 138 fee retry (3 attempts) and DUST contention or a dropped
   submit connection (8 attempts, 15 s apart). Off the local devnet, the first failed check or failed lifecycle stops
   the run: no further lifecycles start; cleanup and the read-only audit and scans still run.

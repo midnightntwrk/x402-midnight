@@ -46,5 +46,5 @@ export class StopAndReport extends Error {
 /** Off the local devnet the first failure stops the run: no further lifecycles; cleanup and read-only checks still run. */
 export const stopOnFailure = (network: string): boolean => network !== 'local';
 
-/** Each harness's default limit off the local devnet: about 2.5 times the transactions of its local run. */
-export const PREPROD_TX_LIMITS = { m2s: 90, m2: 90, m3: 30 } as const;
+/** Each harness's default limit off the local devnet: about 2.5 times the submissions of its local run (M2s 44, M2 36, M3 19). */
+export const PREPROD_TX_LIMITS = { m2s: 110, m2: 90, m3: 48 } as const;

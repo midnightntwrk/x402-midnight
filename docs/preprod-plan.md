@@ -99,7 +99,7 @@ Added 2026-11-24, after the split incident:
 - **A hard transaction limit per process** (`packages/chain/src/tx-limit.ts`). Every submission counts, each 138
   retry attempt included; past the limit the submission is refused before it reaches the node. The wallet refuses
   to open on Preprod until the script has set a limit: `preprod-setup.ts` status and utxos 0, register 3, split 1;
-  M2s 90, M2 90, M3 30; read-only tools 0. `MN_TX_LIMIT` overrides, for one run.
+  M2s 110, M2 90, M3 48 (about 2.5 times the local submissions: 44, 36, 19); read-only tools 0. `MN_TX_LIMIT` overrides, for one run.
 - **Retries are bounded, and only for named conditions:** 138 BalanceCheckOverspend (3 attempts), DUST contention
   or a dropped submit connection (8 attempts, 15 s apart). Waits are bounded in time.
 - **Stop and report on anything unexpected, never retry.** Off the local devnet the first failed check or failed
