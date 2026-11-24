@@ -40,6 +40,7 @@ internal planning documents.
 | Independent checkers of the vectors (Python, Rust) | `docs/upstream/x402/independent-check/` | same | `3e1a264` (2026-10-21) |
 | CAIP-2 namespace drafts | `docs/upstream/namespaces/midnight/` | same | `2c129de` (2026-10-21) |
 | Issue drafts on Midnight.js and x402 behaviour the code works around (not filed) | `docs/notes/` | `docs/upstream/midnight-js-wrong-mt-index-trap.md`, `no-api-to-locate-contract-held-coin-mt-index.md`, `x402-request-context-for-scheme-clients.md` | `b82523e` (2026-10-06) |
+| Internal review findings and threat model (edited for publication: internal working notes and material about components outside this repository removed; findings unchanged) | `docs/audit/review-findings.md`, `threat-model-and-coverage.md` | same | `186b77c` (2026-10-07) |
 | Local devnet compose file | `devnet/compose.yml` | same | `1d6874f` (2026-10-05); rewritten here for the release set |
 
 The contract sources are those of `mn-x402-channels` tag `v0.2.0` (`ca5f326`): `git diff v0.2.0 d66ed00` over
