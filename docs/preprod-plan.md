@@ -75,10 +75,23 @@ npx tsx scripts/sealed-env.ts check .env.preprod-blockfrost.sealed   # prints th
 
 Both `.env.*` and `*.sealed` are git-ignored.
 
+## The private-state password
+
+The harnesses encrypt their private contract state (channel secrets, voucher keys) with `MN_PRIVATE_STATE_PASSWORD`;
+off the local devnet they refuse to start without it. It was generated straight into
+`.env.preprod-private-state.sealed` (git-ignored, mode 600, same Keychain passphrase) and never printed:
+
+```bash
+npx tsx scripts/gen-private-state-password.ts .env.preprod-private-state.sealed   # refuses to overwrite
+```
+
+Keep it: the stores of a run that stopped partway can only be reopened with the same password, and closing or
+recovering their channels may need them.
+
 ## Steps, once approved
 
-Every command runs with the two sealed files:
-`npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed -- env MN_NETWORK=preprod …`.
+Every command runs with the three sealed files:
+`npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed .env.preprod-private-state.sealed -- env MN_NETWORK=preprod …`.
 Every Preprod command first checks MIP-0008's instance: the node must report `Midnight Preprod` and genesis
 `0xdf831b09…361b`, or it stops. The local proof server (`npm run devnet:up`, port 16300) proves everything.
 

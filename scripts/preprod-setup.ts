@@ -15,7 +15,7 @@
  * MN_TX_LIMIT overrides), bounded waits, and stop-and-report on any unexpected state instead of retrying.
  *
  * Seeds and the Blockfrost project id come from sealed env files:
- *   npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed -- \
+ *   npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed .env.preprod-private-state.sealed -- \
  *     env MN_NETWORK=preprod npx tsx scripts/preprod-setup.ts status
  * Needs the local proof server (npm run devnet:up starts one on :16300) for DUST spends; `status` does not.
  * Each wallet's synced state is saved, sealed, in .wallet-state/ (packages/chain/src/wallet-state.ts), so later runs resume
