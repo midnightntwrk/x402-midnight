@@ -3,9 +3,9 @@
  * (SPEC test plan 4), through the real SDK and services over HTTP:
  *
  *   (a) open -> 1,000 paid calls -> 2 settles -> cooperative close
- *   (b) calls -> revoke mid-run -> treasury startExit -> watcher settles on the
- *       ExitStarted event -> finalizeExit after the deadline; the funder gets
- *       exactly deposited - claimed
+ *   (b) calls -> revoke mid-run -> treasury startExit -> the watcher settles on the
+ *       ExitStarted event with closeByPayee (SR-12), which refunds the funder exactly
+ *       deposited - claimed; a later finalizeExit is refused
  *   (c) drip funding across 3 top-ups (headroom from the policy signer)
  *   (d) two channels settling in the same window (contention; queue depth/wait)
  *
@@ -223,15 +223,13 @@ async function main() {
       const settled = await s.state.waitFor(channelId, (v) => v?.claimed === 300n * PRICE, 600_000).then(() => true, () => false);
       check(settled, `${build} b: watcher settled the latest voucher after ExitStarted (claimed = ${300n * PRICE})`, s.state.channel(channelId));
       res.b = { channelId, deadline, calls: 300 };
-      finalizers.push(async () => {
-        const wait = Number(deadline) * 1000 - Date.now() + 30_000;
-        if (wait > 0) { log({ event: 'waiting-for-deadline', build, waitS: Math.round(wait / 1000) }); await sleep(wait); }
-        const fin = await tx(s, 'b', 'finalizeExit', () => s.anyone.finalizeExit(channelId), channelId);
-        const v = await s.state.waitFor(channelId, (c) => c?.status === 'Closed', 300_000);
-        const expected = 100_000n - 300n * PRICE;
-        check(paid(fin, s, s.refundHex) === expected, `${build} b: funder refund is exactly deposited - claimed (${expected})`, paid(fin, s, s.refundHex));
-        check(v?.refunded === expected, `${build} b: ChannelClosed(exit) refunded = ${expected}`, v);
-      });
+      // SR-12: on ExitStarted the watcher settles with closeByPayee, which in unshielded custody also refunds the
+      // funder and closes the channel in the same transaction. Nothing is left for finalizeExit, which must refuse.
+      const expected = 100_000n - 300n * PRICE;
+      const v = await s.state.waitFor(channelId, (c) => c?.status === 'Closed', 300_000);
+      check(v?.refunded === expected, `${build} b: the watcher's close refunded the funder exactly deposited - claimed (${expected})`, v);
+      const fin = await s.anyone.finalizeExit(channelId).then(() => 'SUBMITTED', (e) => String((e as any)?.message ?? e));
+      check(/not exiting/.test(fin), `${build} b: finalizeExit after the payee's close is refused (channel not exiting)`, fin);
     });
 
     // ---- (a) open -> 1,000 calls -> 2 settles -> cooperative close ------------------------------

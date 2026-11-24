@@ -28,7 +28,7 @@ import {
 import { fieldToWire, payToWire, x402Error, keyToWireHex, requestHashServerId, nextReceiptHead } from '@mn-x402/sdk';
 import {
   MidnightBatchClientScheme, MidnightBatchServerScheme, MidnightBatchFacilitatorScheme, facilitatorServer, settlePayload,
-  withRequestBinding, preferCustody, enforcedAuditDeclaration, retryReplay, requestIdHeader, NETWORKS, SCHEME,
+  withRequestBinding, preferCustody, enforcedAuditDeclaration, retryReplay, requestIdHeader, exposeHeader, NETWORKS, SCHEME,
 } from '../src/index.js';
 
 const NET = NETWORKS.local;
@@ -332,6 +332,21 @@ describe('x402-midnight with the stock x402 SDK (M3 step 1, wire v0.2)', () => {
     expect(new Set(ids).size).toBe(1); // one id for the 402, in both options
     expect(a.headers.get('payment-request-id')).toBe(ids[0]);
     expect((pb.accepts[0].extra as any).requestId).not.toBe(ids[0]);
+  });
+
+  it('PAYMENT-REQUEST-ID is listed in Access-Control-Expose-Headers, merged with what the server already exposes (spec v0.4, browsers)', async () => {
+    const a = await fetch(`${apiUrl}/v1/data?cors=1`);
+    expect(a.headers.get('payment-request-id')).toMatch(/^[0-9a-f]{32}$/);
+    expect(a.headers.get('access-control-expose-headers')?.split(',').map((x) => x.trim())).toContain('PAYMENT-REQUEST-ID');
+    const res = (h: Record<string, string | string[]>) => ({ getHeader: (n: string) => h[n.toLowerCase()], setHeader(n: string, v: string) { h[n.toLowerCase()] = v; return this; } });
+    const kept: Record<string, string | string[]> = { 'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE' };
+    exposeHeader(res(kept) as any, 'PAYMENT-REQUEST-ID');
+    expect(kept['access-control-expose-headers']).toBe('PAYMENT-REQUIRED, PAYMENT-RESPONSE, PAYMENT-REQUEST-ID');
+    exposeHeader(res(kept) as any, 'payment-request-id');
+    expect(kept['access-control-expose-headers']).toBe('PAYMENT-REQUIRED, PAYMENT-RESPONSE, PAYMENT-REQUEST-ID');
+    const star: Record<string, string> = { 'access-control-expose-headers': '*' };
+    exposeHeader(res(star) as any, 'PAYMENT-REQUEST-ID');
+    expect(star['access-control-expose-headers']).toBe('*');
   });
 
   it.each(['unshielded', 'shielded'] as const)('without the adapter the stock client falls back to the server-issued request id (%s), and the receipts verify', async (custody) => {

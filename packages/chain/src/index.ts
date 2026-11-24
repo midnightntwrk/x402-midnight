@@ -9,3 +9,5 @@ export * from './traps.js';
 export * from './audit-sources.js';
 export * from './sealed.js';
 export * from './instance.js';
+export * from './submitted.js';
+export * from './wallet-state.js';

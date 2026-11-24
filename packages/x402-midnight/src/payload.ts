@@ -23,14 +23,28 @@ export interface MidnightExtra {
   readonly voucherScheme: VoucherScheme;
   readonly receiverAuthorizer: string;
   readonly withdrawDelay: number;
+  /** Absent or "server": this binding is self-managed only (spec "Voucher Management"). */
+  readonly voucherManager?: 'server';
+  /** Copied from the facilitator's /supported `extra`; absent means 1 (spec "POST /settle", batch capacity). */
+  readonly maxClaimChannels?: number;
 }
+
+/** A requirement whose `extra` this binding refuses: `invalid_batch_settlement_midnight_extra`. */
+export class ExtraRejected extends Error {}
 
 /** The option's `extra`, checked, plus the build it implies. Throws on anything that is not a Midnight option. */
 export const midnightExtra = (r: { extra: Record<string, unknown> }): MidnightExtra & { build: BuildName } => {
   const e = r.extra as Partial<MidnightExtra>;
   if (typeof e.contractAddress !== 'string' || !/^[0-9a-f]{64}$/.test(e.contractAddress) || (e.custody !== 'unshielded' && e.custody !== 'shielded')
     || typeof e.receiverAuthorizer !== 'string' || !Number.isSafeInteger(e.withdrawDelay)) {
-    throw new Error('not a Midnight batch-settlement option (extra.contractAddress / custody / voucherScheme / receiverAuthorizer / withdrawDelay)');
+    throw new ExtraRejected('not a Midnight batch-settlement option (extra.contractAddress / custody / voucherScheme / receiverAuthorizer / withdrawDelay)');
+  }
+  const x = r.extra as Record<string, unknown>;
+  if (x.voucherManager !== undefined && x.voucherManager !== 'server') {
+    throw new ExtraRejected(`extra.voucherManager ${JSON.stringify(x.voucherManager)}: this binding is self-managed only (absent or "server")`);
+  }
+  if (x.maxClaimChannels !== undefined && !(Number.isSafeInteger(x.maxClaimChannels) && (x.maxClaimChannels as number) >= 1)) {
+    throw new ExtraRejected('extra.maxClaimChannels must be an integer >= 1');
   }
   return { ...(e as MidnightExtra), build: buildOf(e.voucherScheme) };
 };

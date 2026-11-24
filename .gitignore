@@ -23,3 +23,6 @@ midnight-level-db/
 docs/upstream/x402/independent-check/rust/target
 
 .DS_Store
+
+# Saved wallet state (sealed snapshots; scripts/wallet-state.ts discard)
+.wallet-state/

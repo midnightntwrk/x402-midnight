@@ -38,3 +38,14 @@ export async function checkChainInstance(networkId: string, nodeRpc: string): Pr
   if (genesis !== entry.genesis) throw new Error(`wrong chain instance: genesis ${genesis}, registry has ${entry.genesis} for midnight:${networkId} (reset, fork or private deployment)`);
   return { chain, genesis, registered: true };
 }
+
+/**
+ * The instance check every party runs before its first open, payment or settlement on a connection (spec "Network
+ * Identifiers", instance check): a registered network id must pass `checkChainInstance`; an unregistered one
+ * (`undeployed`, `stagenet`, …) is accepted only in the explicit local mode, never under another network's name.
+ */
+export async function requireChainInstance(config: { name: string; networkId: string; nodeRpc: string }, check = checkChainInstance) {
+  if (MIP0008_REGISTRY[config.networkId]) return check(config.networkId, config.nodeRpc);
+  if (config.name !== 'local') throw new Error(`midnight:${config.networkId} is not a registered MIP-0008 network; unregistered names are for the local mode only`);
+  return check(config.networkId, config.nodeRpc);
+}

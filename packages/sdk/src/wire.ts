@@ -259,7 +259,7 @@ export function voucherPayloadFromWire(build: BuildName, o: any): { payload: Vou
   const v = voucherFromWire(build, o.voucher);
   const r = o.receipt;
   if (!r || typeof r !== 'object') throw new WireError('receipt must be an object');
-  if (typeof r.requestNonce !== 'string' || !/^[0-9a-f]{16,64}$/.test(r.requestNonce)) throw new WireError('receipt.requestNonce must be 16-64 lowercase hex characters');
+  if (typeof r.requestNonce !== 'string' || !/^[0-9a-f]{32,64}$/.test(r.requestNonce)) throw new WireError('receipt.requestNonce must be 32-64 lowercase hex characters (at least 128 bits)');
   const version: RequestHashVersion = r.requestHashVersion ?? 1;
   if (version !== 1 && version !== 2) throw new WireError('receipt.requestHashVersion must be 1 or 2');
   if (version === 2 && !isAgentId(r.agentId)) throw new WireError('a v2 receipt needs agentId (32 lowercase hex characters)');
