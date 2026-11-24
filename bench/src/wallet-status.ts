@@ -4,7 +4,9 @@
  *
  *   MN_NETWORK=local npx tsx bench/src/wallet-status.ts
  */
-import { openWallet, type NetworkName } from '@mn-x402/chain';
+import { openWallet, setTxLimit, type NetworkName } from '@mn-x402/chain';
+
+setTxLimit(0); // read-only: submits nothing
 
 const network = (process.env.MN_NETWORK ?? 'local') as NetworkName;
 const t0 = Date.now();

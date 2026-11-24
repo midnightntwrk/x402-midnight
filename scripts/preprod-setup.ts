@@ -5,8 +5,14 @@
  *   status          read-only: sync the three wallets; NIGHT UTXOs (registered or not) and DUST per wallet
  *   register        registers each wallet's unregistered NIGHT for DUST generation (one tx per wallet; the first
  *                   registration pays its fee from the DUST the NIGHT generated since it arrived, so no DUST is needed)
- *   split <n>       treasury only: self-transfers until it holds n NIGHT UTXOs (each a DUST coin), so it can run
- *                   transactions in parallel. Each new UTXO arrives registered and generates DUST from zero.
+ *   utxos           read-only, treasury only: each NIGHT UTXO (value, registered, created), pending NIGHT, DUST coins
+ *   split <n>       treasury only: ONE self-transfer with n−1 equal outputs (the change is the n-th), so it holds n NIGHT
+ *                   UTXOs (each a DUST coin) and can run transactions in parallel. It submits only if the planner
+ *                   (packages/chain/src/split-plan.ts) predicts exactly n, then checks the count once: anything else
+ *                   stops it with exit 1, no retry. Each new UTXO arrives registered and generates DUST from zero.
+ *
+ * Preprod rule (docs/preprod-plan.md): a hard transaction limit per process (status/utxos 0, register 3, split 1;
+ * MN_TX_LIMIT overrides), bounded waits, and stop-and-report on any unexpected state instead of retrying.
  *
  * Seeds and the Blockfrost project id come from sealed env files:
  *   npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed -- \
@@ -15,19 +21,24 @@
  * Each wallet's synced state is saved, sealed, in .wallet-state/ (packages/chain/src/wallet-state.ts), so later runs resume
  * from it; `npx tsx scripts/wallet-state.ts discard` deletes it.
  */
-import { openWallet, networkConfig, checkChainInstance, NIGHT_TOKEN, type ChainWallet } from '../packages/chain/src/index.js';
+import { openWallet, networkConfig, checkChainInstance, NIGHT_TOKEN, setTxLimit, txSubmitted, planSplit, type ChainWallet } from '../packages/chain/src/index.js';
 
 const [cmd, arg] = process.argv.slice(2);
-if (!['status', 'register', 'split'].includes(cmd ?? '')) { console.error('usage: preprod-setup.ts status | register | split <n>'); process.exit(2); }
+if (!['status', 'utxos', 'register', 'split'].includes(cmd ?? '')) { console.error('usage: preprod-setup.ts status | utxos | register | split <n>'); process.exit(2); }
 if (process.env.MN_NETWORK !== 'preprod') { console.error('MN_NETWORK must be preprod'); process.exit(2); }
 const cfg = networkConfig('preprod');
 if (cfg.networkId !== 'preprod') throw new Error(`network id ${cfg.networkId}, expected preprod`);
 const inst = await checkChainInstance('preprod', cfg.nodeRpc);
 const log = (o: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
 log({ event: 'instance-ok', chain: inst.chain, genesis: inst.genesis });
+const limit = setTxLimit(cmd === 'register' ? 3 : cmd === 'split' ? 1 : 0);
+log({ event: 'tx-limit', limit });
+const n = Number(arg);
+if (cmd === 'split' && (!Number.isInteger(n) || n < 2 || n > 12)) throw new Error('split <n>: 2..12');
+const VERIFY_MS = Number(process.env.MN_SPLIT_VERIFY_MS ?? 600_000);
 
 const SYNC_MS = Number(process.env.MN_SYNC_TIMEOUT_MS ?? 6 * 3600_000); // a new wallet's first Preprod sync can take hours
-const roles = cmd === 'split' ? [['treasury', 'MN_SEED']] as const : [['treasury', 'MN_SEED'], ['payee', 'MN_PAYEE_SEED'], ['facilitator', 'MN_FACILITATOR_SEED']] as const;
+const roles = cmd === 'split' || cmd === 'utxos' ? [['treasury', 'MN_SEED']] as const : [['treasury', 'MN_SEED'], ['payee', 'MN_PAYEE_SEED'], ['facilitator', 'MN_FACILITATOR_SEED']] as const;
 const t0 = Date.now();
 const wallets: Array<[string, ChainWallet]> = await Promise.all(roles.map(async ([role, k]) => {
   const seed = process.env[k];
@@ -40,28 +51,46 @@ const wallets: Array<[string, ChainWallet]> = await Promise.all(roles.map(async 
 const status = async (role: string, w: ChainWallet) => {
   const d = await w.dustStatus();
   log({ event: 'status', role, night: (await w.unshieldedBalances())[NIGHT_TOKEN] ?? 0n, nightUtxos: d.nightUtxos.length,
-    registered: d.nightUtxos.filter((u) => u.registered).length, dustCoins: d.dustCoins, dust: Number(d.dustBalanceSpeck) / 1e15 });
+    registered: d.nightUtxos.filter((u) => u.registered).length, pendingNight: d.pendingNight, dustCoins: d.dustCoins, dust: Number(d.dustBalanceSpeck) / 1e15,
+    generating: (d.dustCoinDetail ?? []).filter((c) => !c.decaying).map((c) => +(Number(c.speck) / 1e15).toFixed(3)),
+    decaying: (d.dustCoinDetail ?? []).filter((c) => c.decaying).map((c) => +(Number(c.speck) / 1e15).toFixed(3)) });
 };
+let failed = false;
+const stopAndReport = (o: Record<string, unknown>) => { log({ event: 'stopped', ...o }); failed = true; };
 for (const [role, w] of wallets) {
   await status(role, w);
+  if (cmd === 'utxos') {
+    const d = await w.dustStatus();
+    log({ event: 'utxos', role, night: d.nightUtxos, pendingNight: d.pendingNight, dustCoins: d.dustCoins });
+  }
   if (cmd === 'register') {
     const tx = await w.registerNightForDust!(Number(process.env.MN_REGISTER_WAIT_MS ?? 3600_000));
     log({ event: tx ? 'registered' : 'nothing-to-register', role, txId: tx });
   }
   if (cmd === 'split') {
-    const n = Number(arg);
-    if (!Number.isInteger(n) || n < 2 || n > 12) throw new Error('split <n>: 2..12');
     await w.ready(SYNC_MS);
-    for (;;) {
-      const d = await w.dustStatus();
-      if (d.nightUtxos.length >= n) break;
-      const total = (await w.unshieldedBalances())[NIGHT_TOKEN] ?? 0n;
-      const tx = await w.transfer('unshielded', NIGHT_TOKEN, total / BigInt(n), { unshieldedAddress: w.unshieldedAddress });
-      log({ event: 'split-transfer', role, amount: total / BigInt(n), txId: tx });
-      for (let i = 0; i < 60 && (await w.dustStatus()).nightUtxos.length <= d.nightUtxos.length; i++) await new Promise((r) => setTimeout(r, 10_000));
+    const before = await w.dustStatus();
+    const values = before.nightUtxos.map((u) => u.value);
+    if (before.pendingNight > 0) { stopAndReport({ role, reason: 'NIGHT held by a transaction in flight', pendingNight: before.pendingNight }); break; }
+    if (values.length >= n) { log({ event: 'nothing-to-split', role, nightUtxos: values.length }); break; }
+    const plan = planSplit(values, n);
+    log({ event: 'split-plan', role, from: values, amount: plan.amount, outputs: plan.outputs, predicted: plan.predicted });
+    if (!plan.ok) { stopAndReport({ role, reason: `the planner predicts ${plan.predicted} UTXOs, not ${n}` }); break; }
+    const tx = await w.transferMany('unshielded', NIGHT_TOKEN, Array.from({ length: plan.outputs }, () => ({ amount: plan.amount, to: { unshieldedAddress: w.unshieldedAddress } })));
+    log({ event: 'split-tx', role, txId: tx });
+    // Bounded, read-only wait for the wallet to show the result; then one check, no retry.
+    const until = Date.now() + VERIFY_MS;
+    let after = await w.dustStatus();
+    while ((after.pendingNight > 0 || after.nightUtxos.length === values.length) && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      after = await w.dustStatus();
     }
+    const got = after.nightUtxos.length;
+    if (got !== n || after.pendingNight > 0) stopAndReport({ role, reason: `expected ${n} NIGHT UTXOs after the split, found ${got} (pending ${after.pendingNight})`, night: after.nightUtxos });
+    else log({ event: 'split-ok', role, nightUtxos: got, registered: after.nightUtxos.filter((u) => u.registered).length });
   }
   if (cmd !== 'status') await status(role, w);
 }
+log({ event: 'done', submitted: txSubmitted(), limit, failed });
 for (const [, w] of wallets) await w.stop();
-process.exit(0);
+process.exit(failed ? 1 : 0);

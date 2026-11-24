@@ -85,10 +85,28 @@ Every Preprod command first checks MIP-0008's instance: the node must report `Mi
 1. `npx tsx scripts/preprod-setup.ts status` — read-only: sync the three wallets (hours the first time), show tNIGHT
    and DUST.
 2. `npx tsx scripts/preprod-setup.ts register` — one registration transaction per wallet.
-3. `npx tsx scripts/preprod-setup.ts split 6` — treasury self-transfers until it holds 6 NIGHT UTXOs (5 transactions).
+3. `npx tsx scripts/preprod-setup.ts split 6` — one treasury self-transfer with 5 equal outputs (the change is the sixth
+   UTXO), checked once afterwards. The first version looped; see the setup incident in
+   [evidence-v0.3.0-preprod.md](evidence-v0.3.0-preprod.md).
 4. Wait about two hours for DUST; `status` again.
 5. The runs: M2s, then M2, then M3. They resume each wallet from its saved state, so `MN_READY_TIMEOUT_MS` needs to
    cover only the catch-up since the last save.
+
+## Rule for scripts that submit on Preprod
+
+Added 2026-11-24, after the split incident:
+
+- **A hard transaction limit per process** (`packages/chain/src/tx-limit.ts`). Every submission counts, each 138
+  retry attempt included; past the limit the submission is refused before it reaches the node. The wallet refuses
+  to open on Preprod until the script has set a limit: `preprod-setup.ts` status and utxos 0, register 3, split 1;
+  M2s 90, M2 90, M3 30; read-only tools 0. `MN_TX_LIMIT` overrides, for one run.
+- **Retries are bounded, and only for named conditions:** 138 BalanceCheckOverspend (3 attempts), DUST contention
+  or a dropped submit connection (8 attempts, 15 s apart). Waits are bounded in time.
+- **Stop and report on anything unexpected, never retry.** Off the local devnet the first failed check or failed
+  lifecycle stops the run: no further lifecycles or builds start; cleanup (closing what the run opened) and the
+  read-only audit and scans still run, and the run exits 1.
+- **Logs are redacted line by line** (`sed -l -E 's/project_id=[^ :"&]+/project_id=<redacted>/g'`): node disconnect
+  messages print the Blockfrost URL with its project id.
 
 ## Open before the runs
 

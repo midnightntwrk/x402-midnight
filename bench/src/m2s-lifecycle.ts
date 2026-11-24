@@ -30,6 +30,7 @@ import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
 import {
+  setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, networkChannelOps, deriveAddresses, indexerEventSource, shieldedChainState, indexerShieldedAccess,
   networkShieldedOps, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
   refundKeyFor, shieldedReceivedBy,
@@ -47,6 +48,10 @@ import { collectDumps, needlesFor, scan, zeroFreeLow4, type TxRef } from './leak
 import { secretNeedles, scanForSecrets } from './secret-scan.js';
 
 const NETWORK = (process.env.MN_NETWORK ?? 'local') as NetworkName;
+// Preprod rule: a hard transaction limit, and the first failure stops the run (tx-limit.ts).
+const TX_LIMIT = setTxLimit(NETWORK === 'local' ? Number.MAX_SAFE_INTEGER : PREPROD_TX_LIMITS.m2s);
+const STOP = stopOnFailure(NETWORK);
+let stopped: string | undefined;
 const LIFECYCLES = (process.argv[2] ?? 'a,b,c,d,x').split(',');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTRACTS = path.resolve(here, '../../contracts/src');
@@ -63,7 +68,7 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const pct = (xs: number[], p: number) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return +s[Math.min(s.length - 1, Math.floor(s.length * p))].toFixed(2); };
 const failures: string[] = [];
-const check = (ok: boolean, what: string, detail?: unknown) => { log({ event: ok ? 'check-ok' : 'CHECK-FAILED', what, ...(ok ? {} : { detail }) }); if (!ok) failures.push(what); };
+const check = (ok: boolean, what: string, detail?: unknown) => { log({ event: ok ? 'check-ok' : 'CHECK-FAILED', what, ...(ok ? {} : { detail }) }); if (!ok) failures.push(what); if (!ok && STOP) { stopped ??= what; throw new StopAndReport(what); } };
 
 // Leak-scan amounts (SPEC shielded test 2): every amount moved, every running deposited and
 // claimed total and every refund has no zero byte in its low 4 bytes, so every one is scanned
@@ -189,8 +194,10 @@ async function main() {
     }
   };
   const results: Record<string, unknown> = {};
+  // After a stop only the cleanup (deferred) and the read-only audit and scans still run.
   const guard = async (name: string, f: () => Promise<void>) => {
-    try { await f(); } catch (e) { failures.push(`${name}: ${String((e as any)?.message ?? e).slice(0, 200)}`); log({ event: 'lifecycle-failed', lifecycle: name, error: deepError(e), stack: String((e as any)?.stack ?? '').slice(0, 800) }); }
+    if (stopped && !['deferred', 'audit', 'leak-scan', 'secret-scan'].includes(name)) { log({ event: 'lifecycle-skipped', lifecycle: name, stoppedBy: stopped }); return; }
+    try { await f(); } catch (e) { if (STOP) stopped ??= `${name}: ${String((e as any)?.message ?? e).slice(0, 200)}`; failures.push(`${name}: ${String((e as any)?.message ?? e).slice(0, 200)}`); log({ event: 'lifecycle-failed', lifecycle: name, error: deepError(e), stack: String((e as any)?.stack ?? '').slice(0, 800) }); }
   };
   // The refund goes to the channel's fresh refund key; the treasury proves receipt by decrypting the landed
   // transaction with that key (it would sweep it with the same keys).
@@ -523,7 +530,7 @@ async function main() {
   });
 
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ results, txs, queue: queue.samples, signMs: { p50: pct(signer.signMs, 0.5), p95: pct(signer.signMs, 0.95) }, verifyMs: { p50: pct(gate.verifyMs, 0.5), p95: pct(gate.verifyMs, 0.95) }, fees: funder.feeLog.concat(payee.feeLog), facilitatorFees: facWallet.feeLog, traps: trapLog }, big, 2));
-  log({ event: 'summary', lifecycles: LIFECYCLES, failures, ok: failures.length === 0, wasmTraps: { candidateSearch: trapLog.filter((t) => t.where === 'mt-index-candidate').length, outside: trapLog.filter((t) => t.where === 'outside').length }, out: OUT });
+  log({ event: 'summary', lifecycles: LIFECYCLES, failures, ok: failures.length === 0, stoppedBy: stopped, txSubmitted: txSubmitted(), txLimit: TX_LIMIT, wasmTraps: { candidateSearch: trapLog.filter((t) => t.where === 'mt-index-candidate').length, outside: trapLog.filter((t) => t.where === 'outside').length }, out: OUT });
   await Promise.all([funder.stop(), payee.stop(), facWallet.stop()]);
   process.exitCode = failures.length ? 1 : 0;
 }

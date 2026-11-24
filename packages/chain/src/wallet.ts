@@ -7,6 +7,7 @@
  */
 import { reportSubmitted, txIdentifier } from './submitted.js';
 import { requireChainInstance } from './instance.js';
+import { countSubmission, txLimitSet } from './tx-limit.js';
 import { walletStateDir, walletStateFile, loadWalletState, saveWalletState, type WalletSnapshot } from './wallet-state.js';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -72,6 +73,8 @@ export interface ChainWallet {
    * "1,000 direct transfers" baseline. Returns the transaction id.
    */
   transfer(kind: 'unshielded' | 'shielded', color: string, amount: bigint, to: TransferTarget): Promise<string>;
+  /** One transaction with several outputs of one token (e.g. splitting NIGHT into UTXOs). Returns the transaction id. */
+  transferMany(kind: 'unshielded' | 'shielded', color: string, outputs: ReadonlyArray<{ readonly amount: bigint; readonly to: TransferTarget }>): Promise<string>;
   /**
    * Read-only: this wallet's NIGHT UTXOs (registered for DUST generation or not), its spendable DUST coins and
    * DUST balance. SPEC rule 11: one transaction in flight per DUST coin.
@@ -92,9 +95,13 @@ export interface ChainWallet {
 }
 
 export interface DustStatus {
-  readonly nightUtxos: ReadonlyArray<{ readonly value: bigint; readonly registered: boolean }>;
+  readonly nightUtxos: ReadonlyArray<{ readonly value: bigint; readonly registered: boolean; readonly ctime?: string }>;
+  /** NIGHT UTXOs held by a transaction in flight (spent by it, not yet final). */
+  readonly pendingNight: number;
   readonly dustCoins: number;
   readonly dustBalanceSpeck: bigint;
+  /** Each spendable DUST coin: DUST now, and whether its backing NIGHT UTXO is spent (the coin then decays). */
+  readonly dustCoinDetail?: ReadonlyArray<{ readonly speck: bigint; readonly decaying: boolean }>;
 }
 
 /** The native NIGHT token type (unshielded). */
@@ -223,6 +230,8 @@ function unwrapV9<T>(handle: any): T {
 export async function facadeWallet(config: NetworkConfig, seed: string): Promise<ChainWallet> {
   // MIP-0008: the node must be the registered instance of this network before the wallet signs or submits anything.
   const instance = await requireChainInstance(config);
+  // Preprod rule: a script must set a hard transaction limit (tx-limit.ts) before it may open a wallet there.
+  if (config.name !== 'local' && !txLimitSet()) throw new Error(`no transaction limit set for ${config.name}: call setTxLimit() before opening a wallet`);
   const d = deriveAddresses(seed, config.networkId);
   // Saved wallet state (wallet-state.ts): resume from the last snapshot of this wallet on this chain instance.
   const stateDir = walletStateDir(config.name);
@@ -281,9 +290,21 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
     const signed = await wallet.signRecipe(recipe, d.keystore.signDataAsync);
     return unwrapV9<any>(await wallet.finalizeRecipe(signed));
   });
-  const submit = async (finalized: any) => String(await wallet.submitTransaction(await adopt('Finalized', finalized)));
+  const submit = async (finalized: any) => { countSubmission('a transaction'); return String(await wallet.submitTransaction(await adopt('Finalized', finalized))); };
   const revert = async (finalized: any) => { await wallet.revert(await adopt('Finalized', finalized), 'refused or replaced'); };
   const { walletProvider, midnightProvider } = retryingProviders(d, live, feeLog, balance, submit, revert);
+  const transferMany = (kind: 'unshielded' | 'shielded', color: string, outputs: ReadonlyArray<{ readonly amount: bigint; readonly to: TransferTarget }>) => serial(async () => {
+    if (!outputs.length) throw new Error('transferMany: no outputs');
+    const receiver = (to: TransferTarget) => kind === 'unshielded'
+      ? new UnshieldedAddress(Buffer.from(to.unshieldedAddress!))
+      : new ShieldedAddress(ShieldedCoinPublicKey.fromHexString(to.coinPublicKey!), ShieldedEncryptionPublicKey.fromHexString(to.encryptionPublicKey!));
+    costParameters.additionalFeeOverhead = FEE_FLOOR_SPECK;
+    const recipe = await wallet.transferTransaction([{ type: kind, outputs: outputs.map((o) => ({ type: color, receiverAddress: receiver(o.to), amount: o.amount })) }] as any, { ttl: new Date(Date.now() + 3_600_000), payFees: true });
+    const signed = await wallet.signRecipe(recipe, d.keystore.signDataAsync);
+    const finalized = await wallet.finalizeRecipe(signed);
+    countSubmission('a transfer');
+    return String(await wallet.submitTransaction(finalized));
+  });
   const balanceOnly = (tx: any, form: 'unbound' | 'finalized', kinds: Array<'shielded' | 'unshielded' | 'dust'>, ttl?: Date) => serial(async () => {
     if (kinds.includes('dust')) costParameters.additionalFeeOverhead = (await estimateOverhead(asLedgerTx(tx), live)).overheadSpeck;
     const opts = { ttl: ttl ?? new Date(Date.now() + 3_600_000), tokenKindsToBalance: kinds };
@@ -314,21 +335,16 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
       const st: any = await firstState(wallet);
       return Object.fromEntries(Object.entries(st?.shielded?.balances ?? {}).map(([k, v]) => [k, BigInt(v as any)]));
     },
-    transfer: (kind, color, amount, to) => serial(async () => {
-      const receiverAddress = kind === 'unshielded'
-        ? new UnshieldedAddress(Buffer.from(to.unshieldedAddress!))
-        : new ShieldedAddress(ShieldedCoinPublicKey.fromHexString(to.coinPublicKey!), ShieldedEncryptionPublicKey.fromHexString(to.encryptionPublicKey!));
-      costParameters.additionalFeeOverhead = FEE_FLOOR_SPECK;
-      const recipe = await wallet.transferTransaction([{ type: kind, outputs: [{ type: color, receiverAddress, amount }] }] as any, { ttl: new Date(Date.now() + 3_600_000), payFees: true });
-      const signed = await wallet.signRecipe(recipe, d.keystore.signDataAsync);
-      return String(await wallet.submitTransaction(await wallet.finalizeRecipe(signed)));
-    }),
+    transfer: (kind, color, amount, to) => transferMany(kind, color, [{ amount, to }]),
+    transferMany: (kind, color, outputs) => transferMany(kind, color, outputs),
     dustStatus: async () => {
       const st: any = await firstState(wallet);
       return {
         nightUtxos: ((st?.unshielded?.availableCoins ?? []) as any[]).filter((c) => String(c?.utxo?.type) === NIGHT_TOKEN)
-          .map((c) => ({ value: BigInt(c.utxo.value), registered: !!c?.meta?.registeredForDustGeneration })),
+          .map((c) => ({ value: BigInt(c.utxo.value), registered: !!c?.meta?.registeredForDustGeneration, ctime: c?.meta?.ctime ? new Date(c.meta.ctime).toISOString() : undefined })),
+        pendingNight: ((st?.unshielded?.pendingCoins ?? []) as any[]).filter((c) => String(c?.utxo?.type) === NIGHT_TOKEN).length,
         dustCoins: (st?.dust?.availableCoins ?? []).length,
+        dustCoinDetail: ((st?.dust?.availableCoins ?? []) as any[]).map((c) => ({ speck: BigInt(c?.generatedNow ?? 0n), decaying: !!c?.dtime })),
         dustBalanceSpeck: BigInt(st?.dust?.balance?.(new Date()) ?? 0n),
       };
     },
@@ -346,6 +362,7 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
       const { fee } = await wallet.estimateRegistration(utxos);
       await wallet.waitForGeneratedDust(utxos, fee, { timeoutMs });
       const recipe = await wallet.registerNightUtxosForDustGeneration(utxos, d.keystore.getPublicKey(), (data: Uint8Array) => d.keystore.signDataAsync(data));
+      countSubmission('a DUST registration');
       return String(await wallet.submitTransaction(await wallet.finalizeRecipe(recipe)));
     }),
     stop: async () => {

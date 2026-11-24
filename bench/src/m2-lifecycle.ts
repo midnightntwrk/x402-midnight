@@ -30,6 +30,7 @@ import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contrac
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
+  setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, deriveAddresses, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource,
   ledgerChannelRegistry, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
 } from '@mn-x402/chain';
@@ -43,6 +44,10 @@ import {
 } from '@mn-x402/services';
 
 const NETWORK = (process.env.MN_NETWORK ?? 'local') as NetworkName;
+// Preprod rule: a hard transaction limit, and the first failure stops the run (tx-limit.ts).
+const TX_LIMIT = setTxLimit(NETWORK === 'local' ? Number.MAX_SAFE_INTEGER : PREPROD_TX_LIMITS.m2);
+const STOP = stopOnFailure(NETWORK);
+let stopped: string | undefined;
 const LIFECYCLES = (process.argv[2] ?? 'a,b,c,d').split(',');
 const BUILDS = (process.argv[3] ?? 'jubjub,p256').split(',') as BuildName[];
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -68,6 +73,7 @@ const failures: string[] = [];
 const check = (cond: boolean, what: string, detail?: unknown) => {
   log({ event: cond ? 'check-ok' : 'CHECK-FAILED', what, ...(cond ? {} : { detail }) });
   if (!cond) failures.push(what);
+  if (!cond && STOP) { stopped ??= what; throw new StopAndReport(what); }
 };
 
 interface Stack {
@@ -171,6 +177,7 @@ async function main() {
   const finalizers: Array<() => Promise<void>> = [];
 
   for (const build of BUILDS) {
+    if (stopped) { log({ event: 'build-skipped', build, stoppedBy: stopped }); continue; }
     const s = await stack(build);
     stacks.push(s);
     const key = await s.signer.voucherKey();
@@ -201,8 +208,9 @@ async function main() {
     const fees0 = wallet.feeLog.length;
     // A failing lifecycle is recorded and the run continues (the others and the exit finalize still run).
     const guard = async (name: string, f: () => Promise<void>) => {
+      if (stopped) { log({ event: 'lifecycle-skipped', build, lifecycle: name, stoppedBy: stopped }); return; }
       try { await f(); }
-      catch (e) { failures.push(`${build} ${name}: ${String((e as any)?.message ?? e).slice(0, 200)}`); log({ event: 'lifecycle-failed', build, lifecycle: name, error: String((e as any)?.stack ?? e).slice(0, 800) }); }
+      catch (e) { if (STOP) stopped ??= `${build} ${name}: ${String((e as any)?.message ?? e).slice(0, 200)}`; failures.push(`${build} ${name}: ${String((e as any)?.message ?? e).slice(0, 200)}`); log({ event: 'lifecycle-failed', build, lifecycle: name, error: String((e as any)?.stack ?? e).slice(0, 800) }); }
     };
     const res: Record<string, any> = {};
     results[build] = res;
@@ -339,7 +347,7 @@ async function main() {
   }
 
   writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, big, 2));
-  log({ event: 'summary', builds: BUILDS, lifecycles: LIFECYCLES, failures, ok: failures.length === 0, out: OUT });
+  log({ event: 'summary', builds: BUILDS, lifecycles: LIFECYCLES, failures, ok: failures.length === 0, stoppedBy: stopped, txSubmitted: txSubmitted(), txLimit: TX_LIMIT, out: OUT });
   await wallet.stop();
   process.exitCode = failures.length ? 1 : 0;
 }

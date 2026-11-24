@@ -37,6 +37,7 @@ import { HTTPFacilitatorClient } from '@x402/core/server';
 import { wrapFetchWithPayment, x402Client } from '@x402/fetch';
 import type { PaymentRequirements } from '@x402/core/types';
 import {
+  setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, networkChannelOps, networkShieldedOps, unshieldedChainState, shieldedChainState, indexerEventSource,
   indexerShieldedAccess, ledgerChannelRegistry, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
   coinLookupMisses, refundKeyFor, shieldedReceivedBy, channelFunderSecret, type ChainWallet, type NetworkName, type CoinKey, type TxOutcome,
@@ -58,6 +59,9 @@ import { publicObserverView, auditorRows, type ObserverView } from './views.js';
 import { renderReport } from './report.js';
 
 const NETWORK = (process.env.MN_NETWORK ?? 'local') as NetworkName;
+// Preprod rule: a hard transaction limit, and the first failed check stops the run (tx-limit.ts).
+const TX_LIMIT = setTxLimit(NETWORK === 'local' ? Number.MAX_SAFE_INTEGER : PREPROD_TX_LIMITS.m3);
+const STOP = stopOnFailure(NETWORK);
 const NET = NETWORKS[NETWORK];
 const CALLS = Number(process.argv[2] ?? 1000);
 const SERVER_ID = process.env.MN_REQUEST_BINDING === 'server-id';
@@ -81,6 +85,7 @@ const check = (ok: boolean, what: string, detail?: unknown) => {
   checks.push({ ok, what });
   log({ event: ok ? 'check-ok' : 'CHECK-FAILED', what, ...(ok ? {} : { detail }) });
   if (!ok) failures.push(what);
+  if (!ok && STOP) throw new StopAndReport(what);
 };
 
 // Leak-scan amounts: zero-free in their low 4 bytes (bench/src/leak-scan.ts). PRICE * {500, 1000}
@@ -456,7 +461,7 @@ async function main() {
   writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, big, 2));
   writeFileSync(path.join(OUT, 'index.html'), renderReport(JSON.parse(JSON.stringify(report, big))));
 
-  log({ event: 'summary', failures, ok: failures.length === 0, comparison: Object.fromEntries(Object.entries(comparison).map(([k, v]) => [k, { onChainTxs: v.onChainTxs, dust: v.dust, dustByParty: v.dustByParty, rttP95: v.rttP95 }])), out: OUT });
+  log({ event: 'summary', failures, ok: failures.length === 0, txSubmitted: txSubmitted(), txLimit: TX_LIMIT, comparison: Object.fromEntries(Object.entries(comparison).map(([k, v]) => [k, { onChainTxs: v.onChainTxs, dust: v.dust, dustByParty: v.dustByParty, rttP95: v.rttP95 }])), out: OUT });
   sf.stop();
   for (const s of [signerSrv, apiSrv, sf.server]) s.close();
   for (const s of [treasuryU, payeeU, facU, funderS, payeeS]) s.stop();
