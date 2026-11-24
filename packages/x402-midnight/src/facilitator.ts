@@ -17,14 +17,15 @@
  * payee's per-channel claim grant, and a close grant only if the payee gave one).
  */
 import http from 'node:http';
-import type { x402Facilitator } from '@x402/core/facilitator';
+import { createHash } from 'node:crypto';
+import { InMemoryPendingSettlementStore, PENDING_SETTLEMENT_TTL_MS, type PendingSettlementStore, type x402Facilitator } from '@x402/core/facilitator';
 import type { Network, PaymentPayload, PaymentRequirements, SchemeNetworkFacilitator, SettleResponse, VerifyResponse } from '@x402/core/types';
 import {
   voucherToWire, voucherFromWire, voucherPayloadFromWire, voucherVerifier, keyToWireHex, payToHex, channelIdOf, fieldFromWire, fieldToWire,
   amountToWire, x402Error, WireError, type Voucher,
 } from '@mn-x402/sdk';
 import type { BuildName } from '@mn-x402/contracts/channel';
-import type { ChannelRegistry } from '@mn-x402/chain';
+import { onSubmitted, type ChannelRegistry, type ChannelStatus } from '@mn-x402/chain';
 import type { Facilitator, SettlementPort, SettleResult } from '@mn-x402/services';
 import type { HTTPFacilitatorClient } from '@x402/core/server';
 import { SCHEME, midnightExtra } from './payload.js';
@@ -43,6 +44,37 @@ export const settlePayload = (build: BuildName, type: 'claim' | 'close', v: Vouc
   return { type, claims: vs.map((x) => ({ voucher: voucherToWire(build, x) })), ...ex };
 };
 
+/** The core's non-terminal settle answer (no binding prefix). */
+export const SETTLEMENT_PENDING = 'settlement_pending';
+
+/** One `extra.channelStates[]` entry: a channel's confirmed onchain state (spec "POST /settle", Response). */
+export interface ChannelStateEntry {
+  readonly channelId: string;
+  readonly status: 'open' | 'exiting' | 'refund_pending' | 'closed';
+  readonly balance: string;
+  readonly totalClaimed: string;
+  readonly withdrawRequestedAt: number;
+}
+const STATUS_WIRE: Record<ChannelStatus, ChannelStateEntry['status']> = { Open: 'open', Exiting: 'exiting', RefundPending: 'refund_pending', Closed: 'closed' };
+
+type Outcome = { ok: true; results?: SettleResult[] } | { ok: false; error: unknown };
+/** A settlement this facilitator is running: its transaction id once sent, and how it ended. */
+interface Flight { txId?: string; readonly before: readonly bigint[]; readonly submitted: Promise<void>; done: Promise<Outcome> }
+
+const chanKey = (contract: string, channelId: bigint) => `${contract}:${channelId}`;
+/** The pending-settlement key of a settle payload: the deployment, the type and every voucher, signature included. */
+const settleKey = (contract: string, type: string, vs: readonly Voucher[]) =>
+  'midnight-batch-settlement:' + createHash('sha256').update(JSON.stringify([contract, type, vs.map((v) => [String(v.channelId), String(v.cumulative), String(v.receiptHead), JSON.stringify(v.sig, (_k, x) => (typeof x === 'bigint' ? x.toString() : x instanceof Uint8Array ? Buffer.from(x).toString('hex') : x))])])).digest('hex');
+
+export interface FacilitatorSchemeOptions {
+  /** claims[] limit per /settle, advertised in /supported `extra` when above 1 (default 1, spec "Batch capacity"). */
+  readonly maxClaimChannels?: number;
+  /** How long after submission a settle waits for finality before answering settlement_pending (default 120 s). */
+  readonly settleBudgetMs?: number;
+  /** Where pending settlements are recorded (default: the core's in-memory store; a shared one for several replicas). */
+  readonly pendingStore?: PendingSettlementStore;
+}
+
 const invalid = (reason: string, message: string, payer?: string): VerifyResponse => ({ isValid: false, invalidReason: x402Error(reason), invalidMessage: message, ...(payer ? { payer } : {}) });
 
 export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator {
@@ -50,6 +82,13 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
   readonly caipFamily = 'midnight:*';
   private readonly targets = new Map<string, SettleTarget>();
   private readonly registries = new Map<string, ChannelRegistry>();
+  readonly maxClaimChannels: number;
+  readonly settleBudgetMs: number;
+  private readonly pendingStore: PendingSettlementStore;
+  /** Settlements in flight or answered settlement_pending, by payload key. */
+  private readonly flights = new Map<string, Flight>();
+  /** Channels with a redemption in flight here. */
+  private readonly busy = new Set<string>();
 
   /**
    * @param targets per contract address: one Facilitator, or a per-channel resolver (a shared
@@ -57,14 +96,19 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
    * @param signers the facilitator wallet's public addresses (reported in /supported).
    * @param registries per contract address: the ledger terms, for the signature and config checks of /verify.
    */
-  constructor(targets: Record<string, SettleTarget>, private readonly signers: readonly string[] = [], registries: Record<string, ChannelRegistry> = {}) {
+  constructor(targets: Record<string, SettleTarget>, private readonly signers: readonly string[] = [], registries: Record<string, ChannelRegistry> = {}, opts: FacilitatorSchemeOptions = {}) {
+    this.maxClaimChannels = opts.maxClaimChannels ?? 1;
+    if (!Number.isSafeInteger(this.maxClaimChannels) || this.maxClaimChannels < 1) throw new Error('maxClaimChannels must be an integer >= 1');
+    this.settleBudgetMs = opts.settleBudgetMs ?? Number(process.env.MN_SETTLE_BUDGET_MS ?? 120_000);
+    this.pendingStore = opts.pendingStore ?? new InMemoryPendingSettlementStore();
     for (const [addr, f] of Object.entries(targets)) this.targets.set(addr, f);
     for (const [addr, r] of Object.entries(registries)) this.registries.set(addr, r);
   }
 
   add(contractAddress: string, f: SettleTarget, registry?: ChannelRegistry) { this.targets.set(contractAddress, f); if (registry) this.registries.set(contractAddress, registry); }
 
-  getExtra(_network: Network) { return undefined; }
+  /** /supported `extra`: only `maxClaimChannels`, and only above the default of 1 (no `voucherManager`: it means ["server"]). */
+  getExtra(_network: Network) { return this.maxClaimChannels > 1 ? { maxClaimChannels: this.maxClaimChannels } : undefined; }
   getSigners(_network: string) { return [...this.signers]; }
 
   private target(contract: string, channelId: bigint) {
@@ -141,43 +185,150 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     return { isValid: true, payer: c.payer, extra: this.snapshot(f, v.channelId, extra.withdrawDelay) } as VerifyResponse;
   }
 
+  /** The channel's confirmed onchain state, as one `extra.channelStates[]` entry (spec "POST /settle", Response). */
+  private channelStateEntry(f: Facilitator | undefined, channelId: bigint, withdrawDelay: number): ChannelStateEntry {
+    const view = f?.chainView(channelId);
+    const requestedAt = view?.status === 'Exiting' && view.exitDeadline !== undefined ? Number(view.exitDeadline) - withdrawDelay : 0;
+    return {
+      channelId: fieldToWire(channelId), status: view ? STATUS_WIRE[view.status] : 'closed',
+      balance: amountToWire(view?.deposited ?? 0n), totalClaimed: amountToWire(view?.claimed ?? 0n), withdrawRequestedAt: requestedAt,
+    };
+  }
+
+  private refuse(req: PaymentRequirements, reason: string, message: string, states?: ChannelStateEntry[], payer?: string, transaction = ''): SettleResponse {
+    return {
+      success: false, transaction, network: req.network, ...(payer ? { payer } : {}),
+      errorReason: reason === SETTLEMENT_PENDING ? reason : x402Error(reason), errorMessage: message.slice(0, 400),
+      ...(states ? { extra: { channelStates: states } } : {}),
+    } as SettleResponse;
+  }
+
+  /**
+   * Waits for a settlement up to the finality budget, counted from its submission (proving and queueing do not count:
+   * nothing is on the chain to be pending before it is sent). 'pending' when the budget runs out first.
+   */
+  private async within(flight: Flight): Promise<Outcome | 'pending'> {
+    let timer: NodeJS.Timeout | undefined;
+    const budget = flight.submitted.then(() => new Promise<'pending'>((r) => { timer = setTimeout(() => r('pending'), this.settleBudgetMs); }));
+    try { return await Promise.race([flight.done, budget]); } finally { if (timer) clearTimeout(timer); }
+  }
+
+  private success(req: PaymentRequirements, f: Facilitator, vs: readonly Voucher[], before: readonly bigint[] | undefined, results: readonly SettleResult[], withdrawDelay: number, txId?: string): SettleResponse {
+    const r = results[0];
+    const paid = before ? vs.reduce((t, v, i) => t + (v.cumulative > before[i] ? v.cumulative - before[i] : 0n), 0n) : undefined;
+    return {
+      success: true, transaction: txId ?? r?.txId ?? '', network: req.network, payer: `channel:${fieldToWire(vs[0].channelId)}`,
+      ...(paid !== undefined ? { amount: paid.toString() } : {}),
+      extra: {
+        channelState: this.snapshot(f, vs[0].channelId, withdrawDelay),
+        channelStates: vs.map((v) => this.channelStateEntry(f, v.channelId, withdrawDelay)),
+        // Absent when the settlement was finished from the chain (no local result to report).
+        ...(r ? { kind: r.kind, cumulative: r.cumulative.toString(), proveMs: r.proveMs, totalMs: r.totalMs, queueWaitMs: r.queueWaitMs, contentionRetries: r.contentionRetries } : {}),
+        ...(vs.length > 1 && results.length ? { claims: results.map((x) => ({ channelId: fieldToWire(x.channelId), cumulative: x.cumulative.toString(), transaction: x.txId })) } : {}),
+      },
+    } as SettleResponse;
+  }
+
+  /**
+   * x402 settle (spec "POST /settle"). A settle succeeds only when this facilitator submitted and confirmed the
+   * transaction itself, or finished a `settlement_pending` it recorded earlier:
+   *   - a payload already pending here (the core's one retry) waits on the same transaction, never a second one;
+   *   - a channel with a redemption in flight here: `channel_busy`;
+   *   - a confirmed redemption presented again: `cumulative_below_claimed` (claim) or `channel_closed` (close);
+   *   - finality not established within the budget after submission: `settlement_pending` with the transaction id.
+   * Every refusal and success carries `extra.channelStates[]`.
+   */
   async settle(payload: PaymentPayload, req: PaymentRequirements): Promise<SettleResponse> {
-    let channel: string | undefined;
+    let extra: ReturnType<typeof midnightExtra>;
+    try { extra = midnightExtra(req); } catch (e) { return this.refuse(req, 'extra', String((e as Error).message)); }
+    const p = payload.payload as Record<string, any>;
+    if (p.type === 'voucher') return this.refuse(req, 'payload_type', 'this binding is self-managed only: vouchers are stored by the resource server, not settled by the facilitator');
+    let vs: Voucher[];
     try {
-      const extra = midnightExtra(req);
-      const p = payload.payload as Record<string, any>;
-      if (p.type === 'voucher') return { success: false, transaction: '', network: req.network, errorReason: x402Error('payload_type'), errorMessage: 'vouchers are stored by the server, not broadcast' };
       if (p.type !== 'claim' && p.type !== 'close') throw new WireError(`settle payload type must be claim or close, got ${String(p.type)}`);
-      const lane = p.lane === 'exit' ? 'exit' as const : 'normal' as const;
-      const vs = p.type === 'close' ? [voucherFromWire(extra.build, p.voucher)] : (Array.isArray(p.claims) ? p.claims : []).map((c: any) => voucherFromWire(extra.build, c?.voucher));
-      if (!vs.length) throw new WireError('claim payload has no claims');
-      const f = this.target(extra.contractAddress, vs[0].channelId);
-      channel = `channel:${fieldToWire(vs[0].channelId)}`;
-      const before = vs.map((v) => f.chainView(v.channelId)?.claimed ?? 0n);
-      let r: SettleResult;
-      let results: SettleResult[];
-      if (p.type === 'close') { r = await f.close(vs[0], { lane }); results = [r]; }
-      else if (vs.length === 1) { r = await f.settle(vs[0], { lane }); results = [r]; }
-      else {
-        // Several claims, each on its own channel, in one transaction (one claim per channel per transaction).
-        if (new Set(vs.map((v) => v.channelId)).size !== vs.length) throw new WireError('a claim batch takes each channel once');
-        for (const v of vs.slice(1)) if (this.target(extra.contractAddress, v.channelId) !== f) throw new WireError('a claim batch must settle through one facilitator');
-        const b = await f.settleBatch(vs);
-        if (b.refused.length) throw new Error(`claims refused: ${b.refused.map((x) => `${x.voucher.channelId}: ${x.reason}`).join('; ')}`);
-        results = b.settled; r = results[0];
-      }
-      const paid = vs.reduce((t, v, i) => t + (v.cumulative > before[i] ? v.cumulative - before[i] : 0n), 0n);
-      return {
-        success: true, transaction: r.txId, network: req.network, payer: channel, amount: paid.toString(),
-        extra: {
-          channelState: this.snapshot(f, vs[0].channelId, extra.withdrawDelay), kind: r.kind, cumulative: r.cumulative.toString(),
-          proveMs: r.proveMs, totalMs: r.totalMs, queueWaitMs: r.queueWaitMs, contentionRetries: r.contentionRetries,
-          ...(vs.length > 1 ? { claims: results.map((x) => ({ channelId: fieldToWire(x.channelId), cumulative: x.cumulative.toString(), transaction: x.txId })) } : {}),
-        },
-      } as SettleResponse;
-    } catch (e) {
-      return { success: false, transaction: '', network: req.network, payer: channel, errorReason: e instanceof WireError ? x402Error('payload') : x402Error('transaction_failed'), errorMessage: String((e as Error)?.message ?? e).slice(0, 400) };
+      vs = p.type === 'close' ? [voucherFromWire(extra.build, p.voucher)] : (Array.isArray(p.claims) ? p.claims : []).map((c: any) => voucherFromWire(extra.build, c?.voucher));
+    } catch (e) { return this.refuse(req, e instanceof WireError ? 'payload' : 'payload_type', String((e as Error)?.message ?? e)); }
+    if (!vs.length) return this.refuse(req, 'payload', 'claim payload has no claims');
+    if (vs.length > this.maxClaimChannels) return this.refuse(req, 'payload', `claims[] holds ${vs.length} entries; this facilitator's maxClaimChannels is ${this.maxClaimChannels}`);
+    if (new Set(vs.map((v) => v.channelId)).size !== vs.length) return this.refuse(req, 'payload', 'a claim batch takes each channel once');
+    let f: Facilitator;
+    try {
+      f = this.target(extra.contractAddress, vs[0].channelId);
+      for (const v of vs.slice(1)) if (this.target(extra.contractAddress, v.channelId) !== f) throw new WireError('a claim batch must settle through one facilitator');
+    } catch (e) { return this.refuse(req, 'payload', String((e as Error)?.message ?? e)); }
+    const channel = `channel:${fieldToWire(vs[0].channelId)}`;
+    const states = () => vs.map((v) => this.channelStateEntry(f, v.channelId, extra.withdrawDelay));
+    const key = settleKey(extra.contractAddress, p.type, vs);
+
+    // The core's retry of a settlement this facilitator answered settlement_pending: the same transaction, not a new one.
+    const pendingTx = await this.pendingStore.get(key);
+    if (pendingTx) {
+      const flight = this.flights.get(key);
+      const out = flight ? await this.within(flight) : await this.reconcile(f, p.type, vs);
+      if (out === 'pending') return this.refuse(req, SETTLEMENT_PENDING, `transaction ${flight?.txId ?? pendingTx} not final yet`, states(), channel, flight?.txId ?? pendingTx);
+      await this.pendingStore.delete(key); this.flights.delete(key);
+      if (!out.ok) return this.refuse(req, 'transaction_failed', String((out.error as Error)?.message ?? out.error), states(), channel, flight?.txId ?? pendingTx);
+      return this.success(req, f, vs, flight?.before, out.results ?? [], extra.withdrawDelay, out.results ? undefined : pendingTx);
     }
+
+    // Concurrent duplicates: one redemption in flight per channel at this facilitator.
+    const busy = vs.find((v) => this.busy.has(chanKey(extra.contractAddress, v.channelId)));
+    if (busy) return this.refuse(req, 'channel_busy', `channel ${fieldToWire(busy.channelId)} has a redemption in flight at this facilitator`, states(), channel);
+
+    // Refused before submission, with the confirmed state: a redemption that already landed is not replayed.
+    for (const v of vs) {
+      const view = f.chainView(v.channelId);
+      if (!view) return this.refuse(req, 'channel_not_found', String(v.channelId), states(), channel);
+      if (view.status === 'Closed' || view.status === 'RefundPending') return this.refuse(req, 'channel_closed', `channel ${fieldToWire(v.channelId)} is ${STATUS_WIRE[view.status]}`, states(), channel);
+      if (p.type === 'claim') {
+        if (view.status !== 'Open') return this.refuse(req, 'channel_closed', `channel ${fieldToWire(v.channelId)} is exiting: claim is refused; settle with close`, states(), channel);
+        if (v.cumulative <= view.claimed) return this.refuse(req, 'cumulative_below_claimed', `cumulative ${v.cumulative} <= totalClaimed ${view.claimed}`, states(), channel);
+      } else if (v.cumulative < view.claimed) return this.refuse(req, 'cumulative_below_claimed', `cumulative ${v.cumulative} < totalClaimed ${view.claimed}`, states(), channel);
+      if (v.cumulative > view.deposited) return this.refuse(req, 'cumulative_exceeds_balance', `cumulative ${v.cumulative} > balance ${view.deposited}`, states(), channel);
+    }
+
+    const lane = p.lane === 'exit' ? 'exit' as const : 'normal' as const;
+    const before = vs.map((v) => f.chainView(v.channelId)?.claimed ?? 0n);
+    const chans = vs.map((v) => chanKey(extra.contractAddress, v.channelId));
+    let markSubmitted!: () => void;
+    const flight: Flight = { before, submitted: new Promise<void>((r) => { markSubmitted = r; }), done: undefined as unknown as Promise<Outcome> };
+    for (const c of chans) this.busy.add(c);
+    flight.done = onSubmitted((txId) => { flight.txId = txId; markSubmitted(); }, async (): Promise<SettleResult[]> => {
+      if (p.type === 'close') return [await f.close(vs[0], { lane })];
+      if (vs.length === 1) return [await f.settle(vs[0], { lane })];
+      const b = await f.settleBatch(vs);
+      if (b.refused.length) throw new Error(`claims refused: ${b.refused.map((x) => `${x.voucher.channelId}: ${x.reason}`).join('; ')}`);
+      return b.settled;
+    }).then((results) => ({ ok: true as const, results }), (error) => ({ ok: false as const, error }))
+      .finally(() => { for (const c of chans) this.busy.delete(c); });
+    this.flights.set(key, flight);
+    const out = await this.within(flight);
+    if (out === 'pending') {
+      await this.pendingStore.set(key, flight.txId!);
+      // Forgotten with the store's entry if the core never retries.
+      setTimeout(() => { if (this.flights.get(key) === flight) this.flights.delete(key); }, PENDING_SETTLEMENT_TTL_MS).unref?.();
+      return this.refuse(req, SETTLEMENT_PENDING, `transaction ${flight.txId} submitted; finality not established within ${this.settleBudgetMs} ms`, states(), channel, flight.txId);
+    }
+    this.flights.delete(key);
+    if (!out.ok) return this.refuse(req, 'transaction_failed', String((out.error as Error)?.message ?? out.error), states(), channel, flight.txId ?? '');
+    return this.success(req, f, vs, before, out.results!, extra.withdrawDelay);
+  }
+
+  /**
+   * A pending settlement this process no longer follows (a restart, or another replica recorded it): finished when the
+   * chain shows it (claim: totalClaimed reached the voucher; close: the channel closed) within the budget.
+   */
+  private async reconcile(f: Facilitator, type: 'claim' | 'close', vs: readonly Voucher[]): Promise<Outcome> {
+    const landed = () => vs.every((v) => {
+      const view = f.chainView(v.channelId);
+      return !!view && (type === 'close' ? view.status === 'Closed' || view.status === 'RefundPending' : view.claimed >= v.cumulative);
+    });
+    const until = Date.now() + this.settleBudgetMs;
+    while (!landed()) {
+      if (Date.now() >= until) return { ok: false, error: new Error('the pending transaction is not reflected onchain within the budget') };
+      await new Promise((r) => setTimeout(r, Math.min(1_000, this.settleBudgetMs)));
+    }
+    return { ok: true };
   }
 }
 
@@ -208,6 +359,39 @@ export function facilitatorServer(fac: x402Facilitator) {
   });
 }
 
+/** A refused or unconfirmed remote settlement: the binding's error code, and the channel states it carried, if adoptable. */
+export class RemoteSettleError extends Error {
+  readonly reason: string;
+  readonly transaction: string;
+  constructor(type: 'claim' | 'close', r: SettleResponse, readonly channelStates: ChannelStateEntry[] | undefined) {
+    super(`shared facilitator ${type} failed: ${r.errorReason}: ${r.errorMessage ?? ''}`);
+    this.reason = r.errorReason ?? '';
+    this.transaction = r.transaction ?? '';
+  }
+}
+
+/**
+ * `extra.channelStates[]` of a settle response, when a server may adopt it (spec "POST /settle", Response): the response
+ * is for the requested network, its entries name exactly the channels submitted, in order and without duplicates, each
+ * well formed with totalClaimed <= balance. undefined otherwise: the server then ignores the field.
+ */
+export function adoptChannelStates(r: Pick<SettleResponse, 'network' | 'extra'>, network: string, submitted: readonly bigint[]): ChannelStateEntry[] | undefined {
+  const xs = (r.extra as Record<string, unknown> | undefined)?.channelStates;
+  if (r.network !== network || !Array.isArray(xs) || xs.length !== submitted.length) return undefined;
+  const statuses = new Set(Object.values(STATUS_WIRE));
+  const seen = new Set<string>();
+  for (const [i, x] of xs.entries()) {
+    if (!x || typeof x !== 'object') return undefined;
+    const e = x as Record<string, unknown>;
+    if (typeof e.channelId !== 'string' || e.channelId !== fieldToWire(submitted[i]) || seen.has(e.channelId)) return undefined;
+    seen.add(e.channelId);
+    if (typeof e.status !== 'string' || !statuses.has(e.status as ChannelStateEntry['status'])) return undefined;
+    if (typeof e.balance !== 'string' || typeof e.totalClaimed !== 'string' || !/^\d+$/.test(e.balance) || !/^\d+$/.test(e.totalClaimed)) return undefined;
+    if (BigInt(e.totalClaimed) > BigInt(e.balance) || !Number.isSafeInteger(e.withdrawRequestedAt)) return undefined;
+  }
+  return xs as ChannelStateEntry[];
+}
+
 /**
  * The payee's channel manager settling through a remote shared facilitator over the stock
  * facilitator wire (`HTTPFacilitatorClient.settle`). `requirements` is this contract's
@@ -228,8 +412,11 @@ export class RemoteSettlement implements SettlementPort {
     const t0 = performance.now();
     // Claims use synthetic requirements: this deployment's option with amount "0".
     const req = { ...this.requirements, amount: '0' };
-    const r = await this.client.settle({ x402Version: 2, accepted: req, payload: settlePayload(this.build, type, v, lane) as unknown as Record<string, unknown> }, req);
-    if (!r.success) throw new Error(`shared facilitator ${type} failed: ${r.errorReason}: ${r.errorMessage ?? ''}`);
+    const body = { x402Version: 2, accepted: req, payload: settlePayload(this.build, type, v, lane) as unknown as Record<string, unknown> };
+    let r = await this.client.settle(body, req);
+    // Only settlement_pending is retried, once, with the same payload: the facilitator waits on the same transaction.
+    if (!r.success && r.errorReason === SETTLEMENT_PENDING && r.transaction) r = await this.client.settle(body, req);
+    if (!r.success) throw new RemoteSettleError(type, r, adoptChannelStates(r, req.network, [v.channelId]));
     const x = (r.extra ?? {}) as Record<string, any>;
     return {
       txId: r.transaction, status: 'SucceedEntirely', proveMs: x.proveMs, totalMs: Math.round(performance.now() - t0),

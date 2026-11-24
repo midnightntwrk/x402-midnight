@@ -81,7 +81,7 @@ export function decodePayload(build: BuildName, json: string): VoucherPayload {
     if (typeof x !== 'string' || !/^\d+$/.test(x)) throw new Error(`payload: ${what} must be a decimal string`);
     return BigInt(x);
   };
-  if (typeof o?.requestNonce !== 'string' || !/^[0-9a-f]{16,64}$/.test(o.requestNonce)) throw new Error('payload: requestNonce must be 16-64 hex chars');
+  if (typeof o?.requestNonce !== 'string' || !/^[0-9a-f]{32,64}$/.test(o.requestNonce)) throw new Error('payload: requestNonce must be 32-64 hex chars (at least 128 bits)');
   const version = o.requestHashVersion ?? 1;
   if (version !== 1 && version !== 2) throw new Error('payload: requestHashVersion must be 1 or 2');
   if (version === 2 && !isAgentId(o.agentId)) throw new Error('payload: a v2 payload needs agentId (32 lowercase hex chars)');
@@ -100,7 +100,7 @@ export function resentFrom(r: any, num: (x: unknown, what: string) => bigint, si
   const version = r?.requestHashVersion ?? 1;
   if (version !== 1 && version !== 2) throw new Error('resend: requestHashVersion must be 1 or 2');
   if (version === 2 && !isAgentId(r.agentId)) throw new Error('resend: a v2 entry needs agentId');
-  if (r.requestNonce !== undefined && (typeof r.requestNonce !== 'string' || !/^[0-9a-f]{16,64}$/.test(r.requestNonce))) throw new Error('resend: requestNonce must be 16-64 hex chars');
+  if (r.requestNonce !== undefined && (typeof r.requestNonce !== 'string' || !/^[0-9a-f]{32,64}$/.test(r.requestNonce))) throw new Error('resend: requestNonce must be 32-64 hex chars (at least 128 bits)');
   const q = r.request;
   if (q !== undefined && (typeof q?.method !== 'string' || typeof q?.path !== 'string' || typeof q?.bodyHash !== 'string')) throw new Error('resend: request must be { method, path, bodyHash }');
   if (version === 2 && (!q || r.requestNonce === undefined)) throw new Error('resend: a v2 entry needs its request facts and nonce');

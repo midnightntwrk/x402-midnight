@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { retryingCore, type FeeRecord } from '../src/wallet.js';
+import { onSubmitted } from '../src/submitted.js';
 import { estimateOverhead, nextOverhead, nodeErrorCode, FEE_FLOOR_SPECK, MAX_ATTEMPTS } from '../src/fees.js';
 
 const live = { get: async () => ({ params: {} as any, height: 1 }) };
@@ -48,6 +49,18 @@ describe('fee policy', () => {
     expect(balanced.map((b) => b.id)).toEqual(['u', 'u']);
     expect(balanced[1].overhead).toBe(nextOverhead(balanced[0].overhead));
     expect(feeLog.map((f) => f.outcome)).toEqual(['retry-138', 'submitted']);
+  });
+
+  it('reports each transaction id as it is sent, before the node answers (settlement_pending), the replacement too', async () => {
+    let submits = 0;
+    const seen: string[] = [];
+    const { balanceTx, submitTx } = retryingCore(live, [],
+      async (_u: any, overhead) => ({ ...fake({ overhead: String(overhead) }), identifiers: () => ['seg', `tx-${overhead}`] }),
+      async () => { submits++; if (submits === 1) throw err138; expect(seen).toHaveLength(2); return 'final'; });
+    await onSubmitted((id) => seen.push(id), async () => submitTx(await balanceTx(unbound())));
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).not.toBe(seen[1]);
+    expect(seen.every((x) => x.startsWith('tx-'))).toBe(true);
   });
 
   it('does not retry other errors, and gives up after MAX_ATTEMPTS', async () => {

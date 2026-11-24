@@ -75,7 +75,7 @@ export interface RequestFacts2 {
   readonly path: string;
   /** Lowercase hex SHA-256 of the raw body (bodyHash()). */
   readonly bodyHash: string;
-  /** Per-request random nonce chosen by the payer, 16-64 lowercase hex characters. */
+  /** Per-request random nonce chosen by the payer, 32-64 lowercase hex characters (at least 128 bits). */
   readonly nonce: string;
   readonly agentId: string;
 }
@@ -95,7 +95,7 @@ export function requestHashV2(f: RequestFacts2): bigint {
   if (!/^[A-Z]{1,16}$/.test(method)) throw new Error('requestHash v2: method must be 1-16 letters');
   if (!f.path.startsWith('/') || /[\n\r]/.test(f.path)) throw new Error('requestHash v2: path must start with "/" and contain no line break');
   if (!/^[0-9a-f]{64}$/.test(f.bodyHash)) throw new Error('requestHash v2: bodyHash must be 64 lowercase hex characters');
-  if (!/^[0-9a-f]{16,64}$/.test(f.nonce)) throw new Error('requestHash v2: nonce must be 16-64 lowercase hex characters');
+  if (!/^[0-9a-f]{32,64}$/.test(f.nonce)) throw new Error('requestHash v2: nonce must be 32-64 lowercase hex characters (at least 128 bits)');
   if (!isAgentId(f.agentId)) throw new Error('requestHash v2: agentId must be 32 lowercase hex characters');
   return lineToField([REQUEST_HASH_V2_TAG, method, f.path, f.bodyHash, f.nonce, f.agentId].join('\n'));
 }
@@ -121,7 +121,7 @@ export const isRequestId = (s: unknown): s is string => typeof s === 'string' &&
  */
 export function requestHashServerId(f: { readonly requestId: string; readonly nonce: string; readonly agentId?: string }): bigint {
   if (!isRequestId(f.requestId)) throw new Error('requestHash (server id): requestId must be 32-64 lowercase hex characters');
-  if (!/^[0-9a-f]{16,64}$/.test(f.nonce)) throw new Error('requestHash (server id): nonce must be 16-64 lowercase hex characters');
+  if (!/^[0-9a-f]{32,64}$/.test(f.nonce)) throw new Error('requestHash (server id): nonce must be 32-64 lowercase hex characters (at least 128 bits)');
   if (f.agentId !== undefined && !isAgentId(f.agentId)) throw new Error('requestHash (server id): agentId must be 32 lowercase hex characters');
   return lineToField([REQUEST_HASH_RID_TAG, f.requestId, f.nonce, ...(f.agentId !== undefined ? [f.agentId] : [])].join('\n'));
 }

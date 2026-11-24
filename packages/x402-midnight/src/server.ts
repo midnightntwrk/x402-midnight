@@ -20,7 +20,7 @@
  *
  * Server-id binding (spec "Request binding by server id"), for clients that cannot see the request: every 402 carries
  * a fresh `extra.requestId` in this payee's options, issued for the request it answers; `requestIdHeader` also sends it
- * as `PAYMENT-REQUEST-ID`. The gates check a receipt that carries one: issued here for this request, unexpired, and not
+ * as `PAYMENT-REQUEST-ID`, listed in `Access-Control-Expose-Headers`. The gates check a receipt that carries one: issued here for this request, unexpired, and not
  * paid by another voucher (`request_id_unknown` otherwise).
  */
 import type {
@@ -30,12 +30,13 @@ import type { PaymentOption, HTTPTransportContext } from '@x402/core/http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { VoucherRejected, X402_CODES, RequestIds, captureResponse, replayResponse, type PayeeGate, type RequestFacts } from '@mn-x402/services';
 import { WireError, fieldToWire, x402Error, bodyHash, type ChannelConfigWire, type VoucherPayload } from '@mn-x402/sdk';
-import { SCHEME, midnightExtra, fromWirePayload, DepositRejected } from './payload.js';
+import { SCHEME, midnightExtra, fromWirePayload, DepositRejected, ExtraRejected } from './payload.js';
 
 /** The binding's error code for anything the scheme refuses. */
 export function errorCode(e: unknown): string {
   if (e instanceof VoucherRejected) return X402_CODES[e.code];
   if (e instanceof DepositRejected) return x402Error('payload_type');
+  if (e instanceof ExtraRejected) return x402Error('extra');
   if (e instanceof WireError) return x402Error('payload');
   return x402Error('payload');
 }
@@ -195,6 +196,17 @@ export class MidnightBatchServerScheme implements SchemeNetworkServer {
 }
 
 /**
+ * Adds a header to `Access-Control-Expose-Headers`, keeping what is already listed: a browser client reads only the
+ * response headers a cross-origin response exposes (spec "Request binding by server id", browsers).
+ */
+export function exposeHeader(res: Pick<ServerResponse, 'getHeader' | 'setHeader'>, name: string) {
+  const cur = res.getHeader('access-control-expose-headers');
+  const list = (Array.isArray(cur) ? cur.join(',') : cur === undefined ? '' : String(cur)).split(',').map((x) => x.trim()).filter(Boolean);
+  if (list.includes('*') || list.some((x) => x.toLowerCase() === name.toLowerCase())) return;
+  res.setHeader('Access-Control-Expose-Headers', [...list, name].join(', '));
+}
+
+/**
  * Sends a 402's server-issued request id as `PAYMENT-REQUEST-ID` too (spec "Request binding by server id"), for clients
  * that read headers. Mount it before `paymentMiddleware`: it copies `extra.requestId` of the first Midnight option of the
  * `PAYMENT-REQUIRED` header the middleware sets.
@@ -207,7 +219,7 @@ export function requestIdHeader() {
         try {
           const pr = JSON.parse(Buffer.from(value, 'base64').toString('utf8'));
           const id = pr?.accepts?.find((a: any) => a?.scheme === SCHEME && typeof a?.extra?.requestId === 'string')?.extra.requestId;
-          if (id) setHeader('PAYMENT-REQUEST-ID', id);
+          if (id) { setHeader('PAYMENT-REQUEST-ID', id); exposeHeader(res, 'PAYMENT-REQUEST-ID'); }
         } catch { /* not a header this binding reads */ }
       }
       return setHeader(name, value);

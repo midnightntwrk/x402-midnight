@@ -5,6 +5,8 @@
  * It applies the fee policy in fees.ts: a live-parameter overhead estimate per transaction, and a
  * rebalance-and-resubmit on 138 BalanceCheckOverspend.
  */
+import { reportSubmitted, txIdentifier } from './submitted.js';
+import { requireChainInstance } from './instance.js';
 import { createHash } from 'node:crypto';
 import * as ledger from '@midnightntwrk/ledger-v9';
 import {
@@ -175,6 +177,7 @@ export function retryingCore(
     origin.delete(txDigest(finalized));
     for (;;) {
       try {
+        reportSubmitted(txIdentifier(asLedgerTx(current)));
         const txId = await submit(current);
         if (info) feeLog.push({ attempt: info.attempt, overheadSpeck: info.overheadSpeck, provenFeeSpeck: info.est.provenFeeSpeck, erasedFeeSpeck: info.est.erasedFeeSpeck, outcome: 'submitted', txId });
         return txId as any;
@@ -212,6 +215,8 @@ function unwrapV9<T>(handle: any): T {
 }
 
 export async function facadeWallet(config: NetworkConfig, seed: string): Promise<ChainWallet> {
+  // MIP-0008: the node must be the registered instance of this network before the wallet signs or submits anything.
+  await requireChainInstance(config);
   const d = deriveAddresses(seed, config.networkId);
   // Mutable on purpose: the DUST wallet reads costParameters.additionalFeeOverhead
   // from this object on every balance (dust-wallet Transacting.calculateFee).
