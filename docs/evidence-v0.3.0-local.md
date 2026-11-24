@@ -19,3 +19,11 @@ Added 2026-11-24, after `bench/src/m2-lifecycle.ts` was imported (it had been le
 |---|---|---|
 | M2 lifecycles a–d, unshielded, Jubjub and P-256 | 0 | 28 of 28 checks; audit zero discrepancies over 5 channels per scheme (`m2-local-2026-11-24T00-52-21-484Z`). Lifecycle b checks SR-12's close on exit; the harness had expected a `finalizeExit` since before SR-12 |
 | M3 again on `@x402/*` 2.32.0 | 0 | 31 of 31 checks (`m3-local-2026-11-23T23-59-32-923Z`) |
+
+Added 2026-11-24, after the spec v0.4 behaviour (`6170ae5`: `settlement_pending`, the retry refusals with
+`channelStates[]`, `voucherManager`, `maxClaimChannels`, 128-bit nonces, the MIP-0008 instance check, CORS):
+
+| Step | Exit | Result |
+|---|---|---|
+| M3, 1,000 paid calls per custody mode | 0 | 31 of 31 checks (`m3-local-2026-11-24T04-23-24-060Z`); p95 13.7 ms unshielded, 12.9 ms shielded; unshielded 4 txs 1.583 DUST, shielded 5 txs 3.093 DUST. Every wallet passed the instance check before opening (`undeployed`, unregistered, local mode) |
+| Saved wallet state, devnet genesis wallet | 0 | First open synced in 4.1 s and saved a sealed snapshot (mode 600); the second resumed from it in 0.6 s with the same balances (11 token types, 5 NIGHT UTXOs, 7 DUST coins); `wallet-state.ts discard` removed it |
