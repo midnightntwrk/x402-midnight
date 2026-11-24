@@ -28,6 +28,7 @@ internal planning documents.
 | Services (policy signer, payee gate, facilitator, watcher, drip funder, audit, audit viewer) | `services/` | same | `2c129de` (2026-10-21) |
 | Lifecycle and exit-liveness harnesses (M2s, SR-06 drills) | `bench/src/m2s-lifecycle.ts`, `m4-liveness.ts` | same | `ddeb2c8` (2026-10-15) |
 | Unshielded lifecycle harness (M2, both builds), imported after the first copy | `bench/src/m2-lifecycle.ts` | same | `ddeb2c8` (2026-10-16) |
+| Shared-channel lifecycles L1–L11 (devnet), imported after the first copy | `bench/src/shared-lifecycle.ts` | same | `4a4b84c` (2026-10-15) |
 | Leak scan and secret scan (C9, SR-09) | `bench/src/leak-scan.ts`, `secret-scan.ts` | same | `423a6a6` (2026-10-19), `1f6d718` (2026-10-06) |
 | Vector generator | `bench/src/x402-vectors.ts` | same | `3e1a264` (2026-10-21) |
 | Verifier-key comparison | `bench/src/verifier-keys.ts` | same | `715880d` (2026-10-21) |
@@ -38,6 +39,8 @@ internal planning documents.
 | `enforced-audit` conformance list (C1–C9, R1–R8) | `docs/upstream/x402/enforced-audit-conformance.md` | same | `8413a41` (2026-10-16) |
 | Independent checkers of the vectors (Python, Rust) | `docs/upstream/x402/independent-check/` | same | `3e1a264` (2026-10-21) |
 | CAIP-2 namespace drafts | `docs/upstream/namespaces/midnight/` | same | `2c129de` (2026-10-21) |
+| Issue drafts on Midnight.js and x402 behaviour the code works around (not filed) | `docs/notes/` | `docs/upstream/midnight-js-wrong-mt-index-trap.md`, `no-api-to-locate-contract-held-coin-mt-index.md`, `x402-request-context-for-scheme-clients.md` | `b82523e` (2026-10-06) |
+| Internal review findings and threat model (edited for publication: internal working notes and material about components outside this repository removed; findings unchanged) | `docs/audit/review-findings.md`, `threat-model-and-coverage.md` | same | `186b77c` (2026-10-07) |
 | Local devnet compose file | `devnet/compose.yml` | same | `1d6874f` (2026-10-05); rewritten here for the release set |
 
 The contract sources are those of `mn-x402-channels` tag `v0.2.0` (`ca5f326`): `git diff v0.2.0 d66ed00` over

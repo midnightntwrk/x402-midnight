@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build rule 6 (SPEC.md): never authorize with ownPublicKey() or kernel.caller().
+# Rule (README, "Rules"): never authorize with ownPublicKey() or kernel.caller().
 # Fails if either identifier appears in contract or service source.
-# SPEC.md, README.md and this script are excluded because they name the rule.
+# README.md and this script are excluded because they name the rule.
 set -euo pipefail
 
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -13,7 +13,7 @@ if [[ ${#dirs[@]} -gt 0 ]] && grep -rnE 'ownPublicKey|kernel\.caller' "${dirs[@]
     --include='*.compact' --include='*.ts' --include='*.tsx' \
     --include='*.js' --include='*.mjs' --include='*.cjs' \
     --exclude-dir=node_modules --exclude-dir=managed --exclude-dir=dist; then
-  echo "check-forbidden: FAIL (ownPublicKey / kernel.caller found; see SPEC.md build rule 6)" >&2
+  echo "check-forbidden: FAIL (ownPublicKey / kernel.caller found; see the README, Rules)" >&2
   exit 1
 fi
 # Hard rule (README): the proof server never runs with --verbose (it logs proof
@@ -22,10 +22,10 @@ if grep -rnE 'midnight-proof-server[^#]*--verbose' "$root" \
     --include='*.yml' --include='*.yaml' --include='*.sh' --include='*.ts' --include='*.js' \
     --include='*.mjs' --include='*.json' --include='Dockerfile*' \
     --exclude-dir=node_modules --exclude-dir=managed --exclude-dir=dist --exclude-dir=.git; then
-  echo "check-forbidden: FAIL (proof server started with --verbose; see README Hard rules)" >&2
+  echo "check-forbidden: FAIL (proof server started with --verbose; see the README, Rules)" >&2
   exit 1
 fi
-# SPEC build rule 13: services and the SDK read channel state only through the
+# Rule 13 (README, Rules): services and the SDK read channel state only through the
 # chain-state interface (packages/chain). They never decode events or read ledger
 # fields themselves.
 svc=()

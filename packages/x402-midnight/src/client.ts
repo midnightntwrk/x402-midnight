@@ -11,7 +11,7 @@
  * the HTTP request. `withRequestBinding(fetchWithPayment)` wraps the stock paid fetch,
  * puts the request in an AsyncLocalStorage for the duration of the call, and serializes
  * calls per agent (a voucher's cumulative must follow the last one the payee accepted).
- * Upstream draft: docs/upstream/x402-request-context-for-scheme-clients.md.
+ * Upstream draft: docs/notes/x402-request-context-for-scheme-clients.md.
  *
  * Server-id fallback (spec "Request binding by server id"): without withRequestBinding the client cannot see the request,
  * so it binds the voucher to the `extra.requestId` the resource server issued in its 402 instead (requestBinding 'auto',

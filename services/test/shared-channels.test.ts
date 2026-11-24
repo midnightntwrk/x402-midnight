@@ -23,7 +23,7 @@ import { sharedWorld, PRICE, WINDOW, type SharedWorld, type Custody } from './sh
 import { tmp } from './world.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-/** requestHash v2 of the vector in docs/request-hash-v2.md (62 hex digits). */
+/** requestHash v2 of the original encoding example, the first requestHashV2 case in the binding's vectors (62 hex digits). */
 const VECTOR_V2 = '7090f7b31bbcab2a0fec71415f75935d6f2b8e4edf11534bb9011acc3e0dbe';
 const MODES: Array<[Custody, BuildName]> = [['unshielded', 'jubjub'], ['unshielded', 'p256'], ['shielded', 'jubjub']];
 const get = (w: SharedWorld, v = 0, i = 0) => w.payer(w.agents[i]).fetch(`${w.vendors[v].url}/data/${randomBytes(4).toString('hex')}`);
@@ -43,14 +43,14 @@ function expectContiguous(recs: ReadonlyArray<{ channelId: bigint; cumulative: b
 }
 
 // ---- requestHash v2 (spec vector) ------------------------------------------------------------
-describe('requestHash v2: encoding (docs/request-hash-v2.md)', () => {
+describe('requestHash v2: encoding (the binding spec, Receipt chain)', () => {
   const facts = { method: 'post', path: '/v1/quotes?sym=NWC', bodyHash: bodyHash('{"q":1}'), nonce: '00112233445566778899aabbccddeeff', agentId: '0123456789abcdef0123456789abcdef' };
   it('is SHA-256 of the six-line preimage, first 31 bytes big-endian (fixed vector)', async () => {
     const { createHash } = await import('node:crypto');
     const line = [REQUEST_HASH_V2_TAG, 'POST', facts.path, facts.bodyHash, facts.nonce, facts.agentId].join('\n');
     const expected = BigInt('0x' + createHash('sha256').update(line).digest().subarray(0, 31).toString('hex'));
     expect(requestHashV2(facts)).toBe(expected);
-    // The vector published in docs/request-hash-v2.md.
+    // The original encoding example (the first requestHashV2 case in the binding's vectors).
     expect(requestHashV2(facts).toString(16).padStart(62, '0')).toBe(VECTOR_V2);
   });
   it('binds the agent: another agentId, method, path, body or nonce gives another hash; v1 and v2 never coincide', () => {

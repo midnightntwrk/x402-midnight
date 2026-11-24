@@ -8,8 +8,11 @@ resource server redeems a batch of them onchain in one transaction. Two custody 
 - **shielded:** the ledger holds only commitments; every state change writes a record encrypted to a designated
   auditor, inside the circuit.
 
-**Status:** an unaudited proof of concept. No real value. The reference contracts MUST NOT be deployed on Mainnet with
-real value until an external audit is complete; contract deployment on Mainnet is permissionless. The spec drafts are in `docs/upstream/x402/specs/`
+**Status:** a proof of concept. No real value. The reference implementation has had an internal review by an AI
+security-review agent (Midnight Expert `compact-core:security-reviewer`; findings in
+[docs/audit/review-findings.md](docs/audit/review-findings.md)), plus its own adversarial tests. It has had no human or
+external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until
+an external audit is complete; contract deployment on Mainnet is permissionless. The spec drafts are in `docs/upstream/x402/specs/`
 ([SOURCE.md](SOURCE.md) says where every part came from).
 
 ## Layout
@@ -25,6 +28,8 @@ real value until an external audit is complete; contract deployment on Mainnet i
 | `m3/` | The M3 evidence run: 1,000 paid calls per custody mode through the stock x402 client |
 | `devnet/` | This repository's own local devnet (compose project `x402-midnight-devnet`) |
 | `docs/upstream/` | The spec drafts, the vectors, the conformance list, the independent checkers, the CAIP-2 drafts |
+| `docs/audit/` | The internal review's findings, and the threat model with its coverage (edited for publication) |
+| `docs/notes/` | Issue drafts on Midnight.js and x402 behaviour the code works around |
 
 ## Versions
 

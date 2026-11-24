@@ -28,7 +28,7 @@ export interface VoucherPayload extends Voucher {
   readonly requestHash: bigint;
   readonly requestNonce: string;
   readonly charge: bigint;
-  /** 2 on shared channels: requestHash is v2 and binds `agentId` (docs/request-hash-v2.md). Absent = 1. */
+  /** 2 on shared channels: requestHash is v2 and binds `agentId` (the binding spec, Receipt chain). Absent = 1. */
   readonly requestHashVersion?: RequestHashVersion;
   /** The paying agent's pseudonymous id (v2; or a server-id receipt's on a shared channel). */
   readonly agentId?: string;

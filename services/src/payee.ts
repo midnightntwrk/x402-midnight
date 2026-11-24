@@ -9,7 +9,7 @@
  *     ledger once, at registration) and is Open in chain state (stop on ExitStarted),
  *   - charge == price, requestHash == H(method, path, body hash, nonce) (v1), or
  *     requestHash == H_v2(method, path, body hash, nonce, agentId) on a shared channel,
- *     which requires v2 (docs/request-hash-v2.md),
+ *     which requires v2 (the binding spec, Receipt chain),
  *   - cumulative == lastAccepted + charge, receiptHead == H(lastHead, requestHash, charge),
  *   - cumulative <= deposited (cached chain state; `deposited` only rises),
  *   - the signature verifies over the contract's voucherDigest.
