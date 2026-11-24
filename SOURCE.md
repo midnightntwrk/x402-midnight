@@ -27,6 +27,7 @@ internal planning documents.
 | x402 scheme packages for `@x402/core` (client, resource server, facilitator) | `packages/x402-midnight/` | same | `2c129de` (2026-10-21) |
 | Services (policy signer, payee gate, facilitator, watcher, drip funder, audit, audit viewer) | `services/` | same | `2c129de` (2026-10-21) |
 | Lifecycle and exit-liveness harnesses (M2s, SR-06 drills) | `bench/src/m2s-lifecycle.ts`, `m4-liveness.ts` | same | `ddeb2c8` (2026-10-15) |
+| Unshielded lifecycle harness (M2, both builds), imported after the first copy | `bench/src/m2-lifecycle.ts` | same | `ddeb2c8` (2026-10-16) |
 | Leak scan and secret scan (C9, SR-09) | `bench/src/leak-scan.ts`, `secret-scan.ts` | same | `423a6a6` (2026-10-19), `1f6d718` (2026-10-06) |
 | Vector generator | `bench/src/x402-vectors.ts` | same | `3e1a264` (2026-10-21) |
 | Verifier-key comparison | `bench/src/verifier-keys.ts` | same | `715880d` (2026-10-21) |

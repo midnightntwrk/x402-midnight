@@ -36,7 +36,7 @@ resource server redeems a batch of them onchain in one transaction. Two custody 
 | Midnight.js | `@midnightntwrk/midnight-js-*` 5.0.2 |
 | Ledger | `@midnightntwrk/ledger-v9` 1.0.2 |
 | Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.1 |
-| x402 | `@x402/core`, `@x402/express`, `@x402/fetch` 2.28.0 |
+| x402 | `@x402/core`, `@x402/express`, `@x402/fetch` 2.32.0 |
 | Local devnet | node 2.1.101, indexer-standalone 4.4.101, proof server 9.0.2 |
 | Node.js / npm | >= 22.12 / 11 |
 
@@ -66,12 +66,14 @@ python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py docs/upstr
 Onchain evidence, on the local devnet:
 
 ```bash
-(cd bench && MN_NETWORK=local npx tsx src/m2s-lifecycle.ts b,e,a,c,d,x,w)   # lifecycles, audit, leak and secret scans
+(cd bench && MN_NETWORK=local npx tsx src/m2s-lifecycle.ts b,e,a,c,d,x,w)   # shielded lifecycles, audit, leak and secret scans
+(cd bench && MN_NETWORK=local npx tsx src/m2-lifecycle.ts a,b,c,d jubjub,p256) # unshielded lifecycles, both voucher schemes
 (cd bench && MN_NETWORK=local npx tsx src/m4-liveness.ts A,B,C,D,E)          # SR-06 exit liveness, key compromise
 (cd m3 && MN_NETWORK=local npx tsx src/run.ts 1000)                           # M3: stock x402 client, both custody modes
 ```
 
-Preprod needs `MN_BLOCKFROST_PROJECT_ID` and funded seeds from a sealed env file (`scripts/sealed-env.ts`).
+Preprod needs `MN_BLOCKFROST_PROJECT_ID` and funded seeds from sealed env files (`scripts/sealed-env.ts`); see
+[docs/preprod-plan.md](docs/preprod-plan.md).
 
 ## Rules
 
@@ -80,7 +82,8 @@ Preprod needs `MN_BLOCKFROST_PROJECT_ID` and funded seeds from a sealed env file
 - No `ownPublicKey()` or `kernel.caller()` for authorization.
 - Voucher digests come only from the contract's `voucherDigest`.
 - Services read chain state only through `packages/chain` (rule 13).
-- Every deployable circuit stays at or below 85 % of its k (rule 9).
+- Every deployable circuit stays at or below 85 % of its k (rule 9), unless `scripts/size-waivers.txt` waives it for
+  the current toolchain (three circuits in `v0.3.0`).
 - Nothing here runs on Mainnet.
 
 ## License

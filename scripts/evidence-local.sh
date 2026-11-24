@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every onchain evidence run on the local devnet, one after another (they share the devnet's wallets):
 #   1. M2s lifecycles a, b, c, d, e, x, w, with the audit viewer, the leak scan and its control, SR-09
+#   1b. M2 (unshielded) lifecycles a-d on both voucher schemes, with the audit reconciliation
 #   2. SR-06 exit liveness A-D and the key-compromise drill E (conformant 900 s window)
 #   3. M3: 1,000 paid calls per custody mode through the stock x402 client
 #   4. M3 again with request binding by server id
@@ -20,6 +21,7 @@ step() {
   echo "$name exit=$rc seconds=$((SECONDS - t0)) log=bench/out/evidence-$name.log" >> "$summary"
 }
 step m2s       bench npx tsx src/m2s-lifecycle.ts b,e,a,c,d,x,w
+step m2        bench npx tsx src/m2-lifecycle.ts a,b,c,d jubjub,p256
 step m4        bench npx tsx src/m4-liveness.ts A,B,C,D,E
 step m3        m3    npx tsx src/run.ts 1000
 step m3-rid    m3    env MN_REQUEST_BINDING=server-id npx tsx src/run.ts 1000
