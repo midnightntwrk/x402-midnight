@@ -30,6 +30,7 @@ an external audit is complete; contract deployment on Mainnet is permissionless.
 | `docs/upstream/` | The spec drafts, the vectors, the conformance list, the independent checkers, the CAIP-2 drafts |
 | `docs/audit/` | The internal review's findings, and the threat model with its coverage (edited for publication) |
 | `docs/notes/` | Issue drafts on Midnight.js and x402 behaviour the code works around |
+| `docs/release-checklist.md` | Steps before the repository goes public, starting with the full-history secret scan |
 
 ## Versions
 

@@ -1,0 +1,33 @@
+# Release checklist
+
+Steps to finish before this repository is made public. Record each result here, with the date and the commit it
+was checked at.
+
+## Before the repository goes public
+
+### 1. Secret scan of the full git history
+
+Scan every commit on every branch and tag, not only the working tree, for:
+
+- Blockfrost project ids (`project_id=` values, and the bare id in any form);
+- wallet seeds (`MN_SEED`, `MN_PAYEE_SEED`, `MN_FACILITATOR_SEED` values, 64-hex seeds, BIP-39 mnemonics);
+- the contents of any sealed file (`.env.*.sealed`, `.wallet-state/*.sealed`), and any such file committed by mistake;
+- `wss://` and `http(s)://` URLs that carry `project_id=`.
+
+One way to run it (run `gitleaks` as well, if available):
+
+```sh
+git rev-list --all | while read c; do git grep -nIE 'project_id=[A-Za-z0-9]|(wss|https?)://[^ ]*project_id=|MN_(PAYEE_|FACILITATOR_)?SEED=[^<$ ]' "$c"; done
+git log --all --name-only --format= | grep -E '\.sealed$|\.env\.|\.wallet-state/' | sort -u
+```
+
+Each hit must be either cleared as a false positive (record why) or removed from history before publication.
+
+**Why this step exists:** on 2026-11-24, during the Preprod setup, a Preprod run printed the Blockfrost project id
+in a node disconnect message (a `wss://` URL). The id was redacted from the run logs, which are git-ignored, and
+the Blockfrost project is to be deleted once the Preprod evidence is complete. This scan confirms that no
+committed file holds it, or any other secret.
+
+| Date | Commit | Tool | Result |
+|---|---|---|---|
+| | | | Not yet run |
