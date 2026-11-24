@@ -12,3 +12,10 @@ Raw logs and outputs are in `bench/out/` (git-ignored).
 | M3, request binding by server id | 0 | 468 | no failures; unshielded 4 txs 1.397 DUST, shielded 5 txs 2.773 DUST |
 | Scale month, shared channels | 0 | 2431 | 10 agents, 20 vendors, 30 days; 49,773 payments (51 refused over cap); 23 channels in 2 shards; 273 txs, 90.2 DUST |
 | Scale month, per-agent channels | 0 | 9835 | 49,824 payments, none refused; 202 channels; 1,310 txs, 461.5 DUST |
+
+Added 2026-11-24, after `bench/src/m2-lifecycle.ts` was imported (it had been left out of the first copy):
+
+| Step | Exit | Result |
+|---|---|---|
+| M2 lifecycles a–d, unshielded, Jubjub and P-256 | 0 | 28 of 28 checks; audit zero discrepancies over 5 channels per scheme (`m2-local-2026-11-24T00-52-21-484Z`). Lifecycle b checks SR-12's close on exit; the harness had expected a `finalizeExit` since before SR-12 |
+| M3 again on `@x402/*` 2.32.0 | 0 | 31 of 31 checks (`m3-local-2026-11-23T23-59-32-923Z`) |
