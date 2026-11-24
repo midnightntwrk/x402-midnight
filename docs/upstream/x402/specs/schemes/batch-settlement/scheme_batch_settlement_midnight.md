@@ -873,7 +873,7 @@ The `x402-midnight` repository (private until the specification PR opens) implem
 | Area | Local (`v0.3.0`) | Preprod |
 |---|---|---|
 | Lifecycles, shielded | Open, payments, claims, close, exit, drip top-ups, concurrent settlement, delegated facilitator (claim-only and close grants): 43 of 43 checks (`m2s-local-2026-11-20T21-53-15-633Z`) | *pending* |
-| Lifecycles, unshielded | Open, payments, claims, cooperative close, exit, top-ups, concurrent settlement, both voucher schemes | *pending* |
+| Lifecycles, unshielded | Open, payments, claims, cooperative close, exit settled by the payee's close, drip top-ups, concurrent settlement, on both voucher schemes: 28 of 28 checks, audit zero discrepancies over 5 channels per scheme (`m2-local-2026-11-24T00-52-21-484Z`) | *pending* |
 | Stock x402 client, 1,000 paid calls per mode | 31 of 31 checks (`m3-local-2026-11-20T22-45-42-842Z`); with request binding by server id, 33 of 33 (`m3-local-server-id-2026-11-20T22-53-23-955Z`) | *pending* |
 | Payment latency | Paid round trip 12.5 ms at p95 unshielded, 12.2 ms shielded, over 1,000 payments each | *pending* |
 | Redemption cost | 4 transactions (unshielded) and 5 (shielded) per 1,000 payments | *pending* |
