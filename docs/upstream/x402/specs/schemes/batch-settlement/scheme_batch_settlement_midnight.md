@@ -706,7 +706,7 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 - **A gap of more than 16 vouchers.** A client limited to one retry per request, such as the stock `@x402/fetch`, recovers 16 vouchers per request. Each request that fails while the server catches up leaves its own voucher behind; that voucher is later resent and paid, not served, so each such request costs one charge. A batched resend, with more vouchers per retry or a request that carries only resent vouchers, is a possible future improvement.
 - **The voucher signer's store** must be durable and backed up. If it is lost, the channel must be closed and reopened (*Recovery after state loss*). The reference signer does not detect a lost store by itself: the operator restores the backup, or closes the channels.
 
-**Status.** Ledger 9 and its in-circuit verifiers are recent. The reference implementation has had an internal security review only and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
+**Status.** Ledger 9 and its in-circuit verifiers are recent. The reference implementation has had an internal review by an AI security-review agent (Midnight Expert compact-core:security-reviewer; findings in docs/audit/review-findings.md), plus its own adversarial tests. It has had no human or external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
 
 ## Privacy Considerations
 

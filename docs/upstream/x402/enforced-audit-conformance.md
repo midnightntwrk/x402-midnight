@@ -8,6 +8,8 @@ This file maps each conformance test in [`specs/extensions/enforced-audit.md`](s
 - **Verifier keys:** all 18 channel circuits' keys changed with the toolchain's prover (zkir 3.2.0); the test tokens' did not ([`docs/verifier-keys-v0.3.0.md`](../../verifier-keys-v0.3.0.md)).
 - **Sizes:** 13 of 18 circuits move up one k. Three exceed the repository's 85 %-of-k build rule and are waived for `v0.3.0` (shielded `topUp` at 88.1 % of k=16 is the one in the custody mode this file covers; the waivers name the toolchain and are re-checked on every bump).
 
+**Review.** The reference implementation has had an internal review by an AI security-review agent (Midnight Expert compact-core:security-reviewer; findings in [`docs/audit/review-findings.md`](../../audit/review-findings.md)), plus its own adversarial tests. It has had no human or external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
+
 The evidence below is from `v0.3.0` on this repository's local devnet (node 2.1.101, indexer 4.4.101, proof server 9.0.2; [`docs/evidence-v0.3.0-local.md`](../../evidence-v0.3.0-local.md)). Preprod runs are pending. Earlier runs on `v0.2.0`, on the devnet and on Stagenet, are kept as history at the end.
 
 ## Legend
@@ -39,7 +41,7 @@ The evidence below is from `v0.3.0` on this repository's local devnet (node 2.1.
 - ☑ **C3: submitter-chosen inputs cannot falsify a record (R2)**
   - `contracts/test/shielded.test.ts:231`: "a prover-chosen ephemeral r cannot make a record decrypt to a wrong amount"
   - `contracts/test/security.test.ts:140`: "ephemeralScalar: any value keeps every record correct (it only chooses who can read this call's records)"
-  - `contracts/test/security.test.ts:197`: "ephemeralScalar = 0: R is the identity and anyone decrypts the call's records with ANY key; contents stay exact (caller-chosen, accepted: review L-1)"
+  - `contracts/test/security.test.ts:197`: "ephemeralScalar = 0: R is the identity and anyone decrypts the call's records with ANY key; contents stay exact (caller-chosen, accepted: review L-1)" (L-1 in [`docs/audit/review-findings.md`](../../audit/review-findings.md))
   - `contracts/test/security.test.ts:214`: "ephemeralScalar = 1: the call's records become readable from public data (R = G, the recipient key is public), but their contents stay exact"
 
 - ☑ **C4: a gap in the record sequence is reported (R3)**
