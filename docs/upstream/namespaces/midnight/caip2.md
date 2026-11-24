@@ -17,7 +17,7 @@ requires: CAIP-2
 
 In [CAIP-2][] a general blockchain identification scheme is defined.
 This is the implementation of CAIP-2 for Midnight.
-It follows Midnight's own [MIP-0008][], *CAIP-2 Network Identifiers for Midnight*, **pending MIP-0008 acceptance (midnightntwrk/midnight-improvement-proposals#436)**.
+It is based on Midnight's own [MIP-0008][], *CAIP-2 Network Identifiers for Midnight*, and **follows MIP-0008 as amended in midnightntwrk/midnight-improvement-proposals#436 (merged 21 November 2026; MIP status: Draft)**.
 MIP-0008 defers this namespace's registration with ChainAgnostic until it is Accepted, so this profile is not proposed before then.
 Blockchains in the `midnight` namespace are identified by Midnight's network names, the `NetworkId` values its ledger, wallets and SDKs use for each network.
 The same names appear in the Bech32m prefix of every Midnight address on networks other than mainnet (`mn_addr_preprod1…`).

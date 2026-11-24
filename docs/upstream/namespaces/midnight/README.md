@@ -38,7 +38,7 @@ The initial profile covers Midnight mainnet and its public test networks ([Midni
 
 ## Governance
 
-Midnight's network identifiers are defined by [MIP-0008][], *CAIP-2 Network Identifiers for Midnight*, a Midnight Improvement Proposal, **pending MIP-0008 acceptance (midnightntwrk/midnight-improvement-proposals#436)**.
+Midnight's network identifiers are defined by [MIP-0008][], *CAIP-2 Network Identifiers for Midnight*, a Midnight Improvement Proposal. This profile **follows MIP-0008 as amended in midnightntwrk/midnight-improvement-proposals#436 (merged 21 November 2026; MIP status: Draft)**.
 MIP-0008 holds the canonical registry of network names and genesis identifiers, and its reset and reuse rules; a new network or a reset is recorded there first, by the Midnight Foundation, and this profile follows it.
 MIP-0008 defers the ChainAgnostic namespace registration until it is Accepted.
 
