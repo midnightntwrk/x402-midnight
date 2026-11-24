@@ -8,7 +8,8 @@ resource server redeems a batch of them onchain in one transaction. Two custody 
 - **shielded:** the ledger holds only commitments; every state change writes a record encrypted to a designated
   auditor, inside the circuit.
 
-**Status:** an unaudited proof of concept. No real value. The spec drafts are in `docs/upstream/x402/specs/`
+**Status:** an unaudited proof of concept. No real value. The reference contracts MUST NOT be deployed on Mainnet with
+real value until an external audit is complete; contract deployment on Mainnet is permissionless. The spec drafts are in `docs/upstream/x402/specs/`
 ([SOURCE.md](SOURCE.md) says where every part came from).
 
 ## Layout
@@ -34,10 +35,10 @@ resource server redeems a batch of them onchain in one transaction. Two custody 
 | Compact.js | `@midnight-ntwrk/compact-js` 3.0.2 |
 | On-chain runtime | `@midnightntwrk/onchain-runtime-v4` 4.0.2 |
 | Midnight.js | `@midnightntwrk/midnight-js-*` 5.0.2 |
-| Ledger | `@midnightntwrk/ledger-v9` 1.0.2 |
+| Ledger | `@midnightntwrk/ledger-v9` 1.0.2 (the `midnight-ledger` tag `ledger-9.1.0.2`); the networks report ledger 9.1.0.1 (node 2.1.101) |
 | Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.1 |
 | x402 | `@x402/core`, `@x402/express`, `@x402/fetch` 2.32.0 |
-| Local devnet | node 2.1.101, indexer-standalone 4.4.101, proof server 9.0.2 |
+| Local devnet | node 2.1.101 (ledger 9.1.0.1), indexer-standalone 4.4.101, proof server 9.0.2 |
 | Node.js / npm | >= 22.12 / 11 |
 
 The runtime, ledger, on-chain runtime and Compact.js are pinned exactly in the root `overrides`, so one copy of
