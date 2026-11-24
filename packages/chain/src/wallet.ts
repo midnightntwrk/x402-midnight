@@ -7,6 +7,8 @@
  */
 import { reportSubmitted, txIdentifier } from './submitted.js';
 import { requireChainInstance } from './instance.js';
+import { walletStateDir, walletStateFile, loadWalletState, saveWalletState, type WalletSnapshot } from './wallet-state.js';
+import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as ledger from '@midnightntwrk/ledger-v9';
 import {
@@ -83,6 +85,10 @@ export interface ChainWallet {
   /** Registers every unregistered NIGHT UTXO for DUST generation (in-process backend only). Returns the tx id, or undefined if none. */
   registerNightForDust?(timeoutMs?: number): Promise<string | undefined>;
   stop(): Promise<void>;
+  /** Writes the sealed wallet snapshot now (saved state on); returns its file name. Also done on synced, ready, stop and every 5 min. */
+  saveState?(): Promise<string | undefined>;
+  /** Whether this wallet started from a saved snapshot. */
+  readonly resumedFromSnapshot?: boolean;
 }
 
 export interface DustStatus {
@@ -216,12 +222,16 @@ function unwrapV9<T>(handle: any): T {
 
 export async function facadeWallet(config: NetworkConfig, seed: string): Promise<ChainWallet> {
   // MIP-0008: the node must be the registered instance of this network before the wallet signs or submits anything.
-  await requireChainInstance(config);
+  const instance = await requireChainInstance(config);
   const d = deriveAddresses(seed, config.networkId);
+  // Saved wallet state (wallet-state.ts): resume from the last snapshot of this wallet on this chain instance.
+  const stateDir = walletStateDir(config.name);
+  const stateFile = stateDir ? walletStateFile(stateDir, config.networkId, instance.genesis, seed) : undefined;
+  const saved = stateFile ? loadWalletState(stateFile) : undefined;
   // Mutable on purpose: the DUST wallet reads costParameters.additionalFeeOverhead
   // from this object on every balance (dust-wallet Transacting.calculateFee).
   const costParameters = { additionalFeeOverhead: 0n, feeBlocksMargin: FEE_BLOCKS_MARGIN };
-  const wallet = await WalletFacade.init({
+  const init = (from: WalletSnapshot | undefined) => WalletFacade.init({
     configuration: {
       networkId: config.networkId,
       indexerClientConnection: { indexerHttpUrl: config.indexerHttp, indexerWsUrl: config.indexerWs },
@@ -230,11 +240,29 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
       txHistoryStorage: new InMemoryTransactionHistoryStorage(WalletEntrySchema, mergeWalletEntries),
       costParameters,
     } as any,
-    shielded: (c: any) => ShieldedWallet(c).startWithSeed(d.seeds.shielded),
-    unshielded: (c: any) => UnshieldedWallet(c).startWithPublicKey(PublicKey.fromKeyStore(d.keystore)),
-    dust: (c: any) => DustWallet(c).startWithSeed(d.seeds.dust),
+    shielded: (c: any) => (from ? ShieldedWallet(c).restore(from.shielded) : ShieldedWallet(c).startWithSeed(d.seeds.shielded)),
+    unshielded: (c: any) => (from ? UnshieldedWallet(c).restore(from.unshielded) : UnshieldedWallet(c).startWithPublicKey(PublicKey.fromKeyStore(d.keystore))),
+    dust: (c: any) => (from ? DustWallet(c).restore(from.dust) : DustWallet(c).startWithSeed(d.seeds.dust)),
   } as any);
-  await wallet.start(d.seeds);
+  let wallet: WalletFacade;
+  try {
+    wallet = await init(saved);
+    await wallet.start(d.seeds);
+  } catch (e) {
+    if (!saved) throw e;
+    console.warn(`wallet state ${path.basename(stateFile!)} could not be restored (${(e as Error).message}); syncing from scratch`);
+    wallet = await init(undefined);
+    await wallet.start(d.seeds);
+  }
+  /** Writes this wallet's snapshot (when saved state is on); the file name, or undefined. */
+  const saveState = async (): Promise<string | undefined> => {
+    if (!stateFile) return undefined;
+    const [shielded, unshielded, dust] = await Promise.all([wallet.shielded.serializeState(), wallet.unshielded.serializeState(), wallet.dust.serializeState()]);
+    saveWalletState(stateFile, { shielded: String(shielded), unshielded: String(unshielded), dust: String(dust) });
+    return path.basename(stateFile);
+  };
+  const autosave = stateFile ? setInterval(() => { saveState().catch((e) => console.warn(`wallet state not saved: ${(e as Error).message}`)); }, Number(process.env.MN_WALLET_STATE_SAVE_MS ?? 300_000)) : undefined;
+  autosave?.unref();
 
   const live = new LiveParams(config.indexerHttp);
   const feeLog: FeeRecord[] = [];
@@ -268,13 +296,16 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
   return {
     config, backend: 'facade', feeLog, walletProvider, midnightProvider, balanceOnly,
     coinPublicKey: d.coinPublicKey, encryptionPublicKey: d.encryptionPublicKey, unshieldedAddress: d.unshieldedAddress,
-    ready: (timeoutMs = Number(process.env.MN_READY_TIMEOUT_MS ?? 600_000)) => waitForDust(wallet, timeoutMs),
+    ready: async (timeoutMs = Number(process.env.MN_READY_TIMEOUT_MS ?? 600_000)) => { await waitForDust(wallet, timeoutMs); await saveState(); },
     synced: async (timeoutMs = 600_000) => {
       let timer: NodeJS.Timeout | undefined;
       try {
         await Promise.race([wallet.waitForSyncedState(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`wallet not synced within ${timeoutMs / 1000}s`)), timeoutMs); })]);
       } finally { clearTimeout(timer); }
+      await saveState();
     },
+    saveState,
+    resumedFromSnapshot: !!saved,
     unshieldedBalances: async () => {
       const st: any = await firstState(wallet);
       return Object.fromEntries(Object.entries(st?.unshielded?.balances ?? {}).map(([k, v]) => [k, BigInt(v as any)]));
@@ -317,7 +348,11 @@ export async function facadeWallet(config: NetworkConfig, seed: string): Promise
       const recipe = await wallet.registerNightUtxosForDustGeneration(utxos, d.keystore.getPublicKey(), (data: Uint8Array) => d.keystore.signDataAsync(data));
       return String(await wallet.submitTransaction(await wallet.finalizeRecipe(recipe)));
     }),
-    stop: async () => { await wallet.stop(); },
+    stop: async () => {
+      if (autosave) clearInterval(autosave);
+      await saveState().catch((e) => console.warn(`wallet state not saved: ${(e as Error).message}`));
+      await wallet.stop();
+    },
   };
 }
 
