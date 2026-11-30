@@ -1,8 +1,9 @@
 # Evidence, contract revision v0.3.0, on Preprod
 
-In progress, 2026-11-24. Scope as in [preprod-plan.md](preprod-plan.md): the M2s lifecycles, the M2 lifecycles (both
-voucher schemes), and M3 (1,000 paid calls per custody mode), with the leak scans and their positive controls, the
-SR-09 secret scan and the audit reconciliation. No scale months and no exit drills on Preprod.
+Complete, 2026-11-30 (started 2026-11-24). Scope as in [preprod-plan.md](preprod-plan.md): the M2s lifecycles, the
+M2 lifecycles (both voucher schemes), and M3 (1,000 paid calls per custody mode), with the leak scans and their
+positive controls, the SR-09 secret scan and the audit reconciliation. No scale months and no exit drills on Preprod;
+one funder exit ran in the close-out, to end a channel a stopped run left open.
 
 Every command checked MIP-0008's instance first: the node reported `Midnight Preprod` and genesis
 `0xdf831b09a8baa92badf47762ce5ac439b7e47e3ed3d39600cfdd44fad552361b`. Proving used the local proof server.
@@ -103,7 +104,7 @@ deployed. Nothing of value is locked, and no tNIGHT is in any channel.
 |---|---|---|---|
 | d, `906397951525321622845872748536317708758603992866173625368767049244512827194` | the run's shielded test token | Open, nothing claimed (deposit 9,544,371,513) | Its 100 paid calls were claimed on 2026-11-30 21:11 by `bench/src/settle-stranded.ts` (voucher from the payee's receipts, opening from the payee's encrypted store): `00f564263de87c90435695f293f3c5d1343b44b5cfca2ecfdb3c73c2d9299f5052`, 1,908,874,300. Still Open |
 | d, `21760276802839609967475296361750667883877433566204211618245589090696617411790` | the run's shielded test token | Open, 100 calls claimed in the run | Still Open |
-| leak-scan control, contract `e93a0221a5e34dc464bf6d715bb580c432f23422c04b5877160e52002dc4a151` | the run's unshielded control token | Open, 500 × price claimed (deposit 38,177,486,011) | Still Open; the harness leaves this control channel open by design |
+| leak-scan control, contract `e93a0221a5e34dc464bf6d715bb580c432f23422c04b5877160e52002dc4a151` | the run's unshielded control token | Open, 500 × price claimed (deposit 38,177,486,011) | Ended by the funder's unilateral exit on 2026-11-30 (Close-out, below); 28,633,114,511 back to the treasury |
 
 **Why the d channels cannot be ended.** Each has its own payee secret, and the refund keys come from a refund master;
 the harness generated both at random and held them only in memory. The run's encrypted private-state stores keep
@@ -115,8 +116,8 @@ and record them here as unrecoverable.
 
 **The control channel** is different: its funder secret is in the run's store (`.state-ctl-f`, checked by key name
 only) and an unshielded `finalizeExit` refunds to the treasury wallet, so the treasury could still end it with
-`startExit` and, after the 900 s window, `finalizeExit`. Its payout went to a random address and cannot be spent. Not
-done; pending a decision.
+`startExit` and, after the 900 s window, `finalizeExit`. Its payout went to a random address and cannot be spent.
+Decision (2026-11-30): exit it, remainder to the treasury. Done; see Close-out.
 
 **What changed.**
 
@@ -163,8 +164,56 @@ contention form is the one reproduced on the local devnet (P-1).
 
 **Channels left open by design.** Only M2s's leak-scan control channel (unshielded, the run's control token; deposit
 38,177,486,011, 500 × price claimed). Its secrets are derived from the harness master and journaled: a read-only
-`close-out.ts --dry-run` on each run dir found it and every other channel closed (M2s 8, M2 10, M3 3).
+`close-out.ts --dry-run` on each run dir found it and every other channel closed (M2s 8, M2 10, M3 3). It was closed
+from a fresh process in the close-out, below.
 
 ## Close-out
 
-Pending: every channel closed, leftover funds returned to the treasury.
+2026-11-30, 23:34–23:58 UTC, with the user's approval. Three transactions, each script under its own transaction
+limit; nothing was retried and nothing stopped. Fees are the indexer's (`bench/src/tx-fee.ts`, by identifier).
+
+**Recovery path: close-out from a fresh process.** `bench/src/close-out.ts` on the M2s run dir
+(`m2s-preprod-2026-11-30T21-29-43-805Z`), holding only the harness master, the wallet seeds and the run's journal. It
+re-derived the control channel's secrets, found the other 8 channels already closed, and closed the control channel
+with the payee's close at the claimed total, which refunds the rest in the same transaction. Limit 2, 1 submitted.
+Log `bench/out/preprod-close-out-m2s-control-2026-11-30T23-34-29Z.log`; report `close-out-2026-11-30T23-34-36-172Z.json`
+in the run dir.
+
+| Step | Transaction | Result | Fee (DUST) |
+|---|---|---|---|
+| `closeByPayee` (at claimed), channel `10302001341861483585113443020508203987470746169530921758146620236916872404292` | `006f19e90117fd6344e3d5ea3de89bd30493b9713ac356e3bc92ed83bc8507ee3a` | Closed: claimed 9,544,371,500, refunded 28,633,114,511 to the treasury (claimed + refunded = deposit) | 0.317 |
+
+**The funder's unilateral exit.** `bench/src/exit-stranded.ts` on the first M2s run's control channel (contract
+`e93a0221a5e34dc464bf6d715bb580c432f23422c04b5877160e52002dc4a151`, run `m2s-preprod-2026-11-24T23-17-57-480Z`). It
+read the funder secret from the run's encrypted store (by key name, never printed), checked that it is the funder of
+exactly one channel on the contract and that the channel refunds to the treasury, then exited without the payee.
+Limit 2, 2 submitted. Log `bench/out/preprod-exit-first-control-2026-11-30T23-37-24Z.log`.
+
+| Step | Transaction | Result | Fee (DUST) |
+|---|---|---|---|
+| `startExit`, channel `45956466863918656642831935835099944762464677597864634803435822282883307633229`, deadline 23:55:30 (now + 900 s window + 180 s) | `00955cc320414d85c2f6509ab771869ef1fce4c2f374000fbcbe2416623d05baa2` (block 3,651,257, 23:37:36) | Exiting | 0.247 |
+| `finalizeExit`, after the deadline + 120 s | `0011f08fcc3e30853ada59ad0aa568868dad6326596cc0edf8f5a35490ffd8bfc3` (block 3,651,458, 23:57:42) | Closed: 28,633,114,511 refunded to the treasury; claimed stays 9,544,371,500 | 0.309 |
+
+**What is still open.** Only the first M2s run's two d channels (above, *unrecoverable*): the run's shielded test
+token, nothing of value. Every other channel of every Preprod run is closed. No tNIGHT was ever in a channel.
+
+**Per-address accounting.** tNIGHT and UTXOs from `preprod-setup.ts status` (read-only, 23:58 UTC, log
+`bench/out/preprod-status-2026-11-30T23-58-10Z.log`); transactions from the indexer's history of each unshielded
+address (`bench/src/address-txs.ts`). That history lists only the transactions that create or spend the address's own
+unshielded outputs (funding, registration, splits, test-token mints, unshielded deposits and refunds); contract calls
+paid in DUST alone do not appear there, and their fees are in the runs' fee records (Runs, above). DUST balances
+include generation, so their change is not the fees paid.
+
+| Wallet | tNIGHT start → end | NIGHT UTXOs (registered) | Unshielded txs in the indexer history | Setup fees paid (DUST) | DUST 21:24 → 23:58 | DUST coins |
+|---|---|---|---|---|---|---|
+| Treasury | 5,000 → 5,000 | 6 (6) | 55: faucet, registration, the 23-transaction split loop, the fixed split, then test-token mints, unshielded deposits and refunds (including both close-out refunds) | 0.289 registration, 8.554 split loop, 1.297 split | 22,357.57 → 22,645.18 | 6 |
+| Payee | 5,000 → 5,000 | 6 (6) | 7: faucet, registration, the 6-UTXO split, 4 unshielded payouts from M3 | 0.289 registration, 1.283 split | 23,094.83 → 23,084.66 | 7 (6 generating, 1 decaying) |
+| Facilitator | 5,000 → 5,000 | 1 (1) | 2: faucet, registration | 0.289 registration | 23,851.33 → 24,230.81 | 1 |
+
+Each wallet still holds the 5,000 tNIGHT the faucet sent; every fee on Preprod was paid in DUST. The test tokens
+the runs minted with their own token contracts have no value and are not accounted here.
+
+**Leftover funds.** Nothing to return: no tNIGHT left the wallets, and every refund from the close-out went to the
+treasury.
+
+The Preprod evidence is complete.
