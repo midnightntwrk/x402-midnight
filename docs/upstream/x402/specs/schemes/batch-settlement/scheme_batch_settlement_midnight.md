@@ -484,7 +484,7 @@ Several agents of one funder MAY share one channel to a resource server: one cha
 
 The facilitator uses the standard `/verify`, `/settle` and `/supported` endpoints. It needs no key of the funder's or the resource server's to redeem.
 
-- **What it holds.** It holds DUST to pay fees and has access to a proof server.
+- **What it holds.** It holds DUST to pay fees and has access to a proof server. A party that settles several channels concurrently needs a fee coin per concurrent settlement, which on Midnight means holding NIGHT in several UTXOs.
 - **Unshielded mode.** `claim` is permissionless, so any facilitator can settle.
 - **Shielded mode.** A facilitator settles only channels the resource server has delegated to it, out of band:
   - **claim-only grant (default):** the channel's record key, plus the resource server's coin encryption public key;
