@@ -2,6 +2,7 @@
  * Read-only: which private-state entries a stopped run's stores hold, by NAME only (party secret present or not,
  * channel ids, per-channel fields present). Never prints a value.
  *   MN_NETWORK=preprod npx tsx src/inspect-private-state.ts <run out dir> <contract address> <party>...
+ *   MN_STORE_PREFIX=channel-jubjub (unshielded stores; default shielded)
  */
 import path from 'node:path';
 import { levelPrivateStateProvider } from '@midnightntwrk/midnight-js-level-private-state-provider';
@@ -9,7 +10,7 @@ import { privateStatePassword } from '@mn-x402/chain';
 const [dir, address, ...parties] = process.argv.slice(2);
 const network = process.env.MN_NETWORK ?? 'local';
 for (const p of parties) {
-  const name = `shielded-${p}`;
+  const name = `${process.env.MN_STORE_PREFIX ?? 'shielded'}-${p}`;
   const prov: any = levelPrivateStateProvider({ midnightDbName: path.join(dir, `.state-${p}`), privateStateStoreName: `${name}-private-store`, signingKeyStoreName: `${name}-signing-keys`, accountId: `${name}-${network}`, privateStoragePasswordProvider: () => privateStatePassword(network) } as any);
   try {
     const ps: any = await prov.forContract(address).get(p);

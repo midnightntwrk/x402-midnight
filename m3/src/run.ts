@@ -40,7 +40,7 @@ import {
   setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, networkChannelOps, networkShieldedOps, unshieldedChainState, shieldedChainState, indexerEventSource,
   indexerShieldedAccess, ledgerChannelRegistry, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
-  coinLookupMisses, refundKeyFor, shieldedReceivedBy, channelFunderSecret, type ChainWallet, type NetworkName, type CoinKey, type TxOutcome,
+  coinLookupMisses, shieldedReceivedBy, channelFunderSecret, ChannelKeyring, ChannelJournal, harnessMaster, type ChainWallet, type NetworkName, type CoinKey, type TxOutcome,
 } from '@mn-x402/chain';
 import { jubjubScheme, payeeAuthOf, funderAuthOf, MANAGED_DIR } from '@mn-x402/contracts/channel';
 import { witnesses } from '@mn-x402/contracts/witnesses';
@@ -70,6 +70,10 @@ const CONTRACTS = path.resolve(here, '../../contracts/src');
 const RUN = new Date().toISOString().replace(/[:.]/g, '-');
 const OUT = path.resolve(here, `../out/m3-${NETWORK}${SERVER_ID ? '-server-id' : ''}-${RUN}`);
 mkdirSync(OUT, { recursive: true });
+// Every secret needed to end a channel is derived from the sealed master seed MN_HARNESS_MASTER, the run label and the
+// channel's nonce, and each open is journaled before it is submitted (bench/src/close-out.ts ends them after a crash).
+const KEYS = new ChannelKeyring(harnessMaster(NETWORK), RUN);
+const JOURNAL = new ChannelJournal(OUT, { run: RUN, network: NETWORK, harness: 'm3' });
 const big = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
 const log = (rec: Record<string, unknown>) => {
   const line = JSON.stringify({ t: new Date().toISOString(), network: NETWORK, ...rec }, big);
@@ -124,8 +128,10 @@ async function main() {
   const PAYOUT: CoinKey = { bytes: Buffer.from(payee.coinPublicKey, 'hex') };
   const TREASURY_KEY: CoinKey = { bytes: Buffer.from(treasury.coinPublicKey, 'hex') }; // mint target
   // SPEC rule 5: the shielded channel's refund key is fresh (derived from the treasury's refund master), used nowhere else.
-  const refundMaster = randomBytes(32);
-  const refundS = refundKeyFor(refundMaster, 0, treasury.config.networkId);
+  // The open nonces (x402 `salt`), derived and journaled before each open.
+  const nonceU = KEYS.nonce('unshielded', JOURNAL.allocate('unshielded')), nonceS = KEYS.nonce('shielded', JOURNAL.allocate('shielded'));
+  const csS = KEYS.channel(nonceS);
+  const refundS = KEYS.refundKey(nonceS, treasury.config.networkId);
   const txs: TxRec[] = [];
   const record = (mode: Custody, label: string, party: Party, r: TxOutcome) => {
     txs.push({ mode, label, party, txId: r.txId, proveMs: r.proveMs, totalMs: r.totalMs });
@@ -172,7 +178,8 @@ async function main() {
   await Promise.all([treasuryU, payeeU, facU, funderS, payeeS].map((s) => s.ready()));
 
   // ---- party ops ----
-  const funderSecret = { u: randomBytes(32), s: randomBytes(32) }, payeeSecret = { u: randomBytes(32), s: randomBytes(32) };
+  const funderSecret = { u: KEYS.partySecret('funder', 'unshielded'), s: KEYS.partySecret('funder', 'shielded') };
+  const payeeSecret = { u: KEYS.partySecret('payee', 'unshielded'), s: KEYS.partySecret('payee', 'shielded') };
   const uops = (w: ChainWallet, party: object, name: string) => networkChannelOps({ wallet: w, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: addr.unshielded, party, partyName: name, stateDir: st(name) });
   const sops = (w: ChainWallet, party: object, name: string) => networkShieldedOps({ wallet: w, contractsSrc: CONTRACTS, contractAddress: addr.shielded, party, partyName: name, stateDir: st(name) });
   const [treasuryOpsU, payeeOpsU, facOpsU, treasuryOpsS, payeeOpsS, facOpsS] = await Promise.all([
@@ -182,18 +189,25 @@ async function main() {
 
   // ---- treasury opens one channel per agent, out of band ----
   const scheme = jubjubScheme(RT.sampleJubjubSchnorrSk());
-  // The open nonces (x402 `salt`) and the shielded channel secret: the treasury registers the channel facts with its signer.
-  const nonceU = randomField(), nonceS = randomField(), chSecretS = randomField();
+  // The shielded channel secret: the treasury registers the channel facts with its signer.
+  const chSecretS = csS.channelSecret;
+  JOURNAL.intent({ scope: 'unshielded', index: 0, lifecycle: 'm3', kind: 'unshielded', build: 'jubjub', contract: addr.unshielded, funderSeedEnv: 'MN_SEED', payeeSeedEnv: 'MN_PAYEE_SEED',
+    gateDir: 'payee-u', funderSecret: { role: 'funder', scope: 'unshielded' }, payeeSecret: { role: 'payee', scope: 'unshielded' } });
   const openU = record('unshielded', 'open', 'treasury', await retryDust(async () => treasuryOpsU.open({
     nonce: nonceU, voucherKey: await scheme.voucherKey(), payeeAuth: payeeAuthOf(payeeSecret.u), payeeAddress: payee.unshieldedAddress,
     funderRefund: treasury.unshieldedAddress, amount: DEPOSIT, disputeWindow: WINDOW,
   })) as TxOutcome) as TxOutcome & { channelId: bigint };
-  const fe = encKeypair(), pe = encKeypair(); // pe: generated by the payee, its public key handed to the treasury
+  JOURNAL.markOpened('unshielded', 0, openU.channelId);
+  // pe: the payee's record key, its public key handed to the treasury.
+  const fe = encKeypair(csS.funderRecordSk), pe = encKeypair(csS.payeeRecordSk);
   funderRing.add(fe.sk); payeeRing.add(pe.sk);
+  JOURNAL.intent({ scope: 'shielded', index: 0, lifecycle: 'm3', kind: 'shielded', build: 'jubjub', contract: addr.shielded, funderSeedEnv: 'MN_SEED', payeeSeedEnv: 'MN_PAYEE_SEED',
+    gateDir: 'payee-s', funderSecret: { role: 'funder', scope: 'shielded' }, payeeSecret: { role: 'payee', scope: 'shielded' } });
   const openS = record('shielded', 'open', 'treasury', await retryDust(async () => treasuryOpsS.open({
     nonce: nonceS, voucherKey: await scheme.voucherKey(), payeeAuth: payeeAuthOf(payeeSecret.s), funderEnc: fe.pk, payeeEnc: pe.pk,
     coin: { nonce: canonicalNonce(), color: colorSBytes, value: DEPOSIT }, disputeWindow: WINDOW, channelSecret: chSecretS, payoutKey: PAYOUT, refundKey: refundS.key,
   })) as TxOutcome) as TxOutcome & { channelId: bigint };
+  JOURNAL.markOpened('shielded', 0, openS.channelId);
   const id: Record<Custody, bigint> = { unshielded: openU.channelId, shielded: openS.channelId };
   await Promise.all([treasuryU.waitFor(id.unshielded, (v) => !!v, 300_000), payeeU.waitFor(id.unshielded, (v) => !!v, 300_000), facU.waitFor(id.unshielded, (v) => !!v, 300_000),
     funderS.waitFor(id.shielded, (v) => !!v, 300_000), payeeS.waitFor(id.shielded, (v) => !!v, 300_000)]);
@@ -337,12 +351,16 @@ async function main() {
   // The payee may give a channel its own payee secret, so its channels cannot be linked by one payeeAuth. The 402's
   // receiverAuthorizer is then not this channel's: the client takes it from the signer's channel facts. Kept out of the
   // per-mode transaction counts above.
-  const ownSecret = randomBytes(32), ownAuth = payeeAuthOf(ownSecret), nonceP = randomField();
+  const pIndex = JOURNAL.allocate('own-secret'), nonceP = KEYS.nonce('own-secret', pIndex);
+  const ownSecret = KEYS.channel(nonceP).payeeSecret, ownAuth = payeeAuthOf(ownSecret);
+  JOURNAL.intent({ scope: 'own-secret', index: pIndex, lifecycle: 'm3', kind: 'unshielded', build: 'jubjub', contract: addr.unshielded, funderSeedEnv: 'MN_SEED', payeeSeedEnv: 'MN_PAYEE_SEED',
+    gateDir: 'payee-u', funderSecret: { role: 'funder', scope: 'unshielded' }, payeeSecret: 'channel' });
   const openP = await retryDust(async () => treasuryOpsU.open({
     nonce: nonceP, voucherKey: await scheme.voucherKey(), payeeAuth: ownAuth, payeeAddress: payee.unshieldedAddress,
     funderRefund: treasury.unshieldedAddress, amount: 10n * PRICE, disputeWindow: WINDOW,
   }));
   const pid = openP.channelId;
+  JOURNAL.markOpened('own-secret', pIndex, pid);
   log({ event: 'tx', mode: 'unshielded', label: 'open (own payee secret)', party: 'treasury', txId: openP.txId, proveMs: openP.proveMs, totalMs: openP.totalMs });
   await payeeU.waitFor(pid, (v) => !!v, 300_000);
   await gate.unshielded.register(pid, { payeeAuth: hex(ownAuth) });

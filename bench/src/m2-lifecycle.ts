@@ -18,11 +18,13 @@
  * ChannelRegistry; ledger state is read here only to cross-check at the end
  * (audit reconciliation). (b) starts first; (a), (c), (d) run during its
  * dispute wait. One wallet pays all fees (PoC); authority comes from per-party
- * witness secrets. Voucher keys are generated per run, in memory only.
+ * witness secrets, derived (with the payee and refund addresses' wallet seeds and each channel's nonce) from the
+ * sealed master seed MN_HARNESS_MASTER and the run label; each open is journaled (channels.jsonl) before it is
+ * submitted, so bench/src/close-out.ts can end every channel from a fresh process after a crash. Voucher keys are
+ * generated per run, in memory only (not needed to end a channel).
  */
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as RT from '@midnight-ntwrk/compact-runtime';
@@ -32,7 +34,7 @@ import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-pu
 import {
   setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, deriveAddresses, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource,
-  ledgerChannelRegistry, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
+  ledgerChannelRegistry, ChannelKeyring, ChannelJournal, harnessMaster, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
 } from '@mn-x402/chain';
 import { jubjubScheme, p256Scheme, payeeAuthOf, MANAGED_DIR, type BuildName } from '../../contracts/src/channel.js';
 import { LocalP256Kms } from '../../contracts/src/signers.js';
@@ -57,6 +59,9 @@ const RUN = new Date().toISOString().replace(/[:.]/g, '-');
 const OUT = path.join(ROOT, 'bench/out', `m2-${NETWORK}-${RUN}`);
 mkdirSync(OUT, { recursive: true });
 const LOG = path.join(OUT, 'events.jsonl');
+// Before anything is submitted: the master seed (refused off the local devnet without one) and the journal header.
+const KEYS = new ChannelKeyring(harnessMaster(NETWORK), RUN);
+const JOURNAL = new ChannelJournal(OUT, { run: RUN, network: NETWORK, harness: 'm2' });
 const big = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
 const log = (rec: Record<string, unknown>) => {
   const line = JSON.stringify({ t: new Date().toISOString(), network: NETWORK, ...rec }, big);
@@ -122,10 +127,11 @@ async function main() {
     const address: string = d.deployTxData.public.contractAddress;
     log({ event: 'deployed', build, address, txId: d.deployTxData.public.txId });
 
-    const funderPS = { funderSecret: randomBytes(32) };
-    const payeePS = { payeeSecret: randomBytes(32) };
-    const payeeAddr = deriveAddresses(randomBytes(32).toString('hex'), wallet.config.networkId).unshieldedAddress;
-    const refundAddr = deriveAddresses(randomBytes(32).toString('hex'), wallet.config.networkId).unshieldedAddress;
+    // Derived, not random: a fresh process with the master re-derives them (and can spend what the addresses hold).
+    const funderPS = { funderSecret: KEYS.partySecret('funder', build) };
+    const payeePS = { payeeSecret: KEYS.partySecret('payee', build) };
+    const payeeAddr = deriveAddresses(KEYS.walletSeed('payee-address', build), wallet.config.networkId).unshieldedAddress;
+    const refundAddr = deriveAddresses(KEYS.walletSeed('refund-address', build), wallet.config.networkId).unshieldedAddress;
     const ops = (party: object, partyName: string) => networkChannelOps({ wallet, build, contractsSrc: CONTRACTS, contractAddress: address, party, partyName, stateDir: path.join(OUT, `.state-${build}-${partyName}`) });
     // One ops instance (and private store) per proving slot: see pooledChannelOps.
     const slots = ProvingQueue.defaultConcurrency(build);
@@ -182,11 +188,16 @@ async function main() {
     stacks.push(s);
     const key = await s.signer.voucherKey();
     const open = async (lifecycle: string, agentId: string, deposit: bigint, policy: Partial<{ perCallMax: bigint; periodBudget: bigint }> = {}) => {
+      const index = JOURNAL.allocate(build);
+      JOURNAL.intent({ scope: build, index, lifecycle, kind: 'unshielded', build, contract: s.address, funderSeedEnv: 'MN_SEED', payeeSeedEnv: 'MN_SEED',
+        gateDir: `${build}/payee`, funderSecret: { role: 'funder', scope: build }, payeeSecret: { role: 'payee', scope: build },
+        payeeAddress: { role: 'payee-address', scope: build }, refundAddress: { role: 'refund-address', scope: build } });
       const r: any = await tx(s, lifecycle, 'open', () => s.funder.open({
-        nonce: BigInt('0x' + randomBytes(8).toString('hex')), voucherKey: key, payeeAuth: Buffer.from(s.gate.cfg.payeeAuth, 'hex'),
+        nonce: KEYS.nonce(build, index), voucherKey: key, payeeAuth: Buffer.from(s.gate.cfg.payeeAuth, 'hex'),
         payeeAddress: Buffer.from(s.payeeHex, 'hex'), funderRefund: Buffer.from(s.refundHex, 'hex'), amount: deposit, disputeWindow: WINDOW,
       }));
       const channelId: bigint = r.channelId;
+      JOURNAL.markOpened(build, index, channelId);
       await s.state.waitFor(channelId, (v) => !!v, 300_000);
       await s.gate.register(channelId);
       s.signer.addPolicy({ agentId, contractAddress: s.address, channelId, payee: s.payeeHex, perCallMax: policy.perCallMax ?? PRICE, periodBudget: policy.periodBudget ?? 10n ** 12n, periodMs: 3_600_000 });

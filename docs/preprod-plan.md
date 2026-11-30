@@ -88,10 +88,31 @@ npx tsx scripts/gen-private-state-password.ts .env.preprod-private-state.sealed 
 Keep it: the stores of a run that stopped partway can only be reopened with the same password, and closing or
 recovering their channels may need them.
 
+## The harness master seed
+
+Every secret a run needs to end a channel (funder and payee secrets, channel secrets, record keys, refund keys, and
+the wallet seeds behind the addresses it pays to) is derived from `MN_HARNESS_MASTER`, the run label and the channel's
+nonce (`packages/chain/src/channel-keys.ts`). Each open is journaled in the run's `channels.jsonl` before it is
+submitted (scope and index only; no nonce, no secret). Off the local devnet the harnesses refuse to start without the
+master. It is generated straight into `.env.preprod-harness.sealed` (git-ignored, mode 600, same Keychain
+passphrase) and never printed:
+
+```bash
+npx tsx scripts/gen-harness-master.ts .env.preprod-harness.sealed   # refuses to overwrite
+```
+
+Keep it as long as any run's channel may still be open. With it, a fresh process ends every channel a stopped or
+crashed run left open: `npx tsx src/close-out.ts <run out dir>` (bench; two transactions per open channel at most).
+Locally, `npx tsx src/recovery-test.ts` kills each harness after its opens and closes its channels that way.
+
+Why: the 2026-11-24 M2s run stopped at lifecycle d with two channels open, and their payee secrets and refund-key
+randomness had been held only in memory, so neither channel could be closed or refunded (evidence file, setup
+incidents).
+
 ## Steps, once approved
 
-Every command runs with the three sealed files:
-`npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed .env.preprod-private-state.sealed -- env MN_NETWORK=preprod …`.
+Every command runs with the four sealed files:
+`npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed .env.preprod-private-state.sealed .env.preprod-harness.sealed -- env MN_NETWORK=preprod …`.
 Every Preprod command first checks MIP-0008's instance: the node must report `Midnight Preprod` and genesis
 `0xdf831b09…361b`, or it stops. The local proof server (`npm run devnet:up`, port 16300) proves everything.
 

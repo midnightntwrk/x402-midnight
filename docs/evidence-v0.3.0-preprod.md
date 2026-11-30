@@ -80,9 +80,67 @@ was DUST: 8.554 in all (0.548 for the first, useful one; 8.007 for the other 22)
   the run: no further lifecycles start; cleanup and the read-only audit and scans still run.
 - Run logs are redacted line by line (`sed -l`), so a stopped run loses nothing.
 
+### Setup incident: the first M2s run stopped with channels it could not end
+
+The first M2s run (2026-11-24, 23:18–23:35 UTC, contract `68f3e3757c3210f60d7f0c489c8eef6b68e97cdb79c2879f46397f0500d46d4d`)
+passed lifecycles b, a and c and stopped at d, as the stop-at-first-failure rule requires: 26 transactions; leak scan
+0 of 237 needles, positive controls found; SR-09 0 of 25 secrets. Lifecycles e, x and w did not start.
+
+**What failed.** d opens two channels and settles both in the same window from the payee wallet, which held one NIGHT
+UTXO and so one DUST coin. The first claim (`00a3a085cb6cb70b1df70803f87022c70d81b5603108dae49ca2a4159f57ae4b5d`)
+took the coin; the second failed in the wallet's balancing for lack of a DUST coin and was not retried. The
+contention retry matched only midnight-js's outer error message, which never names DUST (review finding P-1 in
+[docs/audit/review-findings.md](audit/review-findings.md): it would not have fired on any network). Fixed in
+c5a5aa7: the retry reads the wallet's own error from the sanitized cause (`Wallet.InsufficientFunds`, "Insufficient
+Funds: could not balance dust", reproduced on the local devnet), and the cause is now logged with every settle error.
+The payee was then split into 6 NIGHT UTXOs (2026-11-30 16:14, one transaction,
+`00ceb3bef247b32e36b97320b3182286e8e5c242d5a80553bd6f945d49ee554f28`; 6 UTXOs, all registered).
+
+**What it left open.** Three channels, all holding only the run's own test tokens, minted by token contracts the run
+deployed. Nothing of value is locked, and no tNIGHT is in any channel.
+
+| Channel | Token | State after the run | Since |
+|---|---|---|---|
+| d, `906397951525321622845872748536317708758603992866173625368767049244512827194` | the run's shielded test token | Open, nothing claimed (deposit 9,544,371,513) | Its 100 paid calls were claimed on 2026-11-30 21:11 by `bench/src/settle-stranded.ts` (voucher from the payee's receipts, opening from the payee's encrypted store): `00f564263de87c90435695f293f3c5d1343b44b5cfca2ecfdb3c73c2d9299f5052`, 1,908,874,300. Still Open |
+| d, `21760276802839609967475296361750667883877433566204211618245589090696617411790` | the run's shielded test token | Open, 100 calls claimed in the run | Still Open |
+| leak-scan control, contract `e93a0221a5e34dc464bf6d715bb580c432f23422c04b5877160e52002dc4a151` | the run's unshielded control token | Open, 500 × price claimed (deposit 38,177,486,011) | Still Open; the harness leaves this control channel open by design |
+
+**Why the d channels cannot be ended.** Each has its own payee secret, and the refund keys come from a refund master;
+the harness generated both at random and held them only in memory. The run's encrypted private-state stores keep
+only the last private state written per party: the payee's stores hold one channel's opening each and no payee
+secret, and the funder's store holds the funder secret and only the last-opened channel's refund key. So neither
+channel can be closed (`closeByPayee` needs the payee secret), and a funder exit would refund to keys whose secret
+keys were never kept. Decision (2026-11-30): settle what can be settled (the claim above), leave both channels open,
+and record them here as unrecoverable.
+
+**The control channel** is different: its funder secret is in the run's store (`.state-ctl-f`, checked by key name
+only) and an unshielded `finalizeExit` refunds to the treasury wallet, so the treasury could still end it with
+`startExit` and, after the 900 s window, `finalizeExit`. Its payout went to a random address and cannot be spent. Not
+done; pending a decision.
+
+**What changed.**
+
+- Every secret a harness needs to close, exit or spend a refund is derived from a sealed master seed
+  (`MN_HARNESS_MASTER`, `.env.preprod-harness.sealed`), the run label and the channel's nonce
+  (`packages/chain/src/channel-keys.ts`). Each open is journaled (`channels.jsonl`, scope and index only) before it is
+  submitted. This applies to M2s, M2 and M3, including the leak-scan control channel; the harnesses refuse to start
+  off the local devnet without the master.
+- `bench/src/close-out.ts` ends every channel a run left open, from a fresh process holding only the master, the
+  wallet seeds and the journal. `bench/src/recovery-test.ts` kills each harness (SIGKILL) right after its opens and
+  closes its channels that way, on the local devnet.
+- Spec v0.4, Security and Trust: each party MUST store, durably and before the channel opens, every secret it needs
+  to end the channel.
+
 ## DUST before the runs
 
-Pending.
+`preprod-setup.ts status`, 2026-11-30 21:24 UTC (read-only; log `bench/out/preprod-status-2026-11-30T21-22-03Z.log`).
+One node WebSocket connection failed during start-up and the wallet reconnected by itself; nothing was submitted.
+
+| Wallet | tNIGHT | NIGHT UTXOs (registered) | DUST coins | DUST |
+|---|---|---|---|---|
+| Treasury | 5,000 | 6 (6) | 6 | 22,357.57 |
+| Payee | 5,000 | 6 (6) | 7: 6 generating (about 128 each, since the split), 1 decaying (22,328.70, from the coin before the split) | 23,094.83 |
+| Facilitator | 5,000 | 1 (1) | 1 | 23,851.33 |
 
 ## Runs
 

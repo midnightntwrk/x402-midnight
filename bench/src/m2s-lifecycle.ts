@@ -17,8 +17,11 @@
  *   MN_NETWORK=preprod (MN_SEED funder, MN_PAYEE_SEED payee, MN_FACILITATOR_SEED shared
  *   facilitator, from a sealed env file; MN_BLOCKFROST_PROJECT_ID)
  *
- * Wallets: funder, payee and the shared facilitator (a third party). Voucher, record and
- * auditor keys are generated per run, in memory only.
+ * Wallets: funder, payee and the shared facilitator (a third party). Every secret needed to end a channel (funder and
+ * payee secrets, channel secrets, record keys, refund keys) is derived from the sealed master seed MN_HARNESS_MASTER,
+ * the run label and the channel's nonce, and each open is journaled (channels.jsonl) before it is submitted, so
+ * bench/src/close-out.ts can end every channel from a fresh process after a crash. Voucher and auditor keys are
+ * generated per run, in memory only (neither is needed to end a channel).
  */
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -33,7 +36,7 @@ import {
   setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, networkChannelOps, deriveAddresses, indexerEventSource, shieldedChainState, indexerShieldedAccess,
   networkShieldedOps, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
-  refundKeyFor, shieldedReceivedBy,
+  shieldedReceivedBy, ChannelKeyring, ChannelJournal, harnessMaster,
   type ChainWallet, type NetworkName, type ShieldedOps, type TxOutcome, type CoinKey, type RefundKey,
 } from '@mn-x402/chain';
 import { jubjubScheme, payeeAuthOf, MANAGED_DIR, schemeFor } from '../../contracts/src/channel.js';
@@ -58,6 +61,9 @@ const CONTRACTS = path.resolve(here, '../../contracts/src');
 const RUN = new Date().toISOString().replace(/[:.]/g, '-');
 const OUT = path.resolve(here, `../out/m2s-${NETWORK}-${RUN}`);
 mkdirSync(OUT, { recursive: true });
+// Before anything is submitted: the master seed (refused off the local devnet without one) and the journal header.
+const KEYS = new ChannelKeyring(harnessMaster(NETWORK), RUN);
+const JOURNAL = new ChannelJournal(OUT, { run: RUN, network: NETWORK, harness: 'm2s' });
 const big = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
 const log = (rec: Record<string, unknown>) => {
   const line = JSON.stringify({ t: new Date().toISOString(), network: NETWORK, ...rec }, big);
@@ -98,10 +104,9 @@ async function main() {
   setTrapLogger((e) => log({ event: 'wasm-trap', ...e }));
   const PAYOUT: CoinKey = { bytes: Buffer.from(payee.coinPublicKey, 'hex') };
   const FUNDER_KEY: CoinKey = { bytes: Buffer.from(funder.coinPublicKey, 'hex') }; // the treasury wallet (mint target)
-  // SPEC rule 5: a fresh refund key per channel, derived from the treasury's refund master (SR-15's second layer).
-  const refundMaster = randomBytes(32);
+  // SPEC rule 5: a fresh refund key per channel, derived from the treasury's refund master (SR-15's second layer);
+  // here the refund master and the per-channel index come from the harness master and the channel's nonce.
   const refundKeys = new Map<bigint, RefundKey>();
-  let refundN = 0;
   const txs: Array<TxRef & { proveMs?: number; totalMs?: number; lifecycle?: string }> = [];
   const record = (lifecycle: string, label: string, r: TxOutcome) => { txs.push({ label: `${lifecycle}:${label}:${txs.length}`, txId: r.txId, scope: 'channel', proveMs: r.proveMs, totalMs: r.totalMs, lifecycle }); log({ event: 'tx', lifecycle, label, txId: r.txId, proveMs: r.proveMs, totalMs: r.totalMs }); return r; };
 
@@ -130,7 +135,7 @@ async function main() {
   const stateOf = (ring: RecordKeyring) => shieldedChainState(address, indexerEventSource(pdp, address), access, ring.reader());
   const funderState = stateOf(funderRing), payeeState = stateOf(payeeRing);
   await Promise.all([funderState.ready(), payeeState.ready()]);
-  const funderSecret = randomBytes(32), payeeSecret = randomBytes(32);
+  const funderSecret = KEYS.partySecret('funder', 'm2s'), payeeSecret = KEYS.partySecret('payee', 'm2s');
   // A fresh payee secret per channel, so the payee can delegate one channel's close (FR-23).
   const payeeSecrets = new Map<bigint, Uint8Array>();
   const ops = (w: ChainWallet, party: object, name: string): Promise<ShieldedOps> => networkShieldedOps({ wallet: w, contractsSrc: CONTRACTS, contractAddress: address, party, partyName: name, stateDir: path.join(OUT, `.state-${name}`) });
@@ -164,14 +169,19 @@ async function main() {
   const T_ = (id: bigint, action: string, amount: bigint) => { const l = truth.get(id) ?? []; l.push([action, amount]); truth.set(id, l); };
   const encKeys = new Map<bigint, { fe: ReturnType<typeof encKeypair>; pe: ReturnType<typeof encKeypair> }>();
   const open = async (lifecycle: string, agentId: string, deposit: bigint) => {
-    const fe = encKeypair(), pe = encKeypair(), ps = randomBytes(32);
+    // Every secret this channel needs to be ended, derived and journaled before the open is submitted.
+    const index = JOURNAL.allocate(lifecycle), nonce = KEYS.nonce(lifecycle, index), cs = KEYS.channel(nonce);
+    const fe = encKeypair(cs.funderRecordSk), pe = encKeypair(cs.payeeRecordSk), ps = cs.payeeSecret;
     funderRing.add(fe.sk); payeeRing.add(pe.sk);
-    const chSecret = randomField();
-    const rk = refundKeyFor(refundMaster, refundN++, funder.config.networkId);
+    const chSecret = cs.channelSecret;
+    const rk = KEYS.refundKey(nonce, funder.config.networkId);
+    JOURNAL.intent({ scope: lifecycle, index, lifecycle, kind: 'shielded', build: 'jubjub', contract: address, funderSeedEnv: 'MN_SEED', payeeSeedEnv: 'MN_PAYEE_SEED',
+      gateDir: 'payee', funderSecret: { role: 'funder', scope: 'm2s' }, payeeSecret: 'channel' });
     const r = await funderOps.open({
-      nonce: randomField(), voucherKey: await scheme.voucherKey(), payeeAuth: payeeAuthOf(ps), funderEnc: fe.pk, payeeEnc: pe.pk,
+      nonce, voucherKey: await scheme.voucherKey(), payeeAuth: payeeAuthOf(ps), funderEnc: fe.pk, payeeEnc: pe.pk,
       coin: { nonce: canonicalNonce(), color: colorBytes, value: deposit }, disputeWindow: WINDOW, channelSecret: chSecret, payoutKey: PAYOUT, refundKey: rk.key,
     });
+    JOURNAL.markOpened(lifecycle, index, r.channelId);
     channelSecrets.set(r.channelId, chSecret);
     refundKeys.set(r.channelId, rk);
     record(lifecycle, 'open', r);
@@ -475,9 +485,14 @@ async function main() {
       const UC = await contractProviders({ wallet: funder, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: 'ctl', witnesses, stateDir: path.join(OUT, '.state-ctl') });
       const ud: any = await deployContract(UC.providers, { compiledContract: UC.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'f', initialPrivateState: {}, args: [ucolor] } as any);
       control = ud.deployTxData.public.contractAddress;
-      const fo = await networkChannelOps({ wallet: funder, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: control, party: { funderSecret: randomBytes(32) }, partyName: 'ctl-f', stateDir: path.join(OUT, '.state-ctl-f') });
+      // The control channel stays open after its claim; its secrets are derived and journaled too, so close-out.ts ends it.
+      const fo = await networkChannelOps({ wallet: funder, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: control, party: { funderSecret: KEYS.partySecret('funder', 'control') }, partyName: 'ctl-f', stateDir: path.join(OUT, '.state-ctl-f') });
       const sch = schemeFor('jubjub');
-      const o = await fo.open({ nonce: 1n, voucherKey: await sch.voucherKey(), payeeAuth: payeeAuthOf(randomBytes(32)), payeeAddress: deriveAddresses(randomBytes(32).toString('hex'), funder.config.networkId).unshieldedAddress, funderRefund: funder.unshieldedAddress, amount: DEPOSIT.a, disputeWindow: WINDOW });
+      const ctlIndex = JOURNAL.allocate('control');
+      JOURNAL.intent({ scope: 'control', index: ctlIndex, lifecycle: 'control', kind: 'unshielded', build: 'jubjub', contract: control, funderSeedEnv: 'MN_SEED', payeeSeedEnv: 'MN_SEED',
+        gateDir: 'control-none', funderSecret: { role: 'funder', scope: 'control' }, payeeSecret: { role: 'payee', scope: 'control' }, payeeAddress: { role: 'payee-address', scope: 'control' } });
+      const o = await fo.open({ nonce: KEYS.nonce('control', ctlIndex), voucherKey: await sch.voucherKey(), payeeAuth: payeeAuthOf(KEYS.partySecret('payee', 'control')), payeeAddress: deriveAddresses(KEYS.walletSeed('payee-address', 'control'), funder.config.networkId).unshieldedAddress, funderRefund: funder.unshieldedAddress, amount: DEPOSIT.a, disputeWindow: WINDOW });
+      JOURNAL.markOpened('control', ctlIndex, o.channelId);
       txs.push({ label: 'control:open', txId: o.txId, scope: 'control' });
       const ao = await networkChannelOps({ wallet: funder, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: control, party: {}, partyName: 'ctl-a', stateDir: path.join(OUT, '.state-ctl-a') });
       const cl = await ao.claim({ channelId: o.channelId, cumulative: 500n * PRICE, receiptHead: 1n, sig: await sch.sign(control, o.channelId, 500n * PRICE, 1n) });
@@ -510,7 +525,7 @@ async function main() {
 
   // ---- SR-09: no secret of this run in any log, store at rest or container log ----
   await guard('secret-scan', async () => {
-    const secrets: Record<string, Uint8Array | bigint> = { funderSecret, 'payee secret (default)': payeeSecret, 'auditor key': auditor.sk, 'voucher key': voucherSk, 'refund master': refundMaster };
+    const secrets: Record<string, Uint8Array | bigint> = { funderSecret, 'payee secret (default)': payeeSecret, 'auditor key': auditor.sk, 'voucher key': voucherSk, 'harness master': harnessMaster(NETWORK), 'refund master': KEYS.bytes('refund-master') };
     for (const [id, ps] of payeeSecrets) secrets[`payee secret ${String(id).slice(0, 6)}`] = ps;
     for (const [id, cs] of channelSecrets) secrets[`channel secret ${String(id).slice(0, 6)}`] = cs;
     for (const [id, k] of encKeys) { secrets[`funder record key ${String(id).slice(0, 6)}`] = k.fe.sk; secrets[`payee record key ${String(id).slice(0, 6)}`] = k.pe.sk; }
