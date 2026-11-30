@@ -28,11 +28,10 @@ import {
   ChainStateError, PushEventSource, type ChainState, type ChannelView, type ChannelRegistry, type ChannelTerms,
   type EventSource, type ObservedEvent, type RawContractEvent, type LedgerChannel,
 } from './chain-state.js';
-import { TxFailedError, unshieldedOutputsOf, type TxOutcome } from './channel-ops.js';
+import { TxFailedError, txFailed, unshieldedOutputsOf, type TxOutcome } from './channel-ops.js';
 import { contractProviders } from './providers.js';
 import { readContractState } from './providers.js';
 import { asLedgerTx } from './wallet.js';
-import { nodeErrorCode } from './fees.js';
 import { deriveAddresses, type ChainWallet } from './wallet.js';
 import { isWasmTrap, reportTrap, trapOutside, maxCandidates } from './traps.js';
 
@@ -544,7 +543,7 @@ export async function networkShieldedOps(opts: {
       } as any);
       return { result: r.private.result, txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs[before] ?? NaN), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)), tx: asLedgerTx(r.public.tx) };
     } catch (e) {
-      throw new TxFailedError(`${circuitId}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
+      throw txFailed(circuitId, e);
     }
   }, opts.wallet.coinPublicKey, async (circuitId, argsList, ps, enc) => {
     await states.set(opts.partyName, ps);
@@ -556,7 +555,7 @@ export async function networkShieldedOps(opts: {
       }, { scopeName: `${circuitId}-x${argsList.length}`, ...(enc ? { additionalCoinEncPublicKeyMappings: enc } : {}) });
       return { txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs.slice(before).reduce((a: number, b: number) => a + b, 0)), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)), tx: asLedgerTx(r.public.tx) };
     } catch (e) {
-      throw new TxFailedError(`${circuitId} x${argsList.length}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
+      throw txFailed(`${circuitId} x${argsList.length}`, e);
     }
   });
 }

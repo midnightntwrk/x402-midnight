@@ -27,6 +27,8 @@ export interface SettleResult extends TxOutcome {
   readonly queueDepthAtEnqueue: number;
   /** Attempts that failed on DUST contention or a dropped RPC connection before this one landed, and the time they cost. */
   readonly contentionRetries: number;
+  /** Why each retry happened: which named condition matched, and the error's class and sanitized message. */
+  readonly retryReasons?: readonly string[];
   readonly contentionDelayMs: number;
 }
 
@@ -36,7 +38,20 @@ export interface ContentionRetry {
   readonly delayMs: number;
 }
 
-const isDustContention = (e: unknown) => (e as any)?.kind === 'dust-contention' || /could not balance dust/i.test(String((e as any)?.message ?? e));
+// midnight-js keeps the wallet's own failure only on the sanitized cause; TxFailedError sets `kind` from it and
+// carries it as `causes`. Kept in step with @mn-x402/chain isDustContention (this module imports chain types only).
+// Confirmed form: class Wallet.InsufficientFunds (possibly behind "(FiberFailure) "), message "...could not balance dust".
+const DUST_CONTENTION = /could not balance dust/i;
+const isDustContention = (e: unknown) => (e as any)?.kind === 'dust-contention'
+  || ((e as any)?.causes ?? []).some((c: any) => (String(c?.class ?? '').replace(/^\(FiberFailure\)\s*/, '') === 'Wallet.InsufficientFunds' && /\bdust\b/i.test(String(c?.message ?? '')))
+    || DUST_CONTENTION.test(String(c?.message ?? '')))
+  || DUST_CONTENTION.test(String((e as any)?.message ?? e));
+/** One retry, for the log: the condition and the provider's failure (class and sanitized message), never the transaction. */
+const retryReason = (matched: string, e: unknown): string => {
+  const c = ((e as any)?.causes ?? []) as Array<{ class: string; message: string; code?: unknown }>;
+  const detail = c.length ? c.map((x) => `${x.class}${x.code !== undefined ? `[${String(x.code)}]` : ''}: ${x.message}`).join(' <- ') : String((e as any)?.message ?? e);
+  return `${matched}: ${detail}`.slice(0, 600);
+};
 /**
  * The node RPC connection dropped while the transaction was being submitted (Stagenet closes
  * its websockets with 1000 Normal Closure from time to time). Safe to retry: the retry builds
@@ -257,19 +272,22 @@ export class Facilitator {
   private async inSlot(label: string, kind: 'claim' | 'close', v: Voucher, f: () => Promise<TxOutcome>, lane: Lane = 'normal'): Promise<SettleResult> {
     const { value, waitMs, depthAtEnqueue } = await this.queue.run(label, async () => {
       const t0 = performance.now();
+      const reasons: string[] = [];
       for (let attempt = 0; ; attempt++) {
         try {
           const out = await f();
-          return { out, retries: attempt, delayMs: attempt ? Math.round(performance.now() - t0) : 0 };
+          return { out, retries: attempt, delayMs: attempt ? Math.round(performance.now() - t0) : 0, reasons };
         } catch (e) {
-          if (!(isDustContention(e) || isSubmitTransport(e)) || attempt >= this.retry.attempts) throw e;
+          const contention = isDustContention(e);
+          if (!(contention || isSubmitTransport(e)) || attempt >= this.retry.attempts) throw e;
+          reasons.push(retryReason(contention ? 'dust-contention' : 'submit-transport', e));
           await new Promise((r) => setTimeout(r, this.retry.delayMs));
         }
       }
     }, lane);
     return {
       ...value.out, kind, channelId: v.channelId, cumulative: v.cumulative, queueWaitMs: Math.round(waitMs), queueDepthAtEnqueue: depthAtEnqueue,
-      contentionRetries: value.retries, contentionDelayMs: value.delayMs,
+      contentionRetries: value.retries, contentionDelayMs: value.delayMs, ...(value.reasons.length ? { retryReasons: value.reasons } : {}),
     };
   }
 

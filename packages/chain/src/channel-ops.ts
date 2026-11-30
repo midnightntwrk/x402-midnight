@@ -75,6 +75,31 @@ export interface ChannelOps {
   topUpMany?(items: ReadonlyArray<{ channelId: bigint; amount: bigint }>): Promise<TxOutcome & { calls: number }>;
 }
 
+/** One link of a provider failure's cause chain: its class, its message and its code, as midnight-js sanitized them. */
+export interface ProviderCause {
+  readonly class: string;
+  readonly message: string;
+  readonly code?: string | number;
+}
+
+/**
+ * The provider's own failure behind a midnight-js ProviderFailedError (a wallet balanceTx, proveTx or submitTx
+ * rejection). midnight-js keeps it only on `cause`, rebuilt as "<class>: <message>" with anything shaped like
+ * transaction or witness material redacted, plus the original `code`. Only a ProviderFailedError's chain is read:
+ * any other error's cause is not sanitized and is not copied.
+ */
+export function providerCauses(e: unknown): ProviderCause[] {
+  if ((e as any)?.name !== 'ProviderFailedError') return [];
+  const out: ProviderCause[] = [];
+  for (let c = (e as any).cause, i = 0; c && i < 5; c = c.cause, i++) {
+    const m = String(c?.message ?? '');
+    const k = m.indexOf(': ');
+    const code = c?.code;
+    out.push({ class: k > 0 ? m.slice(0, k) : 'unknown', message: (k > 0 ? m.slice(k + 2) : m).slice(0, 500), ...(code !== undefined ? { code } : {}) });
+  }
+  return out;
+}
+
 export class TxFailedError extends Error {
   /**
    * 'dust-contention': the wallet could not balance DUST because its DUST is
@@ -82,10 +107,37 @@ export class TxFailedError extends Error {
    * NIGHT UTXO). Retryable once that transaction lands.
    */
   readonly kind: 'dust-contention' | 'other';
-  constructor(message: string, readonly nodeError: number | null) {
-    super(message);
-    this.kind = /could not balance dust/i.test(message) ? 'dust-contention' : 'other';
+  /** The provider's own failure (sanitized by midnight-js): logged with the error, and what `kind` is read from. */
+  readonly causes: readonly ProviderCause[];
+  constructor(message: string, readonly nodeError: number | null, causes: readonly ProviderCause[] = []) {
+    super(causes.length ? `${message} <- ${causes.map((c) => `${c.class}: ${c.message}`).join(' <- ')}`.slice(0, 1200) : message);
+    this.name = 'TxFailedError';
+    this.causes = causes;
+    this.kind = isDustContention(message, causes) ? 'dust-contention' : 'other';
   }
+}
+
+/**
+ * The wallet could not pay the fee because its DUST is pending in another in-flight transaction. Confirmed form
+ * (local devnet, 2026-11-30; a payee with one DUST coin settling two channels at once): midnight-js's outer message
+ * is only "balanceTx rejected the transaction (circuit 'claim')"; the wallet's failure is on the sanitized cause, class
+ * `Wallet.InsufficientFunds` (an Effect tagged error, here behind a FiberFailure), message "Insufficient Funds: could
+ * not balance dust", no code. Matched on that class with a DUST message; the message alone is the fallback.
+ */
+export const DUST_CONTENTION_CLASS = 'Wallet.InsufficientFunds';
+const DUST_CONTENTION_MESSAGE = /could not balance dust/i;
+export function isDustContention(message: string, causes: readonly ProviderCause[] = []): boolean {
+  const cls = (c: ProviderCause) => c.class.replace(/^\(FiberFailure\)\s*/, '');
+  return causes.some((c) => cls(c) === DUST_CONTENTION_CLASS && /\bdust\b/i.test(c.message))
+    || causes.some((c) => DUST_CONTENTION_MESSAGE.test(c.message))
+    || DUST_CONTENTION_MESSAGE.test(message);
+}
+
+/** A TxFailedError from a failed midnight-js submission: the outer message, the node error code, the sanitized cause. */
+export function txFailed(prefix: string, e: unknown): TxFailedError {
+  const causes = providerCauses(e);
+  const code = nodeErrorCode(e) ?? nodeErrorCode(causes.map((c) => c.message).join(' '));
+  return new TxFailedError(`${prefix}: ${String((e as any)?.message ?? e).slice(0, 300)}`, code, causes);
 }
 
 type Call = (circuit: string, args: unknown[]) => Promise<{ result: any; txId: string; status: string; proveMs?: number; outputs?: TxOutcome['outputs'] }>;
@@ -174,7 +226,7 @@ export async function networkChannelOps(opts: {
       } as any);
       return { result: r.private.result, txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs[before] ?? NaN), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)) };
     } catch (e) {
-      throw new TxFailedError(`${circuitId}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
+      throw txFailed(circuitId, e);
     }
   }, async (circuitId, argsList) => {
     const before = cp.proveMs.length;
@@ -189,7 +241,7 @@ export async function networkChannelOps(opts: {
       }, { scopeName: `${circuitId}-x${argsList.length}` });
       return { txId: String(r.public.txId), status: String(r.public.status), proveMs: Math.round(cp.proveMs.slice(before).reduce((a, b) => a + b, 0)), outputs: unshieldedOutputsOf(asLedgerTx(r.public.tx)), results };
     } catch (e) {
-      throw new TxFailedError(`${circuitId} x${argsList.length}: ${String((e as any)?.message ?? e).slice(0, 300)}`, nodeErrorCode(e));
+      throw txFailed(`${circuitId} x${argsList.length}`, e);
     }
   });
 }

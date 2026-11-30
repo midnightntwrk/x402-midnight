@@ -219,3 +219,37 @@ Issues found during the re-runs, all fixed and re-run (none in the contracts):
 - **The decision-4 checks** now accept midnight-js's wrapped refusal ("Error executing circuit
   'finalizeExit'", raised during local execution, before proving); the exact assert is tested in the
   simulator.
+
+## v0.3.0 Preprod runs (2026-11)
+
+### P-1 (Medium, Confirmed, FIXED): the DUST-contention retry matched the outer error message only, so it never fired on any network
+
+**What was wrong.** The facilitator retries a settlement (bounded: 8 attempts, 15 s apart) when the wallet cannot
+pay the fee because its DUST is held by another in-flight transaction. It recognised that case by finding
+"could not balance dust" in the error message (`TxFailedError.kind`, `services/src/facilitator.ts`). Since
+midnight-js 5, a wallet `balanceTx` failure arrives as a `ProviderFailedError` whose own message is only
+"balanceTx rejected the transaction (circuit 'claim')"; the wallet's failure is on its `cause`, sanitized to class
+and message. `TxFailedError` copied only the outer message, so the check could not match, the retry never ran,
+and the cause was not logged. The existing unit test faked contention with a plain `Error('could not balance dust')`,
+which is why it passed. Earlier devnet and Stagenet runs passed because their payees held several DUST coins, so
+nothing collided.
+
+**How it was found.** The first v0.3.0 M2s run on Preprod (2026-11-24, `run-m2s-preprod-2026-11-24T23-18Z.log`):
+in lifecycle d the payee, holding one NIGHT UTXO and so one DUST coin, settled two channels at once. One claim
+failed with the outer message only (`kind: other`), was not retried, and the run stopped (evidence-v0.3.0-preprod.md).
+
+**Confirmed form.** Reproduced on the local devnet (2026-11-30) with a payee funded with a single registered NIGHT
+UTXO (`bench/src/repro-one-dust-coin.ts`, then `m2s-lifecycle.ts d` with that payee): cause class
+`Wallet.InsufficientFunds` (behind `(FiberFailure)`), message "Insufficient Funds: could not balance dust", no code.
+
+**Fix.** `TxFailedError` carries the sanitized cause chain (`causes`: class, message, code; read only from a
+`ProviderFailedError`, whose cause midnight-js has already redacted) and appends it to its message; `kind` and the
+facilitator's check match the class `Wallet.InsufficientFunds` with a DUST message, with "could not balance dust"
+as the fallback. Every `settle-error` log line now carries the cause, and settle results record why each retry
+happened (`retryReasons`). The node error code is also read from the cause. The retry stays bounded as before.
+
+**Tests.** `packages/chain/test/dust-contention.test.ts` (4 tests: the outer message alone never names DUST; the
+cause is carried and classified; class first, message fallback, other failures not contention; a cause is copied
+only from a `ProviderFailedError`). `services/test/services.test.ts` "DUST contention as midnight-js delivers it"
+(retried once then landed, with the reason recorded; bounded failure carries the cause). Re-run on the devnet with
+the one-coin payee: lifecycle d passed, the second settlement retried on the recorded contention and landed.

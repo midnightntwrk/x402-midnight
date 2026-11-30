@@ -263,7 +263,7 @@ async function month(mode: 'per-agent' | 'shared', b: Backend) {
         const unsettled = latest.cumulative - view.claimed;
         if (unsettled * 10n <= view.deposited) continue;
         const p = facs[v].settle(latest).then((r: SettleResult) => { record('claim (credit cap)', r); return states[v].waitFor(id, (x) => (x?.claimed ?? 0n) >= latest.cumulative, 300_000); })
-          .catch((e) => log({ event: 'settle-error', mode, channelId: id, error: String(e?.message ?? e).slice(0, 200) })).finally(() => inflight.delete(id));
+          .catch((e) => log({ event: 'settle-error', mode, channelId: id, error: String(e?.message ?? e).slice(0, 200), cause: (e as any)?.causes })).finally(() => inflight.delete(id));
         inflight.set(id, p);
       }
     }

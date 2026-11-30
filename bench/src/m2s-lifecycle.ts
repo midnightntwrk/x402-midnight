@@ -153,7 +153,7 @@ async function main() {
   const manager = new ChannelManager({
     chain: payeeState, gate, facilitator, settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
     onSettled: (r) => { record(`watcher`, `${r.kind}:${r.reason}`, r); },
-    onError: (e, id, reason) => log({ event: 'settle-error', channelId: id, reason, error: deepError(e) }),
+    onError: (e, id, reason) => log({ event: 'settle-error', channelId: id, reason, error: deepError(e), cause: (e as any)?.causes }),
   });
   manager.start(5_000);
   const signerSrv = policySignerServer(signer);
@@ -311,7 +311,7 @@ async function main() {
     T_(c1.id, 'claim', 100n * PRICE); T_(c2.id, 'claim', 100n * PRICE);
     await Promise.all([c1, c2].map((c) => payeeState.waitFor(c.id, (v) => v?.claimed === 100n * PRICE, 300_000)));
     check(!!r1 && !!r2, 'd: both same-window shielded settles landed');
-    results.d = { settleWindowMs: windowMs, settles: [r1, r2].map((r) => ({ queueDepthAtEnqueue: r?.queueDepthAtEnqueue, queueWaitMs: r?.queueWaitMs, contentionRetries: r?.contentionRetries, contentionDelayMs: r?.contentionDelayMs, totalMs: r?.totalMs })) };
+    results.d = { settleWindowMs: windowMs, settles: [r1, r2].map((r) => ({ queueDepthAtEnqueue: r?.queueDepthAtEnqueue, queueWaitMs: r?.queueWaitMs, contentionRetries: r?.contentionRetries, contentionDelayMs: r?.contentionDelayMs, retryReasons: r?.retryReasons, totalMs: r?.totalMs })) };
     for (const c of [c1, c2]) {
       await manager.close(c.id, 'd:close');
       T_(c.id, 'closedByPayee', 0n);
@@ -338,7 +338,7 @@ async function main() {
       settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
       registry: shieldedRegistry(access, st2, PAYOUT), ledgerCheckMs: 10_000,
       onSettled: (r) => { reasons.push(r.reason); record('e', `watcher:${r.reason}`, r); },
-      onError: (e, id, reason) => log({ event: 'settle-error', lifecycle: 'e', channelId: id, reason, error: deepError(e) }),
+      onError: (e, id, reason) => log({ event: 'settle-error', lifecycle: 'e', channelId: id, reason, error: deepError(e), cause: (e as any)?.causes }),
       onAlert: (a) => log({ event: 'alert', lifecycle: 'e', ...a }),
     });
     m2.start(3_000);

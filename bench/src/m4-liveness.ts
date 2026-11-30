@@ -129,7 +129,7 @@ async function main() {
         chain: payeeState, gate, facilitator, settleThreshold: 1n << 120n, settleIntervalMs: 0, idleCloseMs: 0, creditCapFraction: 0, disputeWindow: () => WINDOW,
         registry, ledgerCheckMs: 10_000,
         onSettled: (r) => { settled.push({ reason: r.reason, at: Date.now() }); log({ event: 'settled', sc, reason: r.reason, txId: r.txId, waitMs: r.queueWaitMs }); },
-        onError: (e, _id, reason) => log({ event: 'settle-error', sc, reason, error: String((e as any)?.message ?? e).slice(0, 200) }),
+        onError: (e, _id, reason) => log({ event: 'settle-error', sc, reason, error: String((e as any)?.message ?? e).slice(0, 200), cause: (e as any)?.causes }),
         onAlert: (a) => log({ event: 'alert', sc, ...a }),
       });
       // Accept 40 vouchers (unsettled credit 400,000 of 1,000,000).

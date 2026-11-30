@@ -259,7 +259,7 @@ async function main() {
   };
   const managers = (['unshielded', 'shielded'] as const).map((m) => new ChannelManager({
     chain: m === 'unshielded' ? payeeU : payeeS, gate: gate[m], facilitator: port[m], settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
-    onError: (e, cid, reason) => log({ event: 'settle-error', mode: m, channelId: cid, reason, error: String((e as any)?.message ?? e).slice(0, 400) }),
+    onError: (e, cid, reason) => log({ event: 'settle-error', mode: m, channelId: cid, reason, error: String((e as any)?.message ?? e).slice(0, 400), cause: (e as any)?.causes }),
   }));
   const manager = { unshielded: managers[0], shielded: managers[1] };
 

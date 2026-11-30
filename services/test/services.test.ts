@@ -8,7 +8,8 @@ import http from 'node:http';
 import { writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import * as RT from '@midnight-ntwrk/compact-runtime';
-import { unshieldedChainState, PushEventSource, ChainStateError } from '@mn-x402/chain';
+import { unshieldedChainState, PushEventSource, ChainStateError, txFailed } from '@mn-x402/chain';
+import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
 import { BUILDS, type BuildName } from '@mn-x402/contracts/channel';
 import {
   PayerClient, requestHash, nextReceiptHead, verifyReceipt, voucherVerifier, encodeEnvelope, encodePayload, decodePayload,
@@ -417,6 +418,24 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       const r = await fac.close(w.gate.latestVoucher(w.channelId)!, { lane: 'exit' });
       expect(r.kind).toBe('close');
       expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 40n, status: 'Closed', refunded: 960n });
+    });
+    it('DUST contention as midnight-js delivers it (wallet failure only on the sanitized cause) is retried, bounded, and logged', async () => {
+      // The form recorded on the local devnet, 2026-11-30 (one DUST coin, two settlements at once).
+      const contention = () => txFailed('claim', new ProviderFailedError('balanceTx', 'claim',
+        new Error('(FiberFailure) Wallet.InsufficientFunds: Insufficient Funds: could not balance dust', { cause: new Error('Wallet.InsufficientFunds: Insufficient Funds: could not balance dust') })));
+      const real = new UnshieldedSettlement(w.anyone, w.payee);
+      let failures = 1;
+      const flaky: Settlement = { custody: 'unshielded', settle: async (v) => { if (failures-- > 0) throw contention(); return real.settle(v); }, close: (v) => real.close(v) };
+      const fac = new Facilitator(w.state, flaky, new ProvingQueue(1), { attempts: 2, delayMs: 1 });
+      for (let i = 0; i < 4; i++) { const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req); }
+      const r = await fac.settle(w.gate.latestVoucher(w.channelId)!);
+      expect(r.contentionRetries).toBe(1);
+      expect(r.retryReasons).toEqual(['dust-contention: (FiberFailure) Wallet.InsufficientFunds: Insufficient Funds: could not balance dust <- Wallet.InsufficientFunds: Insufficient Funds: could not balance dust']);
+      // Bounded: past the attempts it fails with the cause in the message.
+      const always: Settlement = { custody: 'unshielded', settle: async () => { throw contention(); }, close: async () => { throw contention(); } };
+      const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req);
+      await expect(new Facilitator(w.state, always, new ProvingQueue(1), { attempts: 2, delayMs: 1 }).settle(w.gate.latestVoucher(w.channelId)!))
+        .rejects.toThrow(/balanceTx rejected the transaction .* <- \(FiberFailure\) Wallet\.InsufficientFunds/);
     });
     it('SR-06: a slot reserved for exit claims: busy ordinary settlements never delay an exit claim', async () => {
       const q = new ProvingQueue(2, 1);

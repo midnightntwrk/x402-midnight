@@ -153,7 +153,7 @@ async function main() {
       chain: state, gate, facilitator, settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
       onAlert: (a) => log({ event: 'watcher-alert', build, ...a }),
       onSettled: (r) => { s.txs.push({ ...r, lifecycle: 'watcher', label: `${r.kind}:${r.reason}`, channelId: r.channelId }); log({ event: 'settled', build, ...r }); },
-      onError: (e, id, reason) => log({ event: 'settle-error', build, channelId: id, reason, error: String((e as any)?.message ?? e).slice(0, 300) }),
+      onError: (e, id, reason) => log({ event: 'settle-error', build, channelId: id, reason, error: String((e as any)?.message ?? e).slice(0, 300), cause: (e as any)?.causes }),
     });
     s.manager.start(5_000);
     state.subscribe((e) => log({ event: 'chain-event', build, id: e.id, ...e.event }));

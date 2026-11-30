@@ -236,7 +236,7 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
     v.facilitator = new Facilitator(v.state, v.settlement, new ProvingQueue(2));
     v.manager = new ChannelManager({
       chain: v.state, gate: v.gate, facilitator: v.facilitator, settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
-      onSettled: (r) => rec(`vendor${i}:${r.kind}:${r.reason}`, r), onError: (e, id, reason) => log({ event: 'settle-error', vendor: i, channelId: id, reason, error: deep(e) }),
+      onSettled: (r) => rec(`vendor${i}:${r.kind}:${r.reason}`, r), onError: (e, id, reason) => log({ event: 'settle-error', vendor: i, channelId: id, reason, error: deep(e), cause: (e as any)?.causes }),
     });
     v.manager.start(3_000);
     v.url = await up(http.createServer(v.gate.middleware((_q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end('{"data":"ok"}'); })));
