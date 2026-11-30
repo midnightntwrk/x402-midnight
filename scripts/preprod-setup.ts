@@ -6,7 +6,7 @@
  *   register        registers each wallet's unregistered NIGHT for DUST generation (one tx per wallet; the first
  *                   registration pays its fee from the DUST the NIGHT generated since it arrived, so no DUST is needed)
  *   utxos           read-only, treasury only: each NIGHT UTXO (value, registered, created), pending NIGHT, DUST coins
- *   split <n>       treasury only: ONE self-transfer with n−1 equal outputs (the change is the n-th), so it holds n NIGHT
+ *   split <n> [role] one wallet (treasury by default; payee or facilitator): ONE self-transfer with n−1 equal outputs (the change is the n-th), so it holds n NIGHT
  *                   UTXOs (each a DUST coin) and can run transactions in parallel. It submits only if the planner
  *                   (packages/chain/src/split-plan.ts) predicts exactly n, then checks the count once: anything else
  *                   stops it with exit 1, no retry. Each new UTXO arrives registered and generates DUST from zero.
@@ -23,8 +23,10 @@
  */
 import { openWallet, networkConfig, checkChainInstance, NIGHT_TOKEN, setTxLimit, txSubmitted, planSplit, type ChainWallet } from '../packages/chain/src/index.js';
 
-const [cmd, arg] = process.argv.slice(2);
-if (!['status', 'utxos', 'register', 'split'].includes(cmd ?? '')) { console.error('usage: preprod-setup.ts status | utxos | register | split <n>'); process.exit(2); }
+const [cmd, arg, splitRole = 'treasury'] = process.argv.slice(2);
+if (!['status', 'utxos', 'register', 'split'].includes(cmd ?? '')) { console.error('usage: preprod-setup.ts status | utxos | register | split <n> [treasury|payee|facilitator]'); process.exit(2); }
+const SEED_OF = { treasury: 'MN_SEED', payee: 'MN_PAYEE_SEED', facilitator: 'MN_FACILITATOR_SEED' } as const;
+if (!(splitRole in SEED_OF)) { console.error(`split: unknown role ${splitRole}`); process.exit(2); }
 if (process.env.MN_NETWORK !== 'preprod') { console.error('MN_NETWORK must be preprod'); process.exit(2); }
 const cfg = networkConfig('preprod');
 if (cfg.networkId !== 'preprod') throw new Error(`network id ${cfg.networkId}, expected preprod`);
@@ -38,7 +40,7 @@ if (cmd === 'split' && (!Number.isInteger(n) || n < 2 || n > 12)) throw new Erro
 const VERIFY_MS = Number(process.env.MN_SPLIT_VERIFY_MS ?? 600_000);
 
 const SYNC_MS = Number(process.env.MN_SYNC_TIMEOUT_MS ?? 6 * 3600_000); // a new wallet's first Preprod sync can take hours
-const roles = cmd === 'split' || cmd === 'utxos' ? [['treasury', 'MN_SEED']] as const : [['treasury', 'MN_SEED'], ['payee', 'MN_PAYEE_SEED'], ['facilitator', 'MN_FACILITATOR_SEED']] as const;
+const roles: ReadonlyArray<readonly [string, string]> = cmd === 'split' ? [[splitRole, SEED_OF[splitRole as keyof typeof SEED_OF]]] : cmd === 'utxos' ? [['treasury', 'MN_SEED']] : [['treasury', 'MN_SEED'], ['payee', 'MN_PAYEE_SEED'], ['facilitator', 'MN_FACILITATOR_SEED']];
 const t0 = Date.now();
 const wallets: Array<[string, ChainWallet]> = await Promise.all(roles.map(async ([role, k]) => {
   const seed = process.env[k];
