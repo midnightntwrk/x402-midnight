@@ -77,6 +77,7 @@ function receivedBy(tx: any, keys: ledger.ZswapSecretKeys): bigint {
 }
 
 async function main() {
+  setTxLimit(0); // reading only, until the plan below sets the limit from the channels still open
   const { header, channels } = ChannelJournal.read(DIR);
   if (header.network !== NETWORK) stop(`the run was on ${header.network}, not ${NETWORK}`);
   const keys = new ChannelKeyring(harnessMaster(NETWORK), header.run);

@@ -144,7 +144,26 @@ One node WebSocket connection failed during start-up and the wallet reconnected 
 
 ## Runs
 
-Pending: M2s, then M2, then M3.
+All three on 2026-11-30, in order, with the four sealed files (wallets, Blockfrost, private-state password, harness
+master), each under its transaction limit and the stop-at-first-failure rule. None stopped. Out dirs are under
+`bench/out/` (M2s, M2) and `m3/out/` (M3). DUST below is the sum of the wallets' own fee records (the proven fee per
+submitted transaction); the per-address accounting from the indexer is under Close-out.
+
+| Run (UTC) | Scope | Transactions (limit) | Result | DUST (fee records) |
+|---|---|---|---|---|
+| M2s, 21:29–21:50, `m2s-preprod-2026-11-30T21-29-43-805Z` | lifecycles b, e, a, c, d, x, w | 44 (110) | every check passed. Audit viewer: 8 of 8 channels reconstructed, zero discrepancies, timeline matches the ground truth. Leak scan: 0 hits over 387 needles in 42 dumps; positive control found (23 hits). SR-09: none of 38 secrets in 79 files (16.9 MB) or the container log; positive control found | 38.331 (42 txs, funder and payee) + 0.835 (2 txs, shared facilitator) |
+| M2, 21:50–22:09, `m2-preprod-2026-11-30T21-50-28-637Z` | lifecycles a, b, c, d; jubjub and p256 | 40 (90) | every check passed, both builds; audit zero discrepancies; every channel closed | jubjub 5.140 (18 txs), p256 4.186 (18 txs), plus the token deploy and mint |
+| M3, 22:09–22:17, `m3-preprod-2026-11-30T22-09-01-139Z` | 1,000 paid calls per custody mode through the stock x402 client | 19 (48) | 31 checks passed: auditor reconstructs every channel with zero discrepancies and verifies all 1,000 payments per mode against the on-chain anchors; public observer finds no amount, payout key or refund key in any shielded tx, state or event (32 needles); the shielded remainder (19,088,743,011) came back at the channel's fresh refund key | per 1,000 payments: unshielded 4 txs, 1.583 DUST; shielded 5 txs, 2.787 DUST |
+
+**DUST contention.** M2s lifecycle d settled its two channels in the same window again: the claims landed 0.8 s
+apart (`00538e16470a5e16a4581ca5a8587f582e29b6fd89215955d7d4cf46b1e5ae68d0`,
+`007c8af198f5d7975354785347cbe26fd02bd33c28980982be4939e4ec98d60e04`) with zero contention retries, because the
+payee now held 6 DUST coins. No settle error occurred in any run, so no wallet cause was logged on Preprod; the
+contention form is the one reproduced on the local devnet (P-1).
+
+**Channels left open by design.** Only M2s's leak-scan control channel (unshielded, the run's control token; deposit
+38,177,486,011, 500 × price claimed). Its secrets are derived from the harness master and journaled: a read-only
+`close-out.ts --dry-run` on each run dir found it and every other channel closed (M2s 8, M2 10, M3 3).
 
 ## Close-out
 
