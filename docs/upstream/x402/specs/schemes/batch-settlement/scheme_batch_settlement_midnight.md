@@ -676,6 +676,8 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
   - A stolen voucher key, with a colluding resource server, loses at most `balance − L`, where *L* is the last honestly signed cumulative.
   - Funders SHOULD keep `balance` close to expected spend by topping up in small increments, and SHOULD start an exit when a key is compromised.
 
+**Secrets to end a channel.** Each party MUST store, durably and before the channel opens, every secret it needs to end the channel: the resource server its payee secret, the funder its funder secret and refund key. A party that loses them cannot close or exit the channel.
+
 **Shared channels.**
 
 - Revoking an agent is enforced by the voucher signer alone; the channel and its other agents are unaffected.
