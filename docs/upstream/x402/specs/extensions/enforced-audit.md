@@ -4,6 +4,8 @@
 
 The `enforced-audit` extension lets a resource server declare that a payment option settles on a **confidential** binding whose settlement layer itself writes an audit record for a designated auditor. The record is written inside every state change, so it cannot be skipped, and it holds exactly the values that state change enforced. The auditor decrypts the records with its own key: no party hands over a viewing key, a spending key or an export it chose.
 
+**A settlement-enforced encrypted record, not a delivery receipt.** The record says what the settlement layer enforced: amounts, balances, recipients and the per-payment anchors. It does not attest what was delivered, and nothing in it is signed by the resource server about its response. Delivery receipts, signed by the server or a third party outside settlement, answer a different question; the two can be combined (*Relation to Other Extensions*).
+
 The extension does not move funds or change a scheme. It does three things:
 
 - It states a set of requirements a binding must meet to claim the extension.
@@ -35,7 +37,7 @@ A binding, or a custody mode of a binding, MAY claim `enforced-audit` only if it
 | R5 | **Anchored per-payment evidence.** Each redemption stores a commitment to the ordered sequence of individual payments it covers (for example a hash-chain head). A party's export of those payments verifies against the stored commitments, so a removed, added or reordered payment fails | MUST |
 | R6 | **Declared, bound auditor.** The auditor's public key is declared in the 402 response (*`PaymentRequired`*), and it equals the key fixed in the settlement deployment, which a client can read from the chain | MUST |
 | R7 | **Key validity.** The deployment refuses an auditor key that would make records publicly readable, such as an identity or small-order point | MUST |
-| R8 | **Multiple auditors and rotation** | MAY in version 1 |
+| R8 | **Multiple auditors and key rotation:** out of scope in version 1 | — |
 
 A binding that meets R1–R7 for only some of its payment options declares the extension for those options only.
 
@@ -197,7 +199,10 @@ A binding claiming `enforced-audit` publishes tests, with results, that show:
 | Work | Relation |
 |---|---|
 | `offer-and-receipt`; proposed delivery-receipt (#3783), AIR (#2922) and `authority` (#3220) | Those produce signed artifacts outside settlement. This extension makes settlement itself the source of the audit trail, and can carry their per-payment evidence in its anchors |
+| Signed delivery receipts for the `/verify`–`/settle` gap (RFC #4116); delivery-receipt negative vectors (#4298, stacked on #3783) | They attest delivery: what the server returned, signed outside settlement, for buyers and third-party catalogs. This extension attests settlement, not delivery. Where they speak of auditors, they mean readers of signed delivery claims, not a key that settlement writes records to. A delivery receipt's hash can be one of the per-payment values a receipt chain anchors |
+| PrivateX402 (Nethermind, ethresear.ch, February 2026) | Privacy-preserving payment channels for agents, with cumulative receipts, aggregated claims and a TEE settlement proof. It has no auditor record. It is the closest prior art for confidential batched payments; this extension adds what settlement enforces for a designated auditor |
 | Confidential-token auditor keys (Solana Token-2022 confidential transfers; Stellar confidential tokens) | This extension builds on their pattern of an auditor ciphertext proven valid in every transfer. It adds hidden parties, per-commitment records with a public sequence number, and per-payment anchors. The auditor key is bound to the deployment, so it cannot be rotated or cleared after deployment (R6) |
+| OpenZeppelin's confidential-token auditor registry for Stellar (OpenZeppelin/stellar-contracts#983, open) | It reports that rotating the key under an existing auditor id makes the new key holder the auditor of every account already bound to that id, and that a key built from public data lets a third party read the records. It proposes binding each id to the auditor's own address and adding a proof of possession. That supports this extension's choice to bind the auditor key at deployment (R6), with no rotation in version 1 (R8): no later change can hand existing commitments to another auditor |
 | Viewing-key audit, as in the proposed Zcash `exact` binding (#1634) | There, disclosure is voluntary, covers the holder's whole history and cannot be revoked. Here the auditor's access is fixed at deployment, cannot be withheld, and covers only the payment options that declare it |
 | The withdrawn `privacy_class` taxonomy (#2326) | Payments covered by this extension correspond to its `attested-private` class |
 
@@ -208,6 +213,7 @@ A binding claiming `enforced-audit` publishes tests, with results, that show:
 - **Auditor key compromise** exposes every record encrypted to that key, permanently: records stay onchain.
   - The auditor key belongs in a hardware module or an isolated audit service, and never in a browser.
   - Version 1 has no rotation (R8).
+- **Key binding.** R6 binds a key to the deployment, not to an identity. A client that requires a particular auditor obtains that auditor's public key from the auditor, out of band. Proof of possession at deployment is future work (OpenZeppelin/stellar-contracts#983).
 - **Permanence and post-quantum.** Records are stored indefinitely, encrypted under elliptic-curve keys that are not post-quantum secure.
 - **Submitter-chosen randomness** (for example `r = 0`) can make one transaction's records readable to others. R2 keeps their contents correct. They contain only what the submitter already knew about that commitment.
 - **Scope.** The extension covers what the settlement layer enforces: amounts, balances, recipients and the per-payment anchors. It says nothing about what was bought.
