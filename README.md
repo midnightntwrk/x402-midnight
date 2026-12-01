@@ -1,19 +1,40 @@
 # x402-midnight
 
-A Midnight binding of the x402 `batch-settlement` scheme, with the `enforced-audit` extension: an agent pays per
-HTTP request with offchain cumulative vouchers against a payment channel held by a Compact contract, and the
-resource server redeems a batch of them onchain in one transaction. Two custody modes, from one contract design:
+A Midnight binding of the [x402](https://github.com/x402-foundation/x402) `batch-settlement` scheme, plus the
+`enforced-audit` extension. An agent pays per HTTP request with offchain cumulative vouchers, drawn against a payment
+channel that a Compact contract holds. The resource server then redeems a batch of those vouchers onchain in one
+transaction. One contract design supports two custody modes:
 
 - **unshielded:** channel state and amounts are public;
-- **shielded:** the ledger holds only commitments; every state change writes a record encrypted to a designated
+- **shielded:** the ledger holds only commitments, and every state change writes a record encrypted to a designated
   auditor, inside the circuit.
 
-**Status:** a proof of concept. No real value. The reference implementation has had an internal review by an AI
-security-review agent (Midnight Expert `compact-core:security-reviewer`; findings in
-[docs/audit/review-findings.md](docs/audit/review-findings.md)), plus its own adversarial tests. It has had no human or
-external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until
-an external audit is complete; contract deployment on Mainnet is permissionless. The spec drafts are in `docs/upstream/x402/specs/`
-([SOURCE.md](SOURCE.md) says where every part came from).
+This repository is the reference implementation for the binding's specification, release `binding-v0.4` (contract
+revision `v0.3.0`).
+
+## Status
+
+**Unaudited. Not for Mainnet value.** This is a proof of concept, used on test networks only. The reference
+implementation has had an internal review by an AI security-review agent (Midnight Expert
+`compact-core:security-reviewer`; findings in [docs/audit/review-findings.md](docs/audit/review-findings.md)), and
+has its own adversarial tests. It has had no human or external security audit. The contracts MUST NOT be deployed on
+Mainnet with real value until an external audit is complete. Deployment on Mainnet is permissionless, so nothing but
+this notice stops it.
+
+## Specification and evidence
+
+| Document | What |
+|---|---|
+| [Binding spec, v0.4](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md) | `batch-settlement` on Midnight: wire format, contract, facilitator interface, security, the measured reference implementation |
+| [Test vectors](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json) | Fixed vectors for every encoding, signature and record in the spec |
+| [`enforced-audit` extension](docs/upstream/x402/specs/extensions/enforced-audit.md) | The extension, proposed separately from the binding |
+| [Conformance list](docs/upstream/x402/enforced-audit-conformance.md) | Each conformance claim, with the run that checks it |
+| [Independent checkers](docs/upstream/x402/independent-check/README.md) | The vectors re-checked without this code: Python (standard library only), OpenSSL, and Rust on Midnight's own crates |
+| [Preprod evidence](docs/evidence-v0.3.0-preprod.md) | The runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |
+| [Local devnet evidence](docs/evidence-v0.3.0-local.md) | The same runs, plus the exit drills and scale months, on a local devnet |
+| [Verifier keys](docs/verifier-keys-v0.3.0.md) | How to reproduce the deployed verifier keys |
+| [Threat model and coverage](docs/audit/threat-model-and-coverage.md) | Each threat, and the test or run that covers it |
+| [SOURCE.md](SOURCE.md) | Where each part of this repository came from |
 
 ## Layout
 
@@ -24,13 +45,13 @@ an external audit is complete; contract deployment on Mainnet is permissionless.
 | `packages/sdk` | Payer client, voucher wire format, receipt chain |
 | `packages/x402-midnight` | Client, resource-server and facilitator schemes for the stock `@x402/core` |
 | `services/` | Policy signer, payee gate, facilitator, watcher (channel manager), drip funder, audit and audit viewer |
-| `bench/` | Evidence harnesses: lifecycles, exit liveness, leak and secret scans, vectors, verifier keys, scale run |
+| `bench/` | Evidence harnesses: lifecycles, exit liveness, leak and secret scans, vectors, verifier keys, scale run, close-out |
 | `m3/` | The M3 evidence run: 1,000 paid calls per custody mode through the stock x402 client |
-| `devnet/` | This repository's own local devnet (compose project `x402-midnight-devnet`) |
+| `devnet/` | A local devnet (Docker Compose project `x402-midnight-devnet`) |
+| `scripts/` | Sealed env files, Preprod wallet setup, the forbidden-pattern lint, circuit sizes, the local evidence run |
 | `docs/upstream/` | The spec drafts, the vectors, the conformance list, the independent checkers, the CAIP-2 drafts |
-| `docs/audit/` | The internal review's findings, and the threat model with its coverage (edited for publication) |
+| `docs/audit/` | The internal review's findings, and the threat model with its coverage |
 | `docs/notes/` | Issue drafts on Midnight.js and x402 behaviour the code works around |
-| `docs/release-checklist.md` | Steps before the repository goes public, starting with the full-history secret scan |
 
 ## Versions
 
@@ -45,44 +66,94 @@ an external audit is complete; contract deployment on Mainnet is permissionless.
 | Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.1 |
 | x402 | `@x402/core`, `@x402/express`, `@x402/fetch` 2.32.0 |
 | Local devnet | node 2.1.101 (ledger 9.1.0.1), indexer-standalone 4.4.101, proof server 9.0.2 |
-| Node.js / npm | >= 22.12 / 11 |
+| Node.js / npm | >= 22.12 / 11 (CI runs Node 22 and 24) |
 
-The runtime, ledger, on-chain runtime and Compact.js are pinned exactly in the root `overrides`, so one copy of
-each is installed.
+The root `overrides` pin the runtime, ledger, on-chain runtime and Compact.js exactly, so only one copy of each is
+installed.
 
-## Running it
+## Prerequisites
+
+- Node.js 22.12 or later, and npm 11 (`npx -y npm@11` works with an older npm).
+- The [Compact devtools](https://github.com/midnightntwrk/compact) (`compact`), with toolchain 0.36.1:
+  `compact update 0.36.1`.
+- Python 3 for the independent checker, and OpenSSL for its P-256 check. Rust (`cargo`) is needed only for the Rust
+  checker.
+- Docker, for the local devnet. The tests and the vector checks don't need it.
+
+## Tests
 
 ```bash
 npx -y npm@11 install
-(cd contracts && npm run compact)        # compact compile +0.36.1, all six builds
-npm run devnet:up                         # node :19944, indexer :18088, proof server :16300
-npm test                                  # unit and simulator suites
+(cd contracts && npm run compact)        # all six builds, with prover keys (the first compile downloads the ZK parameters)
+npm test                                  # unit and simulator suites; no devnet, no network
+npm run typecheck
 npm run lint:auth                         # forbidden patterns (ownPublicKey, kernel.caller, proof-server --verbose, rule 13)
-(cd contracts && npm run sizes)           # rows against each circuit's k (rule 9)
+(cd contracts && npm run sizes)           # each circuit's rows against its k (rule 9)
 ```
 
-Vector checks:
+For the tests alone, `npm run compact:skip-zk -w @mn-x402/contracts` compiles without prover keys, which is much
+faster; this is what CI does ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Two latency tests use strict
+local budgets; CI raises them with `MN_VERIFY_P95_BUDGET_MS` and `MN_SIGN_P95_BUDGET_MS` because shared runners are
+slower.
+
+## Vector checks
+
+All four checkers read the same vectors file and must agree:
 
 ```bash
-(cd bench && npx tsx src/x402-vectors.ts --check ../docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json)
-python3 -I docs/upstream/x402/independent-check/verify_jubjub_vectors.py docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
-python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
-(cd docs/upstream/x402/independent-check/rust && cargo run --release -- ../../specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json)
+v=docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
+(cd bench && npx tsx src/x402-vectors.ts --check "../$v")                    # this implementation, against the compiled circuits
+python3 -I docs/upstream/x402/independent-check/verify_jubjub_vectors.py "$v"  # Python, standard library only
+python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py "$v"     # P-256 with OpenSSL
+(cd docs/upstream/x402/independent-check/rust && cargo run --release -- "../../../../../$v")   # Rust, on the midnight-ledger crates
 ```
 
-Onchain evidence, on the local devnet:
+The [independent checkers' README](docs/upstream/x402/independent-check/README.md) explains what each one checks,
+where its semantics come from, and how it fails on a tampered copy.
+
+## Onchain evidence on a local devnet
 
 ```bash
-(cd bench && MN_NETWORK=local npx tsx src/m2s-lifecycle.ts b,e,a,c,d,x,w)   # shielded lifecycles, audit, leak and secret scans
+npm run devnet:up                         # node :19944, indexer :18088, proof server :16300
+bash scripts/evidence-local.sh            # every run below plus the scale months, in order (about 4.5 h)
+```
+
+Or one at a time:
+
+```bash
+(cd bench && MN_NETWORK=local npx tsx src/m2s-lifecycle.ts b,e,a,c,d,x,w)    # shielded lifecycles, audit, leak and secret scans
 (cd bench && MN_NETWORK=local npx tsx src/m2-lifecycle.ts a,b,c,d jubjub,p256) # unshielded lifecycles, both voucher schemes
-(cd bench && MN_NETWORK=local npx tsx src/m4-liveness.ts A,B,C,D,E)          # SR-06 exit liveness, key compromise
+(cd bench && MN_NETWORK=local npx tsx src/m4-liveness.ts A,B,C,D,E)          # exit liveness and the key-compromise drill
 (cd m3 && MN_NETWORK=local npx tsx src/run.ts 1000)                           # M3: stock x402 client, both custody modes
 ```
 
-Preprod needs `MN_BLOCKFROST_PROJECT_ID` and funded seeds from sealed env files (`scripts/sealed-env.ts`); see
-[docs/preprod-plan.md](docs/preprod-plan.md).
+Outputs and logs go to `bench/out/` and `m3/out/` (git-ignored). The devnet uses well-known, devnet-only seeds,
+which are committed on purpose. `npm run devnet:stop` stops the devnet and keeps its state.
 
-## Rules
+## Onchain evidence on Preprod
+
+The Preprod runs use the same harnesses with `MN_NETWORK=preprod`. You need three wallets funded from the Preprod
+faucet, and a Blockfrost project id for Preprod. Every secret lives in a sealed, git-ignored env file
+(`scripts/sealed-env.ts`): the wallet seeds, the Blockfrost id, the private-state password and the harness master
+seed. Each command runs inside those files:
+
+```bash
+npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed \
+  .env.preprod-private-state.sealed .env.preprod-harness.sealed -- env MN_NETWORK=preprod <command>
+```
+
+[docs/preprod-plan.md](docs/preprod-plan.md) gives the full procedure: generating the sealed files, wallet set-up
+(`scripts/preprod-setup.ts status | register | split`), and the runs. It also sets the rules each Preprod script
+follows: every command first checks that the node is Midnight Preprod (MIP-0008's instance check), each process has a
+hard transaction limit, the scripts stop on anything unexpected, and logs are redacted. Channels that a stopped run
+left open are closed from a fresh process with `bench/src/close-out.ts`, using the master seed and the run's journal.
+`bench/src/exit-stranded.ts` performs the funder's unilateral exit. The
+[Preprod evidence](docs/evidence-v0.3.0-preprod.md) records what each command did, with the transaction ids.
+
+Nothing here runs on Mainnet: the network config knows only `local` and `preprod`, and every Preprod command checks
+the chain it reached before it signs anything.
+
+## Rules the code keeps
 
 - No real keys in the repository; secrets are sealed at rest and git-ignored.
 - The proof server never runs with `--verbose` (it logs proof preimages, witness secrets included).
@@ -91,7 +162,10 @@ Preprod needs `MN_BLOCKFROST_PROJECT_ID` and funded seeds from sealed env files 
 - Services read chain state only through `packages/chain` (rule 13).
 - Every deployable circuit stays at or below 85 % of its k (rule 9), unless `scripts/size-waivers.txt` waives it for
   the current toolchain (three circuits in `v0.3.0`).
-- Nothing here runs on Mainnet.
+
+## Security
+
+Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 
 ## License
 

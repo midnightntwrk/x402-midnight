@@ -37,10 +37,17 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
           install -D "$RUNNER_TEMP/compact-x86_64-unknown-linux-musl/compact" "$HOME/.local/bin/compact"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/compact" update "$COMPACT_TOOLCHAIN"
+          # Bounded retry: 4 attempts, 20 s, 40 s and 80 s apart, then the step fails.
+          for i in 1 2 3 4; do
+            "$HOME/.local/bin/compact" update "$COMPACT_TOOLCHAIN" && break
+            if [ "$i" = 4 ]; then echo "compact update failed 4 times"; exit 1; fi
+            s=$((20 * 2 ** (i - 1))); echo "compact update failed (attempt $i); retrying in ${s}s"; sleep "$s"
+          done
         env:
           # compact update queries the GitHub releases API; anonymous calls from shared runners hit the rate limit
-          # (2026-12-01: "Error while fetching compact releases"). The job's own read-only token lifts it.
+          # (2026-12-01: "Error while fetching compact releases"). The job's read-only token is passed as
+          # GITHUB_TOKEN, as Midnight's setup-compact-action does; compact's docs do not say it reads it, and a
+          # local test could not show it, so the update also retries (above).
           GITHUB_TOKEN: ${{ github.token }}
       - run: npx -y npm@11 ci --no-audit --no-fund
       - name: Compile contracts (no prover keys)

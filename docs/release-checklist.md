@@ -34,3 +34,23 @@ committed file holds it, or any other secret.
 |---|---|---|---|
 | 2026-11-30 | x402-midnight: every ref (`main` ac730dc, `spec-v0.4` ec5c7fa, tag `v0.3.0` 6b3e040, and their `origin/` copies), 47 commits. mn-x402-channels: every ref (33, `main` cc91348), 200 commits | `git log --all` pickaxe (`-G`, `--text`, so binary files too) and `--grep` over commit messages; the id was read from the sealed file into the scan's environment and never printed. `gitleaks` is not installed | **Clean, after the Blockfrost project was deleted (2026-11-30).** The old project id, matched case-insensitively: in no diff of any commit and in no commit message, in either repository. `project_id=` followed by a value: none. URLs carrying `project_id=`: one commit, x402-midnight 93a2b07 (`docs/upstream/namespaces/midnight/caip2.md`, two lines), where the value is the placeholder `<project_id>`; cleared as a false positive. No sealed or `.env` file was ever committed. Positive control: the same search found a known value (a contract address, upper-cased) in 2 commits. Scope: the id and `project_id=` URLs only; the seed, password and master-seed patterns are in the next row |
 | 2026-11-30 | x402-midnight, every ref (`main` f78df6c, `spec-v0.4` 54fac8e, tag `v0.3.0` 6b3e040, and their `origin/` copies): 49 commits, 3 of them merges | Values: each loaded only from its sealed file into the scan's environment, never printed, and searched as `git log --all -S` (as is, lower case, upper case, without `0x`; and its first and last 16 characters, case-insensitive), as `--grep` over commit messages, and as `git grep` over the full tree of every one of the 49 commits (which covers the merges, whose resolutions `git log -S` and `gitleaks` do not diff). Patterns: the command above, over every commit. `gitleaks` 8.30.1, `gitleaks git --log-opts="--all" --redact` | **Clean. True positives: none.** The six values held in sealed files (`MN_SEED`, `MN_PAYEE_SEED`, `MN_FACILITATOR_SEED`, `MN_PRIVATE_STATE_PASSWORD`, `MN_HARNESS_MASTER`, `MN_BLOCKFROST_PROJECT_ID`; no plaintext `.env` file exists): 0 in any diff, 0 in any commit message, 0 in any commit's tree. Positive control: a known value was found in 2 diffs and 4 trees. No sealed, `.env` or `.wallet-state` file was ever committed. **False positives.** Patterns: 3 lines: the two commands in this checklist (their own regex) and `docs/upstream/namespaces/midnight/caip2.md` (lines 87 and 107, the placeholder `project_id=<project_id>`). `gitleaks`: 34 findings, all rule `generic-api-key`, all introduced in b8bbbf5 (the import from mn-x402-channels): 32 in `scheme_batch_settlement_midnight.vectors.json` and 1 in the binding spec, which are the published test vectors (fixed test values derived from labels by `bench/src/x402-vectors.ts`: funder, payee and channel secrets, voucher signing keys, auth hashes, payout and refund keys, token colours), and 1 in `contracts/src/verify-p256.compact` (the type name `VoucherKey`). The local devnet's well-known values (its genesis seed, `LOCAL_HARNESS_MASTER`) are committed by design; the harness refuses `LOCAL_HARNESS_MASTER` off the local devnet |
+
+### 2. Release `binding-v0.4`
+
+The release that the binding spec's links are pinned to (`https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/…`).
+The `v*` tags are contract revisions; `binding-v*` tags are releases of the binding spec with its evidence.
+
+- [x] `spec-v0.4` merged into `main` (signed merge a5e737f, 2026-12-01); the branch deleted locally and on the remote.
+- [x] `RELEASE-TAG` replaced by `binding-v0.4` in all 9 URLs of the binding spec; every linked file exists at the
+      release commit. The spec's status line names the repository at the tag. `PR-DATE` stays until the PR opens.
+- [x] README for an outside developer (status, tests, vector checkers, evidence scripts, links), and SECURITY.md
+      (private vulnerability reporting).
+- [x] CI's `compact update` step retries (4 attempts, 20/40/80 s apart) besides passing `GITHUB_TOKEN`: compact's docs
+      do not say it reads the token, and a local test could not show it.
+- [ ] Sweep of every tracked file for internal-only material (the private repositories, demos, internal tools and
+      links, internal names); findings reported, removals approved.
+- [ ] CI green on the release commit, on Node 22 and 24.
+- [ ] Every link in the binding spec, the README and SECURITY.md resolves at the release commit.
+- [ ] Signed tag `binding-v0.4` on the release commit (not pushed until approved).
+- [ ] When the repository is made public: enable private vulnerability reporting (Settings → Code security), which
+      SECURITY.md relies on; push the tag; check that the spec's pinned links open.

@@ -1,8 +1,8 @@
 # Scheme: `batch-settlement` on `Midnight`
 
-Status: **draft**, v0.4 (PR-DATE). The reference implementation is the `x402-midnight` repository (private
-until the specification PR opens), contract revision `v0.3.0`; its measurements are listed under *Reference
-Implementation*.
+Status: **draft**, v0.4 (PR-DATE). The reference implementation is the
+[`x402-midnight`](https://github.com/mbs-midnight/x402-midnight/tree/binding-v0.4) repository at release
+`binding-v0.4`, contract revision `v0.3.0`; its measurements are listed under *Reference Implementation*.
 
 ## Summary
 
@@ -16,7 +16,7 @@ Implementation*.
 The binding has two **custody modes**, fixed per contract deployment:
 
 - **`unshielded`:** channel state, amounts and addresses are public ledger state.
-- **`shielded`:** the ledger holds only hiding commitments, and the channel's funds sit in one contract-held shielded coin. Amounts, the payout key and the refund key are hidden from public observers. A designated auditor receives an encrypted record of every state change, written by the circuit itself. See the `enforced-audit` extension (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/specs/extensions/enforced-audit.md)).
+- **`shielded`:** the ledger holds only hiding commitments, and the channel's funds sit in one contract-held shielded coin. Amounts, the payout key and the refund key are hidden from public observers. A designated auditor receives an encrypted record of every state change, written by the circuit itself. See the `enforced-audit` extension (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/specs/extensions/enforced-audit.md)).
 
 **Differences from the EVM binding:**
 
@@ -194,7 +194,7 @@ A voucher signs five values: `domainTag`, `contractTag`, `channelId`, `cumulativ
 | How a circuit reads state | From the ledger | From a private witness (the state opening), checked against the commitment |
 | Payout | `sendUnshielded` to the committed address | `sendShielded` to the committed coin public key. The transaction MUST carry the recipient's coin encryption public key, or the recipient's wallet won't detect the coin |
 | Refund on `closeByPayee` | In the same transaction | Left pending; the funder withdraws it with `finalizeExit`, with no deadline |
-| Audit trail | Public events | Encrypted records for the auditor, written inside every circuit (`enforced-audit`, proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/specs/extensions/enforced-audit.md)) |
+| Audit trail | Public events | Encrypted records for the auditor, written inside every circuit (`enforced-audit`, proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/specs/extensions/enforced-audit.md)) |
 | Onchain transactions for 1,000 payments (measured) | 4: open, 2 claims, close | 5: the refund is a separate withdrawal |
 
 **Shielded mode, three rules:**
@@ -205,7 +205,7 @@ A voucher signs five values: `domainTag`, `contractTag`, `channelId`, `cumulativ
 
 ### Encrypted records (shielded): `midnight-batch-settlement/v1`
 
-This is the record format that the `enforced-audit` declaration names (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/specs/extensions/enforced-audit.md)). Every shielded circuit writes it.
+This is the record format that the `enforced-audit` declaration names (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/specs/extensions/enforced-audit.md)). Every shielded circuit writes it.
 
 **Who holds which key.**
 
@@ -281,7 +281,7 @@ This binding is **self-managed only**: the resource server stores every voucher 
 | `channelState`, `voucherState` | object | corrective 402 only | See *Server* |
 
 - **Several deployments.** A resource server MAY list one `accepts[]` entry per deployment, for example one per custody mode. The client picks one.
-- **Shielded deployments** MUST also declare the `enforced-audit` extension (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/specs/extensions/enforced-audit.md)) with the deployment's auditor key.
+- **Shielded deployments** MUST also declare the `enforced-audit` extension (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/specs/extensions/enforced-audit.md)) with the deployment's auditor key.
 - **No transfer-method fields.** There is no `assetTransferMethod`, and no `minDeposit`, because deposits happen out of band.
 
 ```json
@@ -708,7 +708,7 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 - **A gap of more than 16 vouchers.** A client limited to one retry per request, such as the stock `@x402/fetch`, recovers 16 vouchers per request. Each request that fails while the server catches up leaves its own voucher behind; that voucher is later resent and paid, not served, so each such request costs one charge. A batched resend, with more vouchers per retry or a request that carries only resent vouchers, is a possible future improvement.
 - **The voucher signer's store** must be durable and backed up. If it is lost, the channel must be closed and reopened (*Recovery after state loss*). The reference signer does not detect a lost store by itself: the operator restores the backup, or closes the channels.
 
-**Status.** Ledger 9 and its in-circuit verifiers are recent. The reference implementation has had an internal review by an AI security-review agent (Midnight Expert compact-core:security-reviewer; findings in [`docs/audit/review-findings.md`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/audit/review-findings.md)), plus its own adversarial tests. It has had no human or external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
+**Status.** Ledger 9 and its in-circuit verifiers are recent. The reference implementation has had an internal review by an AI security-review agent (Midnight Expert compact-core:security-reviewer; findings in [`docs/audit/review-findings.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/audit/review-findings.md)), plus its own adversarial tests. It has had no human or external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
 
 ## Privacy Considerations
 
@@ -735,7 +735,7 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 
 **Permanence.** Encrypted records stay onchain permanently, encrypted under elliptic-curve keys that are not post-quantum secure.
 
-**Prior art.** PrivateX402 (Nethermind, ethresear.ch, February 2026) proposes privacy-preserving payment channels for multi-agent systems: cumulative receipts, per-epoch aggregated claims, and a settlement proof from a TEE, with zero-knowledge proofs planned. It is the closest prior art to this binding's shielded mode. It has no auditor record and no x402 wire binding; this binding settles in zero knowledge onchain, and adds the `enforced-audit` record (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/specs/extensions/enforced-audit.md)).
+**Prior art.** PrivateX402 (Nethermind, ethresear.ch, February 2026) proposes privacy-preserving payment channels for multi-agent systems: cumulative receipts, per-epoch aggregated claims, and a settlement proof from a TEE, with zero-knowledge proofs planned. It is the closest prior art to this binding's shielded mode. It has no auditor record and no x402 wire binding; this binding settles in zero knowledge onchain, and adds the `enforced-audit` record (proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/specs/extensions/enforced-audit.md)).
 
 ## Test Vectors
 
@@ -751,8 +751,8 @@ Machine-readable vectors are in [`scheme_batch_settlement_midnight.vectors.json`
 - Every record was read back from the simulated ledger and decrypted with its recipient's key.
 - The repository's own test recomputes the request hashes, the receipt chain, the record slots and the record decryption from the formulas in this document, not with the reference implementation's code.
 - The P-256 signatures verify with OpenSSL (3.6.5; re-run with 4.1.0 on `v0.3.0`, 8 of 8 checks).
-- **Independently of the reference implementation:** a Python program using only its standard library, written from Midnight's Rust sources and the circuit compactc emits for `jubjubSchnorrVerify`, recomputes every Jubjub value from the tag strings, checks every signature, decrypts every record, and checks the P-256 preimages and signatures. It also recomputes every rid hash and its receipt step. It passes all 157 checks (re-run against compactc 0.36.1's circuit, whose ZKIR is unchanged), and fails a tampered copy exactly where it was changed ([`independent-check/`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/independent-check/README.md)). Its limits: the Schnorr semantics come from Midnight's compiler output rather than Rust source.
-- **With Midnight's own Rust implementation:** a Rust program computes every Poseidon- and Jubjub-based value with the `midnight-ledger` crates (transient-crypto, base-crypto and coin-structure, at the `ledger-9.1.0.2` tag), not with a reimplementation. These values are the tags, the channel id, the receipt chain (including the rid receipt step), the voucher messages, the Jubjub signatures (by three verifiers that agree) and the encrypted records. It also recomputes the rid hashes with SHA-256. It passes all 115 checks, and fails the same tampered copy exactly where it was changed ([`independent-check/rust/`](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/independent-check/README.md)). P-256 and the v1 and v2 request hashes use no Midnight primitive and are covered by the Python check.
+- **Independently of the reference implementation:** a Python program using only its standard library, written from Midnight's Rust sources and the circuit compactc emits for `jubjubSchnorrVerify`, recomputes every Jubjub value from the tag strings, checks every signature, decrypts every record, and checks the P-256 preimages and signatures. It also recomputes every rid hash and its receipt step. It passes all 157 checks (re-run against compactc 0.36.1's circuit, whose ZKIR is unchanged), and fails a tampered copy exactly where it was changed ([`independent-check/`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/independent-check/README.md)). Its limits: the Schnorr semantics come from Midnight's compiler output rather than Rust source.
+- **With Midnight's own Rust implementation:** a Rust program computes every Poseidon- and Jubjub-based value with the `midnight-ledger` crates (transient-crypto, base-crypto and coin-structure, at the `ledger-9.1.0.2` tag), not with a reimplementation. These values are the tags, the channel id, the receipt chain (including the rid receipt step), the voucher messages, the Jubjub signatures (by three verifiers that agree) and the encrypted records. It also recomputes the rid hashes with SHA-256. It passes all 115 checks, and fails the same tampered copy exactly where it was changed ([`independent-check/rust/`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/independent-check/README.md)). P-256 and the v1 and v2 request hashes use no Midnight primitive and are covered by the Python check.
 
 **Shared inputs.** Both schemes use the same inputs. Secrets are labelled test values; never reuse them.
 
@@ -889,7 +889,7 @@ Revision `v0.2.0` was also run on Stagenet (2026-10-16); Stagenet has not moved 
 
 **Shared channels, measured** (10 agents × 20 vendors, one simulated month, local network, `v0.3.0`): one channel per buyer and vendor took 23 channels and 273 transactions, against 202 and 1,310 with one channel per agent (`scale-devnet-2026-11-20T23-01-11-960Z`, `scale-devnet-2026-11-20T23-41-43-116Z`).
 
-**Aligned with this draft (v0.4):** the wire names and shapes, the encodings, the error codes, the corrective 402 (adopted at the signer when the server is ahead; resent by the client when it is behind), retries answered from a response cache, the facilitator's `/verify` of vouchers, `withdrawDelay` (exact; 900 s in every conformance claim), the network ids, the `enforced-audit` declaration with the client's key check, request binding by server id, self-managed vouchers only, `settlement_pending` with the transaction id, the *Retries and duplicates* refusals with `extra.channelStates[]`, batch capacity with `maxClaimChannels`, the 128-bit `requestNonce` minimum, MIP-0008's instance check against the registry before a wallet signs or submits, and `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers` ([conformance list](https://github.com/mbs-midnight/x402-midnight/blob/RELEASE-TAG/docs/upstream/x402/enforced-audit-conformance.md), B1–B7).
+**Aligned with this draft (v0.4):** the wire names and shapes, the encodings, the error codes, the corrective 402 (adopted at the signer when the server is ahead; resent by the client when it is behind), retries answered from a response cache, the facilitator's `/verify` of vouchers, `withdrawDelay` (exact; 900 s in every conformance claim), the network ids, the `enforced-audit` declaration with the client's key check, request binding by server id, self-managed vouchers only, `settlement_pending` with the transaction id, the *Retries and duplicates* refusals with `extra.channelStates[]`, batch capacity with `maxClaimChannels`, the 128-bit `requestNonce` minimum, MIP-0008's instance check against the registry before a wallet signs or submits, and `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers` ([conformance list](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/enforced-audit-conformance.md), B1–B7).
 
 ## Version History
 
