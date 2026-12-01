@@ -2,7 +2,7 @@
   "name": "@mn-x402/chain",
   "private": true,
   "type": "module",
-  "description": "Network config, wallet backends (rc facade / temporary Stagenet beta.2 shim), fee policy, midnight-js providers, the chain-state interface (SPEC rule 13) and ChannelOps, shared by bench, tests and services.",
+  "description": "Network config, the wallet, fee policy, midnight-js providers, the chain-state interface (SPEC rule 13) and ChannelOps, shared by bench, tests and services.",
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts"

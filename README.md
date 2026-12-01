@@ -25,9 +25,10 @@ this notice stops it.
 
 | Document | What |
 |---|---|
-| [Binding spec, v0.4](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md) | `batch-settlement` on Midnight: wire format, contract, facilitator interface, security, the measured reference implementation |
+| [Binding spec, v0.4](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md) | `batch-settlement` on Midnight: wire format, contract, facilitator interface, security, test vectors |
 | [Test vectors](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json) | Fixed vectors for every encoding, signature and record in the spec |
 | [`enforced-audit` extension](docs/upstream/x402/specs/extensions/enforced-audit.md) | The extension, proposed separately from the binding |
+| [Reference implementation](docs/reference-implementation.md) | The SDK versions, measurements and test results behind the spec, which x402's spec rules keep out of the spec |
 | [Conformance list](docs/upstream/x402/enforced-audit-conformance.md) | Each conformance claim, with the run that checks it |
 | [Independent checkers](docs/upstream/x402/independent-check/README.md) | The vectors re-checked without this code: Python (standard library only), OpenSSL, and Rust on Midnight's own crates |
 | [Preprod evidence](docs/evidence-v0.3.0-preprod.md) | The runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |

@@ -1,5 +1,5 @@
 /**
- * M3.5 / FR-21: the audit viewer page server. The auditor secret key stays in the process:
+ * FR-21: the audit viewer page server. The auditor secret key stays in the process:
  * no response or page carries it and no request can supply it.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

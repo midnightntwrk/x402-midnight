@@ -1,8 +1,8 @@
 # Contract revision v0.3.0: verifier keys against v0.2.0
 
-v0.3.0 is the `v0.2.0` contract sources (mn-x402-channels tag `v0.2.0`, `ca5f326`) compiled with Compact toolchain
-0.36.1 (language 0.28.0, runtime 0.21.0). The baseline is the same sources compiled fresh with 0.35.0
-(`--feature-zkir-v3`, runtime 0.20.0), the build whose keys matched the Stagenet deployments byte for byte.
+v0.3.0 is the `v0.2.0` contract sources (the eight `.compact` files in `contracts/src/` are byte-identical to
+`v0.2.0`'s; see [SOURCE.md](../SOURCE.md)) compiled with Compact toolchain 0.36.1 (language 0.28.0, runtime
+0.21.0). The baseline is the same sources compiled fresh with 0.35.0 (`--feature-zkir-v3`, runtime 0.20.0), the build whose keys matched the Stagenet deployments byte for byte.
 Compared 2026-11-20.
 
 **What changed and what did not.**
@@ -59,8 +59,9 @@ was granted under. `npm run sizes` passes with them and fails if a waived circui
 applies only under the toolchain it names, so every toolchain bump re-checks all three: on a new toolchain the
 circuits are held to 85 % again until each waiver is renewed or dropped.
 
-Reproduce: compile `mn-x402-channels` tag `v0.2.0` with `compact compile +0.35.0 --feature-zkir-v3` and this
-repository with `npm run compact` in `contracts/`, then compare `keys/*.verifier` and `zkir/*` per build, and run
+Reproduce: compile this repository's `contracts/` twice, once with toolchain 0.35.0 (each build's
+`compact compile` line from `contracts/package.json`, with `+0.35.0 --feature-zkir-v3` in place of `+0.36.1` and its
+own output directory) and once with `npm run compact` (0.36.1), then compare `keys/*.verifier` and `zkir/*` per build, and run
 `zkir-v3 mock-compile` from each toolchain over the same `.bzkir` files (`COMPACT_TOOLCHAIN=0.35.0 npm run sizes`
 prints the old layout for the new files).
 

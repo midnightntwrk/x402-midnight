@@ -1,7 +1,7 @@
 ---
 namespace-identifier: midnight
 title: Midnight Ecosystem
-author: TBD (Midnight Foundation; co-author from the midnightntwrk maintainers to be confirmed)
+author: Mahesh Sashital (Midnight Foundation)
 discussions-to: TBD
 status: Draft
 type: Informational
@@ -42,7 +42,7 @@ Midnight's network identifiers are defined by [MIP-0008][], *CAIP-2 Network Iden
 MIP-0008 holds the canonical registry of network names and genesis identifiers, and its reset and reuse rules; a new network or a reset is recorded there first, by the Midnight Foundation, and this profile follows it.
 MIP-0008 defers the ChainAgnostic namespace registration until it is Accepted.
 
-> **To be completed with Midnight's maintainers before submission:** the change controllers for this namespace profile, and the named co-author from the midnightntwrk maintainers.
+> **To be completed with Midnight's maintainers before submission:** the change controllers for this namespace profile.
 
 Changes to this profile are reviewed through the CASA namespace process.
 

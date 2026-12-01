@@ -7,9 +7,7 @@ repository stays on the pre-release ledger-9 stack and is not upgraded further.
 The first commit of this repository is the copy exactly as it was at that commit, at the same paths. The
 commits after it move the code to the current release set; their diffs are the whole of what changed.
 
-Only what the x402 submission needs was copied. Left behind: the story demo, the M3.5 console, Passport,
-the AP4M-style prototypes, the videos, the Stagenet wallet shim, the M0 spikes and probes, and the
-internal planning documents.
+Only what the x402 submission needs was copied.
 
 ## Parts and their source
 

@@ -1,4 +1,4 @@
-> Imported from `mn-x402-channels` (`docs/upstream/x402-request-context-for-scheme-clients.md` at `d66ed00`), unchanged: an issue draft, not filed. Versions, paths and line numbers are as of its writing.
+> Imported unchanged with the rest of this repository (see [SOURCE.md](../../SOURCE.md)): an issue draft, not filed. Versions, paths and line numbers are as of its writing.
 
 # DRAFT — not filed
 
@@ -57,7 +57,7 @@ There is no request information. `wrapFetchWithPayment` (`@x402/fetch/src/index.
 without them. `x402Client.createPaymentPayload` builds the scheme context from extensions and
 spend controls only.
 
-### Workaround in mn-x402-channels
+### Workaround in this repository
 
 `withRequestBinding(paidFetch)` (`packages/x402-midnight/src/client.ts`) wraps the stock paid
 fetch. It puts `{ method, path?query, body bytes }` in an `AsyncLocalStorage` for the duration

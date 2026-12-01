@@ -1,6 +1,7 @@
-# Preprod evidence: plan (not run yet)
+# Preprod evidence: plan
 
-Prepared 2026-11-23. Nothing here has touched Preprod: the wallets were generated offline.
+Written 2026-11-23, before the runs. What ran, and the results, are in
+[evidence-v0.3.0-preprod.md](evidence-v0.3.0-preprod.md).
 
 ## Scope
 
@@ -27,7 +28,7 @@ plaintext. Print the addresses again with
 | Payee (resource server; pays its own claims and closes) | `MN_PAYEE_SEED` | `mn_addr_preprod1s38uxzf4432ms8yvkp4qzp4l490svt6w5deh2amqvhy4jcad5skqqj9mga` |
 | Facilitator (shared, third party; pays delegated claims) | `MN_FACILITATOR_SEED` | `mn_addr_preprod1t2868et4s865u9cqd7dk56urykrp726supn0hz9ywdejyqaj4j9q8z8zql` |
 
-The sealed file is recoverable only on this machine's Keychain. Losing it loses only test tNIGHT.
+The sealed file can be opened only with the Keychain passphrase of the machine that sealed it. Losing it loses only test tNIGHT.
 
 ## Funding
 
@@ -109,7 +110,7 @@ Why: the 2026-11-24 M2s run stopped at lifecycle d with two channels open, and t
 randomness had been held only in memory, so neither channel could be closed or refunded (evidence file, setup
 incidents).
 
-## Steps, once approved
+## Steps
 
 Every command runs with the four sealed files:
 `npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-blockfrost.sealed .env.preprod-private-state.sealed .env.preprod-harness.sealed -- env MN_NETWORK=preprod …`.
@@ -148,5 +149,5 @@ Added 2026-11-24, after the split incident:
   wallet and chain instance, keyed by the genesis the MIP-0008 check read), on sync, on stop and every 5 minutes, so
   only step 1 pays the first sync and every later run resumes. `npx tsx scripts/wallet-state.ts discard` deletes it
   all (the next run then syncs from scratch); `MN_WALLET_STATE=off` turns it off for one run.
-- **`scripts/preprod-setup.ts`** is typechecked but has not run against Preprod; its instance check was tested
-  against the local devnet (refuses `preprod` and `mainnet` there).
+- **`scripts/preprod-setup.ts`** ran on Preprod from 2026-11-24 (the evidence file's *Setup*); its instance check
+  was first tested against the local devnet (refuses `preprod` and `mainnet` there).

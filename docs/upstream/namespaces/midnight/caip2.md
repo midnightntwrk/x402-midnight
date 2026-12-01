@@ -1,7 +1,7 @@
 ---
 namespace-identifier: midnight-caip2
 title: Midnight Namespace - Chains
-author: TBD (as in README.md)
+author: Mahesh Sashital (Midnight Foundation)
 discussions-to: TBD
 status: Draft
 type: Standard

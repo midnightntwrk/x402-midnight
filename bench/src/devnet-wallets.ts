@@ -1,9 +1,7 @@
 /**
- * Bench wallets on the local devnet: each has its own fixed devnet-only seed (never the story demo's or the
- * console's wallets) and is funded from the dev-preset genesis wallet with NIGHT spread over `utxos` UTXOs, each
+ * Bench wallets on the local devnet: each has its own fixed devnet-only seed and is funded from the dev-preset genesis wallet with NIGHT spread over `utxos` UTXOs, each
  * registered for DUST generation, so the wallet can have `utxos` transactions in flight (SPEC rule 11).
- * Idempotent: a wallet that already holds enough registered UTXOs is left as is. Devnet only (adapted from the
- * story demo's devnet treasury).
+ * Idempotent: a wallet that already holds enough registered UTXOs is left as is. Devnet only.
  */
 import { openWallet, LOCAL_GENESIS_SEED, NIGHT_TOKEN, type ChainWallet } from '@mn-x402/chain';
 

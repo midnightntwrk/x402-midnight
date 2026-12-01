@@ -1,4 +1,4 @@
-> Imported from `mn-x402-channels` (`docs/upstream/midnight-js-wrong-mt-index-trap.md` at `d66ed00`), unchanged: an issue draft, not filed. Versions, paths and line numbers are as of its writing.
+> Imported unchanged with the rest of this repository (see [SOURCE.md](../../SOURCE.md)): an issue draft, not filed. Versions, paths and line numbers are as of its writing.
 
 # DRAFT — not filed
 

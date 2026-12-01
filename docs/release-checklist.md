@@ -47,8 +47,13 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
       (private vulnerability reporting).
 - [x] CI's `compact update` step retries (4 attempts, 20/40/80 s apart) besides passing `GITHUB_TOKEN`: compact's docs
       do not say it reads the token, and a local test could not show it.
-- [ ] Sweep of every tracked file for internal-only material (the private repositories, demos, internal tools and
-      links, internal names); findings reported, removals approved.
+- [x] Sweep of every tracked file for internal-only material (the private repositories, demos, internal tools and
+      links, internal names); 10 findings reported, removals approved and done 2026-12-01: `docs/import-check.md`
+      deleted; SOURCE.md, the chain package description, two code comments, the notes' import headers, the local
+      evidence, the Preprod plan, the CAIP-2 drafts' author, and the verifier-key reproduction (now this repository's
+      `contracts/`, whose eight sources are byte-identical to `v0.2.0`'s) edited. The Keychain label stays.
+- [x] Binding spec made compliant with x402's spec-authoring rules (no SDK names or versions, measurements or test
+      results in the spec): moved to `docs/reference-implementation.md`; the upstream branch's copy is byte-identical.
 - [ ] CI green on the release commit, on Node 22 and 24.
 - [ ] Every link in the binding spec, the README and SECURITY.md resolves at the release commit.
 - [ ] Signed tag `binding-v0.4` on the release commit (not pushed until approved).

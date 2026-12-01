@@ -2,7 +2,8 @@
 
 Status: **draft**, v0.4 (PR-DATE). The reference implementation is the
 [`x402-midnight`](https://github.com/mbs-midnight/x402-midnight/tree/binding-v0.4) repository at release
-`binding-v0.4`, contract revision `v0.3.0`; its measurements are listed under *Reference Implementation*.
+`binding-v0.4`, contract revision `v0.3.0`. Its SDK versions, measurements and test results are in
+[`reference-implementation.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/reference-implementation.md).
 
 ## Summary
 
@@ -20,7 +21,7 @@ The binding has two **custody modes**, fixed per contract deployment:
 
 **Differences from the EVM binding:**
 
-- **Channels open out of band.** Opening needs a zero-knowledge proof and block finality, tens of seconds, so it cannot sit in the request path. The request path carries `voucher` payloads only.
+- **Channels open out of band.** Opening needs a zero-knowledge proof and block finality, so it cannot sit in the request path. The request path carries `voucher` payloads only.
 - **Exact pricing.** Each request is charged exactly `amount`. Each voucher also carries a **receipt head**: a hash chain over every paid request. The chain is signed inside the voucher and stored onchain at each redemption, so any single payment can later be proven against the chain.
 - **Redemption moves value.** A `claim` pays the resource server in the same transaction, so there is no separate `settle` sweep. Each `claim` covers one channel.
 - **Self-managed vouchers only.** The resource server stores vouchers and decides when to redeem. The EVM binding's facilitator-managed mode is out of scope (*Voucher Management*).
@@ -44,7 +45,7 @@ These are MIP-0008's registry values, verified there on 2026-11-20. MIP-0008's r
 - **Unregistered names.** `undeployed` (local chains), `stagenet`, `qanet`, `devnet` and `testnet` are valid CAIP-2 strings but not registered references; `govnet` is reserved. They MAY be used for testing, and a deployment on one is not conformant. `testnet` MUST NOT be treated as an alias for `midnight:preprod` or `midnight:preview`, and no name is silently aliased to another. Outside explicit development or local modes, unregistered names are refused.
 - **Instance check.** Before its first channel open, payment or settlement on a connection, a client, a resource server and a facilitator MUST perform MIP-0008's two checks: the network name the indexer or node reports matches `network`, and `chain_getBlockHash(0)` equals the registry's current genesis identifier for it. On a mismatch they MUST NOT sign, pay or submit. A channel does not survive a reset, so channel state SHOULD record the genesis identifier observed at `open`.
 - **Preview's relaunch.** Preview relaunched as a new chain on 7 November 2026 and kept its genesis hash. MIP-0008 records this as a pre-MIP exception: a party holding Preview state from before that date also compares `chain_getBlockHash(29)` with `0xb05a5b4ce244dd42b827129f3f155dfb13090218b5810bdc69e59edc96e0dbef`, the first block after the relaunch.
-- **Ledger requirement.** This binding requires Midnight ledger 9, which provides the in-circuit signature verifiers used below. All three registered networks run it, and report ledger 9.1.0.1 on node `2.1.101` (read from each public RPC on 2026-11-20): Mainnet since 6 November 2026, Preview since its relaunch on 7 November, and Preprod since an in-place upgrade on 9 November. Stagenet still runs node `2.0.0-d9729c13` (read 2026-11-20). The reference implementation's client libraries are `@midnightntwrk/ledger-v9` 1.0.2, built from the `midnight-ledger` tag `ledger-9.1.0.2`; this document calls them ledger-v9 1.0.2.
+- **Ledger requirement.** This binding requires Midnight ledger 9, which provides the in-circuit signature verifiers used below. All three registered networks run it: Mainnet since 6 November 2026, Preview since its relaunch on 7 November, and Preprod since an in-place upgrade on 9 November.
 
 **Assets.**
 
@@ -57,7 +58,7 @@ These are MIP-0008's registry values, verified there on 2026-11-20. MIP-0008's r
 - **Field values** (`channelId`, `receiptHead`, `requestHash`, `salt`, and the Field members of `channelState` and `voucherState`) are `0x` followed by exactly 64 lowercase hex digits: the value, big-endian.
 - **Amounts** are decimal strings, as above.
 - **Byte strings** (`asset`, `contractAddress`, `payer`, `receiverAuthorizer`, voucher keys and signatures) are lowercase hex without a prefix.
-- **`payTo`** is Midnight's Bech32m: in unshielded mode the resource server's unshielded address (`mn_addr_<network>1…`), in shielded mode its payout coin public key (`mn_shield-cpk_<network>1…`). The network segment is omitted on mainnet (`mn_addr1…`). These are the encodings of Midnight's wallet SDK (`@midnightntwrk/wallet-sdk-address-format` 4.0.1; unchanged from 4.0.0-rc.0, which the test vectors were generated with).
+- **`payTo`** is Midnight's Bech32m: in unshielded mode the resource server's unshielded address (`mn_addr_<network>1…`), in shielded mode its payout coin public key (`mn_shield-cpk_<network>1…`). The network segment is omitted on mainnet (`mn_addr1…`). These are Midnight's standard Bech32m address encodings.
 
 ## Terms
 
@@ -195,7 +196,7 @@ A voucher signs five values: `domainTag`, `contractTag`, `channelId`, `cumulativ
 | Payout | `sendUnshielded` to the committed address | `sendShielded` to the committed coin public key. The transaction MUST carry the recipient's coin encryption public key, or the recipient's wallet won't detect the coin |
 | Refund on `closeByPayee` | In the same transaction | Left pending; the funder withdraws it with `finalizeExit`, with no deadline |
 | Audit trail | Public events | Encrypted records for the auditor, written inside every circuit (`enforced-audit`, proposed separately: [`enforced-audit.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/specs/extensions/enforced-audit.md)) |
-| Onchain transactions for 1,000 payments (measured) | 4: open, 2 claims, close | 5: the refund is a separate withdrawal |
+| Onchain transactions per channel | `open`, one per `claim`, and `closeByPayee` (which pays the refund) | The same, plus `finalizeExit` for the refund, a separate withdrawal |
 
 **Shielded mode, three rules:**
 
@@ -408,7 +409,7 @@ The server keeps the following per channel:
 
 **Order of operations.** The server MUST serialize acceptance per channel. As the abstract scheme's *Commit* step describes, it MUST store an accepted voucher durably before serving the response. A crash after serving can then never lose a signed voucher.
 
-**Why commit before serving.** The abstract scheme's *Commit* step stores the accepted voucher as the server's record of the payment; the EVM binding verifies, serves, then commits. Here the stored voucher is the only evidence of a payment and the next link of the receipt chain the onchain anchors are checked against, so this binding commits first: a crash after serving cannot lose a payment the client made or break the chain. A crash after the commit but before serving costs the client one retry, which the retry rule below answers without a second charge. The reference implementation group-commits the writes; its paid round trip is 12.5 ms at p95 unshielded and 12.2 ms shielded, over 1,000 payments each (run `m3-local-2026-11-20T22-45-42-842Z`, contract revision `v0.3.0`).
+**Why commit before serving.** The abstract scheme's *Commit* step stores the accepted voucher as the server's record of the payment; the EVM binding verifies, serves, then commits. Here the stored voucher is the only evidence of a payment and the next link of the receipt chain the onchain anchors are checked against, so this binding commits first: a crash after serving cannot lose a payment the client made or break the chain. A crash after the commit but before serving costs the client one retry, which the retry rule below answers without a second charge. An implementation can group-commit the writes to keep this cheap.
 
 **Checks.** A `voucher` payload is checked in this order. Every check except the last is a cheap comparison. None needs a chain call on the hot path: state comes from a cache refreshed from contract events and, on a timer, from ledger state.
 
@@ -437,7 +438,7 @@ The server keeps the following per channel:
 - The server SHOULD answer a retry with the response it gave the first time, replayed from a cache: the same status, headers and body, with no charge and without computing the response again. A retry that arrives while the first request is still being answered SHOULD wait for that answer.
 - A server that could not cache the first response, because it was streamed or too large, MAY serve the request again, at most once per voucher. A further retry gets the corrective 402 with equal counts, and the client pays anew with its next voucher.
 
-After `maxTimeoutSeconds`, or once a newer voucher was accepted, a retry is refused like any stale voucher. Fifty parallel copies of one paid request therefore cost one charge and one computation; the reference implementation answers the other 49 with the replayed response.
+After `maxTimeoutSeconds`, or once a newer voucher was accepted, a retry is refused like any stale voucher. Fifty parallel copies of one paid request therefore cost one charge and one computation; the other 49 get the replayed response.
 
 **Corrective 402.** On a cumulative or receipt-chain mismatch, the server SHOULD answer a `PaymentRequired` with:
 
@@ -478,7 +479,7 @@ Several agents of one funder MAY share one channel to a resource server: one cha
 - `commitmentId` is `"<channelId>:<maxClaimableAmount>"`.
 - `channelState` is the snapshot above, and includes `receiptHead`.
 - `payer` is `channelConfig.payer`.
-- A replayed retry is the first response, byte for byte. A request served again (its response could not be cached) repeats the first payment response; the reference implementation adds `extra.retry: true`.
+- A replayed retry is the first response, byte for byte. A request served again (its response could not be cached) repeats the first payment response.
 
 ## Facilitator Interface
 
@@ -526,7 +527,7 @@ type ClosePayload = { type: "close"; voucher: Voucher };                 // maxC
 
 **One claim per channel.** A `claim` call redeems one channel: one circuit verifies one voucher, within the proof's row budget. Batching is across payments, since one claim redeems every payment since the previous one; claims covering several channels in one circuit would need proof recursion, which a later revision could add. A transaction MAY carry several `claim` calls on different channels, one per `claims[]` entry. Two calls on the same channel in one transaction are refused by the node.
 
-**Batch capacity.** `claims[]` holds 1 to `extra.maxClaimChannels` entries, a limit the facilitator MAY advertise in `/supported` and the server copies into the requirement; absent, it is 1. A longer list is refused with `invalid_batch_settlement_midnight_payload`. A server with more channels to claim splits them into several calls and never truncates a list. (The reference implementation landed up to 16 claims in one transaction on its local network; that is a measurement, not a default.)
+**Batch capacity.** `claims[]` holds 1 to `extra.maxClaimChannels` entries, a limit the facilitator MAY advertise in `/supported` and the server copies into the requirement; absent, it is 1. A longer list is refused with `invalid_batch_settlement_midnight_payload`. A server with more channels to claim splits them into several calls and never truncates a list.
 
 **Requirements and response.**
 
@@ -688,7 +689,6 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 **Witnesses are untrusted.**
 
 - Every value a circuit relies on is either checked against a commitment or derived in-circuit. In shielded mode that includes the state opening, the coin, its ledger position, the payout and refund keys, and the channel secret.
-- The reference implementation tests every witness of every circuit with adversarial values. That is testing, not formal verification.
 
 **Replay and cross-deployment use.**
 
@@ -699,20 +699,19 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 **Hash stability.**
 
 - `channelId`, the tags, the receipt chain and the shielded commitments use Midnight's `transientHash` (Poseidon). Its output is not guaranteed stable across ledger upgrades.
-- The move from the ledger 9 release candidates to ledger-v9 1.0.2, and from Compact 0.35.0 to 0.36.1, changed none of it: every test vector value is byte-identical when recomputed and claimed on contract revision `v0.3.0` (checked 2026-11-20).
 - A change would make shielded commitments unopenable and existing channel ids unreproducible.
 - Production deployments need a stability guarantee or a migration path.
 
 **Known limitations.**
 
-- **A gap of more than 16 vouchers.** A client limited to one retry per request, such as the stock `@x402/fetch`, recovers 16 vouchers per request. Each request that fails while the server catches up leaves its own voucher behind; that voucher is later resent and paid, not served, so each such request costs one charge. A batched resend, with more vouchers per retry or a request that carries only resent vouchers, is a possible future improvement.
-- **The voucher signer's store** must be durable and backed up. If it is lost, the channel must be closed and reopened (*Recovery after state loss*). The reference signer does not detect a lost store by itself: the operator restores the backup, or closes the channels.
+- **A gap of more than 16 vouchers.** A client limited to one retry per request recovers 16 vouchers per request. Each request that fails while the server catches up leaves its own voucher behind; that voucher is later resent and paid, not served, so each such request costs one charge. A batched resend, with more vouchers per retry or a request that carries only resent vouchers, is a possible future improvement.
+- **The voucher signer's store** must be durable and backed up. If it is lost, the channel must be closed and reopened (*Recovery after state loss*). A signer that cannot detect a lost store by itself relies on its operator to restore the backup or close the channels.
 
 **Status.** Ledger 9 and its in-circuit verifiers are recent. The reference implementation has had an internal review by an AI security-review agent (Midnight Expert compact-core:security-reviewer; findings in [`docs/audit/review-findings.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/audit/review-findings.md)), plus its own adversarial tests. It has had no human or external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
 
 ## Privacy Considerations
 
-**Shielded mode.** A scan of all public data from the reference implementation's shielded runs found none of the amounts, running totals, payout or refund keys, or wallet addresses involved.
+**Shielded mode.** Public data reveals none of the amounts, running totals, payout or refund keys, or wallet addresses involved.
 
 - **What stays public:**
   - that a channel transaction happened, and when;
@@ -726,7 +725,7 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
   - **The sequence number** reveals how many state changes a line has had, and so roughly how often it settles.
   - **Mitigations.**
     - *Periodic line rotation:* close a line and open its successor with a fresh `salt`, so the new channel id does not link to the old one. It costs extra open and close transactions, and capital tied up while the old and new lines overlap. A close and an open close together in time can still be linked, so the two should not be back to back.
-    - *Per-agent lines* where a relationship itself is sensitive. Each agent's line is its own pseudonym, at the cost of more channels and transactions (*Reference Implementation*, shared channels measured).
+    - *Per-agent lines* where a relationship itself is sensitive. Each agent's line is its own pseudonym, at the cost of more channels and transactions.
     - *Scheduled rather than volume-driven settlement,* so that claim timing follows a clock instead of the line's activity.
 
 **Unshielded mode.** Fully public, for settings where transparency is required.
@@ -741,18 +740,9 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 
 Machine-readable vectors are in [`scheme_batch_settlement_midnight.vectors.json`](scheme_batch_settlement_midnight.vectors.json), version 0.3: the neutral tags, the tagged receipt step, Field values in `0x` hex. Each scheme also has a `resendExample`: voucher 3's payload after a corrective 402 at count 1, with voucher 2 in `resend` and the request facts its hash is recomputed from. Version 0.3 adds the `requestHashServerId` section; every value from version 0.2 is unchanged.
 
-**How they were generated.** From the compiled contracts (contract revision `v0.2.0`: compactc 0.35.0, compact-runtime 0.20.0), with the reference implementation's request hashes (v1, v2 and rid), receipt chain and wire codec, and the shielded contract's records from the runtime's simulator.
+**Using them.** An implementation recomputes every tag, id, request hash, receipt head, digest and record from the inputs below and compares the values; it verifies every signature rather than comparing bytes, since Jubjub signatures are not reproducible; and it refuses both invalid cases.
 
-**Re-checked on `v0.3.0`** (Compact toolchain 0.36.1, compact-runtime 0.21.0, ledger-v9 1.0.2), 2026-11-20, and again on 2026-11-24 with all four checkers: every value byte-identical, nothing regenerated. Every valid voucher was claimed again, in order, by the recompiled `claim` circuit, and both invalid cases were refused.
-
-**How they were checked:**
-
-- Every valid voucher was claimed, in order, by the real `claim` circuit in the runtime's simulator, and every invalid case was refused there with `bad voucher signature`.
-- Every record was read back from the simulated ledger and decrypted with its recipient's key.
-- The repository's own test recomputes the request hashes, the receipt chain, the record slots and the record decryption from the formulas in this document, not with the reference implementation's code.
-- The P-256 signatures verify with OpenSSL (3.6.5; re-run with 4.1.0 on `v0.3.0`, 8 of 8 checks).
-- **Independently of the reference implementation:** a Python program using only its standard library, written from Midnight's Rust sources and the circuit compactc emits for `jubjubSchnorrVerify`, recomputes every Jubjub value from the tag strings, checks every signature, decrypts every record, and checks the P-256 preimages and signatures. It also recomputes every rid hash and its receipt step. It passes all 157 checks (re-run against compactc 0.36.1's circuit, whose ZKIR is unchanged), and fails a tampered copy exactly where it was changed ([`independent-check/`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/independent-check/README.md)). Its limits: the Schnorr semantics come from Midnight's compiler output rather than Rust source.
-- **With Midnight's own Rust implementation:** a Rust program computes every Poseidon- and Jubjub-based value with the `midnight-ledger` crates (transient-crypto, base-crypto and coin-structure, at the `ledger-9.1.0.2` tag), not with a reimplementation. These values are the tags, the channel id, the receipt chain (including the rid receipt step), the voucher messages, the Jubjub signatures (by three verifiers that agree) and the encrypted records. It also recomputes the rid hashes with SHA-256. It passes all 115 checks, and fails the same tampered copy exactly where it was changed ([`independent-check/rust/`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/independent-check/README.md)). P-256 and the v1 and v2 request hashes use no Midnight primitive and are covered by the Python check.
+**How they were checked.** Every valid voucher is accepted, in order, by the contract's own `claim` circuit and both invalid cases are refused there, and every value is recomputed by two independent implementations, one written from Midnight's sources and one built on Midnight's own `midnight-ledger` crates.
 
 **Shared inputs.** Both schemes use the same inputs. Secrets are labelled test values; never reuse them.
 
@@ -861,41 +851,11 @@ One shielded channel goes through every action, with a fixed ephemeral scalar pe
 | 5 | `closeByPayee` | closedByPayee (6) | 4 | auditor, funder, payee |
 | 6 | `finalizeExit` | closedByExit (4) | 5 | auditor |
 
-## Reference Implementation
-
-The [`x402-midnight`](https://github.com/mbs-midnight/x402-midnight/tree/binding-v0.4) repository, at release `binding-v0.4`, implements:
-
-- the client, resource-server and facilitator schemes for `@x402/core` 2.32.0, in package `x402-midnight`;
-- both custody modes and both voucher schemes, in Compact: contract revision `v0.3.0`, built with Compact toolchain 0.36.1 (language 0.28.0, compact-runtime 0.21.0), on Midnight.js 5.0.2, wallet SDK 2.0.1 and ledger-v9 1.0.2.
-
-`v0.3.0` is revision `v0.2.0` recompiled: its circuits are byte-identical, while its verifier keys changed with the toolchain's prover.
-
-**Evidence.** Local runs on a ledger-9 network (node 2.1.101, ledger 9.1.0.1; indexer 4.4.101, proof server 9.0.2), 2026-11-20. Preprod runs on 2026-11-30, same revision and toolchain, proving on a local proof server; every channel they opened was closed afterwards, one of them by the funder's unilateral exit.
-
-| Area | Local (`v0.3.0`) | Preprod |
-|---|---|---|
-| Lifecycles, shielded | Open, payments, claims, close, exit, drip top-ups, concurrent settlement, delegated facilitator (claim-only and close grants): 43 of 43 checks (`m2s-local-2026-11-20T21-53-15-633Z`) | The same lifecycles: 43 of 43 checks (`m2s-preprod-2026-11-30T21-29-43-805Z`) |
-| Lifecycles, unshielded | Open, payments, claims, cooperative close, exit settled by the payee's close, drip top-ups, concurrent settlement, on both voucher schemes: 28 of 28 checks, audit zero discrepancies over 5 channels per scheme (`m2-local-2026-11-24T00-52-21-484Z`) | The same lifecycles: 28 of 28 checks, audit zero discrepancies over 5 channels per scheme (`m2-preprod-2026-11-30T21-50-28-637Z`) |
-| Stock x402 client, 1,000 paid calls per mode | 31 of 31 checks (`m3-local-2026-11-20T22-45-42-842Z`); with request binding by server id, 33 of 33 (`m3-local-server-id-2026-11-20T22-53-23-955Z`); again after the v0.4 settlement behaviour, 31 of 31 (`m3-local-2026-11-24T04-23-24-060Z`) | 31 of 31 checks (`m3-preprod-2026-11-30T22-09-01-139Z`) |
-| Payment latency | Paid round trip 12.5 ms at p95 unshielded, 12.2 ms shielded, over 1,000 payments each | 13.3 ms at p95 unshielded, 13.2 ms shielded, over 1,000 payments each |
-| Redemption cost | 4 transactions (unshielded) and 5 (shielded) per 1,000 payments | 4 transactions and 1.583 DUST (unshielded), 5 and 2.787 DUST (shielded) per 1,000 payments |
-| Shielded privacy | Leak scans: 0 of 387 values (lifecycles, `m2s-preprod-2026-11-30T21-29-43-805Z`) and 0 of 32 (1,000-call run, `m3-preprod-2026-11-30T22-09-01-139Z`); the unshielded positive controls found 23 and 28 | Leak scans: 0 of 387 values (lifecycles) and 0 of 32 (1,000-call run); the unshielded positive controls found 23 and 28 |
-| Audit | The auditor rebuilds 8 of 8 shielded channels with zero discrepancies, and verifies all 1,000 payments per mode against the onchain anchors | The same: 8 of 8 shielded channels, zero discrepancies; all 1,000 payments per mode verified against the onchain anchors |
-| Exit liveness | Delayed and withheld exit events, an exhausted fee wallet and a restarted proof server: the resource server loses 0 in every case (`m4-liveness-local-2026-11-20T22-10-38-642Z`) | Local only. One funder's unilateral exit ran on Preprod (`startExit`, the 900 s window, `finalizeExit`): the remainder came back to the funder |
-| Key compromise | Kill switch to `finalizeExit` in 1,603 s with a 900 s window; loss 750,000 against a bound of `balance − L` = 750,000 | Local only |
-| Malicious witnesses | Every circuit and witness tested in the simulator (208 contract tests) | — |
-
-Revision `v0.2.0` was also run on Stagenet (2026-10-16); Stagenet has not moved to the release set, so `v0.3.0` does not run there.
-
-**Shared channels, measured** (10 agents × 20 vendors, one simulated month, local network, `v0.3.0`): one channel per buyer and vendor took 23 channels and 273 transactions, against 202 and 1,310 with one channel per agent (`scale-devnet-2026-11-20T23-01-11-960Z`, `scale-devnet-2026-11-20T23-41-43-116Z`).
-
-**Aligned with this draft (v0.4):** the wire names and shapes, the encodings, the error codes, the corrective 402 (adopted at the signer when the server is ahead; resent by the client when it is behind), retries answered from a response cache, the facilitator's `/verify` of vouchers, `withdrawDelay` (exact; 900 s in every conformance claim), the network ids, the `enforced-audit` declaration with the client's key check, request binding by server id, self-managed vouchers only, `settlement_pending` with the transaction id, the *Retries and duplicates* refusals with `extra.channelStates[]`, batch capacity with `maxClaimChannels`, the 128-bit `requestNonce` minimum, MIP-0008's instance check against the registry before a wallet signs or submits, and `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers` ([conformance list](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/upstream/x402/enforced-audit-conformance.md), B1–B7).
-
 ## Version History
 
 | Version | Date | Changes | Authors |
 |---|---|---|---|
-| v0.4 | PR-DATE | Contract revision `v0.3.0` (Compact 0.36.1, Midnight.js 5.0.2, ledger-v9 1.0.2): vectors re-checked unchanged; evidence re-run locally and on Preprod (2026-11-30). Ledger 9 on all three registered networks. Network identifiers follow MIP-0008 as amended in midnightntwrk/midnight-improvement-proposals#436 (merged 21 November 2026; MIP status: Draft): CAIP-2 grammar, unregistered names, the two-step instance check, Preview's relaunch. `requestNonce` at least 128 bits, from a CSPRNG. *Voucher Management*: self-managed only. `/settle`: `maxClaimChannels`, retries only after `settlement_pending`, no replay of a confirmed redemption, `channel_busy` for concurrent duplicates, `extra.channelStates[]`. `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers`. *Security and Trust*: each party stores, durably and before the channel opens, every secret it needs to end the channel. *Facilitator Interface*: one fee coin per concurrent settlement. The reference implementation does all of it | @mbs-midnight |
+| v0.4 | PR-DATE | Vectors unchanged. Ledger 9 on all three registered networks. Network identifiers follow MIP-0008 as amended in midnightntwrk/midnight-improvement-proposals#436 (merged 21 November 2026; MIP status: Draft): CAIP-2 grammar, unregistered names, the two-step instance check, Preview's relaunch. `requestNonce` at least 128 bits, from a CSPRNG. *Voucher Management*: self-managed only. `/settle`: `maxClaimChannels`, retries only after `settlement_pending`, no replay of a confirmed redemption, `channel_busy` for concurrent duplicates, `extra.channelStates[]`. `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers`. *Security and Trust*: each party stores, durably and before the channel opens, every secret it needs to end the channel. *Facilitator Interface*: one fee coin per concurrent settlement. SDK versions, measurements and test results moved out of the spec, to the reference implementation's `reference-implementation.md` | @mbs-midnight |
 | v0.3 | 2026-10-21 | Privacy considerations: a channel's own activity is linkable through its stable `channelId` and its sequence number, with three mitigations (line rotation, per-agent lines, scheduled settlement). Request binding by a server-issued id, a fallback for clients that cannot see the request: `extra.requestId` or the `PAYMENT-REQUEST-ID` header, the `requestHash (rid)` encoding, what it binds and what it does not, `request_id_unknown`, its vectors and both independent checks. requestHash v1 and v2 unchanged | @mbs-midnight |
 | v0.2 | 2026-10-15 | Neutral `x402:midnight:batch:*` domain tags and a tagged receipt step (contract revision `v0.2.0-rc1`); Field values in `0x` hex; `payTo` in Bech32m; CAIP-2 references mainnet, preprod and preview only; node versions date-stamped; commit-before-serve rationale; requestHash v2 with a pseudonymous `agentId`, and shared channels; period-end claims; one-claim-per-channel rationale; vectors for v2 hashes and encrypted records. Then, in the same draft: the corrective 402 as the binding's rule, with client-side `resend` (paid, not served) instead of a rollback or a gap fill, why it differs from EVM, and the funder's exposure; a restarted server starts from the anchor; retries replayed from a cached first response (SHOULD), at most one re-serve otherwise; event names `x402mb/<Action>` (contract revision `v0.2.0`); known limitations (gaps above 16, the signer's store); `resendExample` vectors; the check with Midnight's Rust crates | @mbs-midnight |
 | v0.1 | 2026-10-14 | First draft, conformed to the EVM, SVM and Cardano bindings | @mbs-midnight |

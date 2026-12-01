@@ -63,7 +63,7 @@ export interface FunderBackend {
 
 /**
  * One funder wallet cannot have two transactions spending deposit tokens in flight: the wallet selects the same
- * token coin for both and the node refuses one (measured on the devnet with a one-off probe in mn-x402-channels). So the
+ * token coin for both and the node refuses one (measured on the devnet with a one-off probe). So the
  * token-spending calls (open, topUp and their batched forms) are serialized per backend, and batching recovers the
  * throughput. Unshielded exits and finalizations spend no tokens and stay concurrent; shielded ones are serialized too.
  */

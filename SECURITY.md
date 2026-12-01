@@ -16,7 +16,7 @@ Please include:
 - what an attacker can do, and under which assumptions;
 - steps to reproduce, ideally on the local devnet (`npm run devnet:up`).
 
-You will get an acknowledgement within 5 working days. Please give a reasonable time to fix the issue before
+The maintainer aims to acknowledge reports within 5 working days. Please give a reasonable time to fix the issue before
 disclosing it publicly; we will agree a date with you.
 
 ## Scope
