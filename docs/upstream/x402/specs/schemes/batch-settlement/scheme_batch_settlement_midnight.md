@@ -863,7 +863,7 @@ One shielded channel goes through every action, with a fixed ephemeral scalar pe
 
 ## Reference Implementation
 
-The `x402-midnight` repository (private until the specification PR opens) implements:
+The [`x402-midnight`](https://github.com/mbs-midnight/x402-midnight/tree/binding-v0.4) repository, at release `binding-v0.4`, implements:
 
 - the client, resource-server and facilitator schemes for `@x402/core` 2.32.0, in package `x402-midnight`;
 - both custody modes and both voucher schemes, in Compact: contract revision `v0.3.0`, built with Compact toolchain 0.36.1 (language 0.28.0, compact-runtime 0.21.0), on Midnight.js 5.0.2, wallet SDK 2.0.1 and ledger-v9 1.0.2.
