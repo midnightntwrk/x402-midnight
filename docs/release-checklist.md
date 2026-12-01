@@ -54,8 +54,10 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
       `contracts/`, whose eight sources are byte-identical to `v0.2.0`'s) edited. The Keychain label stays.
 - [x] Binding spec made compliant with x402's spec-authoring rules (no SDK names or versions, measurements or test
       results in the spec): moved to `docs/reference-implementation.md`; the upstream branch's copy is byte-identical.
-- [ ] CI green on the release commit, on Node 22 and 24.
-- [ ] Every link in the binding spec, the README and SECURITY.md resolves at the release commit.
+- [x] CI green on Node 22 and 24: ae4ad35 (run 46756036054), the last code change; the release commit adds only these
+      ticks, and its own run is checked before the tag.
+- [x] Every link resolves (2026-12-01, every tracked Markdown file): 42 relative links, 8 links to this repository
+      pinned at `binding-v0.4` (each target exists at the release commit), 5 external links (HTTP 200).
 - [ ] Signed tag `binding-v0.4` on the release commit (not pushed until approved).
 - [ ] When the repository is made public: enable private vulnerability reporting (Settings → Code security), which
       SECURITY.md relies on; push the tag; check that the spec's pinned links open.
