@@ -160,9 +160,15 @@ npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-block
 follows: every command first checks that the node is Midnight Preprod (MIP-0008's instance check), each process has a
 hard transaction limit, the scripts stop on anything unexpected, and logs are redacted. Channels that a stopped run
 left open are closed from a fresh process with `bench/src/close-out.ts`, using the master seed and the run's journal.
-`bench/src/exit-stranded.ts` performs the funder's unilateral exit. The
-[Preprod evidence](docs/evidence-v0.3.0-preprod.md) records what each command did on the previous revision, `v0.3.0`,
-with the transaction ids.
+`bench/src/exit-stranded.ts` performs the funder's unilateral exit.
+
+What each command did, with the transaction ids:
+
+- [docs/evidence-v0.4.0-preprod.md](docs/evidence-v0.4.0-preprod.md): contract revision `v0.4.0`, 2026-12-03. The
+  shielded lifecycles and the 1,000-call run, in both custody modes.
+- [docs/evidence-v0.3.0-preprod.md](docs/evidence-v0.3.0-preprod.md): the previous revision, `v0.3.0`,
+  2026-11-24 to 11-30. Every run, including the unshielded lifecycles (unchanged in `v0.4.0`), the close-out and
+  the funder's unilateral exit.
 
 Nothing here runs on Mainnet: the network config knows only `local` and `preprod`, and every Preprod command checks
 the chain it reached before it signs anything.

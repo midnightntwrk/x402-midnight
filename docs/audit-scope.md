@@ -211,13 +211,13 @@ All of it is in the repository at the audit-freeze tag (`audit-freeze-v0.4.0`, c
 | Conformance list (C1–C9, R1–R8, B1–B7), each claim with the run that checks it | `docs/upstream/x402/enforced-audit-conformance.md` | 2,098 words |
 | Threat model and coverage | `docs/audit/threat-model-and-coverage.md` | 2,892 words |
 | Internal review findings, by an AI security-review agent: 1 High (fixed), 2 Medium, 5 Low, 3 Suggestions, then later revisions, the Preprod finding P-1 (fixed) and L-1's closure in `v0.4.0`; open items listed | `docs/audit/review-findings.md` | 3,862 words |
-| Versions, measurements and test results behind the spec | `docs/reference-implementation.md` | 1,682 words |
+| Versions, measurements and test results behind the spec | `docs/reference-implementation.md` | 2,050 words |
 | Verifier keys, circuit sizes, rule-9 waivers (three circuits above 85 % of k) | `docs/verifier-keys-v0.3.0.md`, `docs/verifier-keys-v0.4.0.md` (the shielded build) | 1,020 + 377 words |
 | Test suites: 501 tests in 28 files (local, 2026-12-03: 209 contract, 48 chain, 35 x402-midnight, 209 services; CI, draft PR 1, run 47167365101 at c6856d9: the same 501 on Node 22 and on Node 24) | `contracts/test`, `packages/*/test`, `services/test` | 4,806 lines |
 | Independent vector checkers: Python (standard library only), OpenSSL (P-256), Rust (on Midnight's `midnight-ledger` crates), with their run logs | `docs/upstream/x402/independent-check/` | 1,110 lines; README 1,241 words |
 | Evidence, local devnet, `v0.4.0`: the shielded lifecycles (M2s) and the 1,000-call run (M3), with the fee comparison against `v0.3.0` | `docs/evidence-v0.4.0-local.md` | 443 words |
 | Evidence, local devnet, `v0.3.0` (the previous revision; its unshielded builds are unchanged in `v0.4.0`): lifecycles, exit drills, key-compromise drill, scale months | `docs/evidence-v0.3.0-local.md` | 637 words |
-| Evidence, Preprod, `v0.4.0` (2026-12-03): the shielded lifecycles (M2s) and M3 in both modes, leak and secret scans, audit reconciliation, close-out, the fee comparison with `v0.3.0` | `docs/evidence-v0.4.0-preprod.md` | 800 words |
+| Evidence, Preprod, `v0.4.0` (2026-12-03): the shielded lifecycles (M2s) and M3 in both modes, leak and secret scans, audit reconciliation, close-out, the fee comparison with `v0.3.0` | `docs/evidence-v0.4.0-preprod.md` | 919 words |
 | Evidence, Preprod, `v0.3.0` (the previous revision; its unshielded builds are unchanged in `v0.4.0`): lifecycles, 1,000-call runs, leak and secret scans, audit reconciliation, close-out, with transaction ids | `docs/evidence-v0.3.0-preprod.md` | 2,717 words |
 | Preprod procedure and the rules its scripts follow | `docs/preprod-plan.md` | 1,374 words |
 | CAIP-2 namespace drafts | `docs/upstream/namespaces/midnight/` | 899 words (`caip2.md`) |

@@ -43,6 +43,17 @@ After the runs: treasury 24,952.86 DUST, payee 23,075.42, facilitator 25,000 (at
 | M3, unshielded (4 txs) | 1.583 | 1.583 |
 | M3, shielded (5 txs) | 2.787 | 2.789 |
 | Leak scans | 0 of 387, 0 of 32; controls 23 and 28 | The same |
+| M3 paid round trip, p95 | 13.3 ms unshielded, 13.2 ms shielded | 13.11 ms unshielded, 15.69 ms shielded |
+
+**The shielded p95 (15.69 against 13.2 ms) is run-to-run variation, not a cost of the revision.**
+
+- **No circuit on the paid path.** A paid request runs no circuit and no proof: the voucher signer signs and the
+  resource server verifies each voucher offchain.
+- **The code it runs did not change.** The message both sign and check comes from the unshielded Jubjub build's
+  compiled `voucherDigest` (`contractModule('jubjub')`, for both custody modes), and `v0.4.0` changed only the
+  shielded build's circuits.
+- **The local run agrees.** The same run on the local devnet against `v0.4.0` measured 13.11 ms shielded
+  ([evidence-v0.4.0-local.md](evidence-v0.4.0-local.md)).
 
 The shared facilitator's two transactions in lifecycle x (a delegated claim and a delegated close) cost more this
 time, while the other three in that lifecycle cost less.
