@@ -1,0 +1,10 @@
+# python3 -I openssl/check_p256.py <vectors>  (2026-12-03, contract revision v0.4.0; the P-256 section is unchanged)
+PASS  voucher 1: SHA-256(digestPreimage) == digest
+PASS  voucher 1: openssl pkeyutl -verify accepts the signature
+PASS  voucher 2: SHA-256(digestPreimage) == digest
+PASS  voucher 2: openssl pkeyutl -verify accepts the signature
+PASS  voucher 3: SHA-256(digestPreimage) == digest
+PASS  voucher 3: openssl pkeyutl -verify accepts the signature
+PASS  invalid 1: openssl pkeyutl -verify refuses the signature (expected invalid)
+PASS  invalid 2: openssl pkeyutl -verify refuses the signature (expected invalid)
+== 8 passed, 0 failed (OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026))

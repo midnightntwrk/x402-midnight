@@ -9,4 +9,8 @@
 # docs/verifier-keys-v0.3.0.md.
 managed/channel-jubjub/zkir/startExit.bzkir          32356  0.36.1
 managed/channel-p256/zkir/claim.bzkir                119125 0.36.1
-managed/channel-shielded-jubjub/zkir/topUp.bzkir     57719  0.36.1
+#
+# v0.4.0, approved 2026-12-03 (docs/audit/plan.md, step 2). topUp's cap rises from 57719 to 58250: the
+# records' ephemeral scalar is derived in-circuit (review L-1, option O4b), one Poseidon hash and a cast.
+# See docs/verifier-keys-v0.4.0.md.
+managed/channel-shielded-jubjub/zkir/topUp.bzkir     58250  0.36.1

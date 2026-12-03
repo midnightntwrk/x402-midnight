@@ -587,12 +587,33 @@ def check_records(rep, rec, channel_id_expected):
     if channel_id_expected is not None:
         rep.check("records: channel.channelId == jubjub channelId", channel_id == channel_id_expected)
 
+    # Contract revision v0.4.0 (review L-1): the circuit derives the ephemeral scalar
+    #   r = transientHash(domain, secret, channelId, seq, entropy) as JubjubScalar
+    # with secret = the funder secret (Bytes<32>, tag eph-funder) in open, topUp and startExit, the channel secret
+    # in claim and closeByPayee, and the refund salt in finalizeExit (both Fields, tag ephemeral). The secret for
+    # each circuit is taken from the spec, not from the vector's own ephemeralSecret label (which is checked against it).
+    secret_of_circuit = {"open": "funderSecret", "topUp": "funderSecret", "startExit": "funderSecret",
+                         "claim": "channelSecret", "closeByPayee": "channelSecret", "finalizeExit": "refundSalt"}
+    ch = rec["channel"]
+    d_eph, d_eph_f = domain_of("x402:midnight:batch:ephemeral"), domain_of("x402:midnight:batch:eph-funder")
+    rep.check("records: tags.ephemeral and tags.ephemeralFunder are the specified ones",
+              t.get("ephemeral") == "x402:midnight:batch:ephemeral" and t.get("ephemeralFunder") == "x402:midnight:batch:eph-funder")
+
     for st in rec["steps"]:
         sn = "records step %s (%s, seq %s)" % (st.get("step"), st.get("action"), st.get("seq"))
-        r = _int(st["ephemeralScalar"])
-        R = point_of(st["ephemeralPoint"])
-        rep.check("%s: ephemeralPoint == ephemeralScalar*G" % sn, ec_mul(G, r % R_ORDER) == R)
         seq = _int(st["seq"])
+        src = secret_of_circuit[st["circuit"]]
+        rep.check("%s: ephemeralSecret is the %s's specified secret (%s)" % (sn, st["circuit"], src), st.get("ephemeralSecret") == src)
+        entropy = _int(st["ephemeralEntropy"])
+        if src == "funderSecret":
+            pre = [d_eph_f] + bytes32_repr(_hexbytes(ch["funderSecret"])) + [channel_id, seq, entropy % Q]
+        else:
+            pre = [d_eph, _int(ch[src]) % Q, channel_id, seq, entropy % Q]
+        r = scalar_from_field(transient_hash(pre))
+        rep.check("%s: ephemeralScalar == H([domainOf(%s), %s, channelId, seq, entropy]) mod r" % (sn, "eph-funder" if src == "funderSecret" else "ephemeral", src),
+                  _int(st["ephemeralScalar"]) == r, "computed 0x%064x" % r)
+        R = point_of(st["ephemeralPoint"])
+        rep.check("%s: ephemeralPoint == r*G for the derived r" % sn, ec_mul(G, r) == R)
         base = transient_hash([d_base, channel_id, seq])
         rep.check("%s: recordBase == H([domainOf(record-base), channelId, seq])" % sn,
                   _int(st["recordBase"]) == base, "computed 0x%064x" % base)

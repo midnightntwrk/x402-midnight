@@ -20,7 +20,7 @@ import { ChannelSimulator } from '../src/simulator.js';
 import { ShieldedChannelSimulator } from '../src/shielded-simulator.js';
 import {
   shieldedModule as SJ, encKeypair, canonicalNonce, randomField, decodeAuditRecord, decodePartyRecord, decryptRecord, stateCommitment,
-  type ChannelState, type CoinKey,
+  ephemeralScalarOf, ephemeralScalarOfFunder, type ChannelState, type CoinKey,
 } from '../src/shielded.js';
 import type { ShieldedSimPrivateState as ShieldedPrivateState } from '../src/shielded-simulator.js';
 
@@ -137,8 +137,8 @@ describe('SR-01 / SR-05 malicious witnesses, shielded build (one value changed a
           await rejects(w, run(w, { ...base(w), payeeSecret: flip(secret(2)) }), /not the payee/);
         });
       }
-      it('ephemeralScalar: any value keeps every record correct (it only chooses who can read this call\'s records)', async () => {
-        await run(w, { ...base(w), fixedEphemeral: 123456789n });
+      it('ephemeralEntropy: any value keeps every record correct', async () => {
+        await run(w, { ...base(w), fixedEntropy: 123456789n });
         const seq = BigInt(w.sim.channel(w.id).seq);
         expect(decodeAuditRecord(w.sim.read(w.id, seq, 0, auditor.sk)).deposited).toBe(w.state().deposited);
       });
@@ -194,11 +194,40 @@ describe('SR-01 / SR-05 malicious witnesses, shielded build (one value changed a
     });
   });
 
-  it('ephemeralScalar = 0: R is the identity and anyone decrypts the call\'s records with ANY key; contents stay exact (caller-chosen, accepted: review L-1)', async () => {
-    await w.sim.call('claim', w.payee({}, { fixedEphemeral: 0n }), [w.id, 100n, 9n, sign(w.sim.address, w.id, 100n, 9n)]);
-    const anyone = 424242n;
-    expect(decodeAuditRecord(decryptRecord(w.sim.record(w.id, 1n, 0), w.sim.ephemeral(w.id, 1n), anyone))).toMatchObject({ action: 'claim', amount: 100n, claimed: 100n });
-    expect(decodePartyRecord(decryptRecord(w.sim.record(w.id, 1n, 2), w.sim.ephemeral(w.id, 1n), anyone)).channelSecret).toBe(w.chSecret);
+  // Review L-1, contract revision v0.4.0: r = transientHash(tag, checked secret, channelId, seq, entropy). The caller
+  // supplies only the entropy, so it cannot make r 0, 1 or any value the public knows without publishing the secret.
+  it('the caller\'s entropy cannot choose r: entropy 0 and 1 give neither the identity nor G, and the records decrypt only with the recipient key (review L-1)', async () => {
+    for (const [i, entropy] of [0n, 1n].entries()) {
+      const cum = 100n * BigInt(i + 1), seq = BigInt(i + 1);
+      await w.sim.call('claim', w.payee({}, { fixedEntropy: entropy }), [w.id, cum, 9n, sign(w.sim.address, w.id, cum, 9n)]);
+      const R = w.sim.ephemeral(w.id, seq);
+      expect(R).not.toEqual({ x: 0n, y: 1n });
+      expect(R).not.toEqual(RT.ecMulGenerator(1n));
+      expect(decodeAuditRecord(w.sim.read(w.id, seq, 0, auditor.sk))).toMatchObject({ action: 'claim', claimed: cum });
+      const anyone = decryptRecord(w.sim.record(w.id, seq, 0), R, 424242n);
+      expect(anyone[2]).not.toBe(w.state().deposited);
+      const publicKeyRead = decryptRecord(w.sim.record(w.id, seq, 0), w.sim.ledger().auditorKey, 1n);
+      expect(publicKeyRead[2]).not.toBe(w.state().deposited);
+    }
+  });
+
+  it('r is bound to the checked secret: claim uses the channel secret, topUp and startExit the funder secret, finalizeExit the refund salt (review L-1)', async () => {
+    const e = 777n;
+    await w.sim.call('topUp', w.funder({}, { fixedEntropy: e }), [w.id, { nonce: canonicalNonce(), color: COLOR, value: 5n }]);
+    expect(w.sim.ephemeral(w.id, 1n)).toEqual(RT.ecMulGenerator(ephemeralScalarOfFunder(secret(1), w.id, 1n, e)));
+    await w.sim.call('claim', w.payee({}, { fixedEntropy: e }), [w.id, 100n, 9n, sign(w.sim.address, w.id, 100n, 9n)]);
+    expect(w.sim.ephemeral(w.id, 2n)).toEqual(RT.ecMulGenerator(ephemeralScalarOf(w.chSecret, w.id, 2n, e)));
+    const deadline = BigInt(NOW) + 600n + WINDOW;
+    await w.sim.call('startExit', w.funder({}, { fixedEntropy: e }), [w.id, deadline]);
+    expect(w.sim.ephemeral(w.id, 3n)).toEqual(RT.ecMulGenerator(ephemeralScalarOfFunder(secret(1), w.id, 3n, e)));
+    await w.sim.call('finalizeExit', w.funder({}, { fixedEntropy: e }), [w.id], Number(deadline) + 1);
+    expect(w.sim.ephemeral(w.id, 4n)).toEqual(RT.ecMulGenerator(ephemeralScalarOf(RSALT, w.id, 4n, e)));
+  });
+
+  it('repeated entropy still gives a fresh r per call (seq is in the hash), so no two calls share a keystream (review L-1)', async () => {
+    await w.sim.call('claim', w.payee({}, { fixedEntropy: 5n }), [w.id, 100n, 9n, sign(w.sim.address, w.id, 100n, 9n)]);
+    await w.sim.call('claim', w.payee({}, { fixedEntropy: 5n }), [w.id, 200n, 10n, sign(w.sim.address, w.id, 200n, 10n)]);
+    expect(w.sim.ephemeral(w.id, 1n)).not.toEqual(w.sim.ephemeral(w.id, 2n));
   });
 
   it('a stale pending entry next to real channels is never used (review L-5): open must be given a private state holding only its new entry', async () => {
@@ -211,16 +240,6 @@ describe('SR-01 / SR-05 malicious witnesses, shielded build (one value changed a
     await expect(w.sim.call('claim', { ...w.payee(), channels: { ...w.payee().channels, pending } }, [w.id, 10n, 1n, sign(w.sim.address, w.id, 10n, 1n)])).resolves.toBeTruthy();
   });
 
-  it('ephemeralScalar = 1: the call\'s records become readable from public data (R = G, the recipient key is public), but their contents stay exact', async () => {
-    const cum = 100n;
-    await w.sim.call('claim', w.payee({}, { fixedEphemeral: 1n }), [w.id, cum, 9n, sign(w.sim.address, w.id, cum, 9n)]);
-    // With r = 1 the shared point is r*P = P, the auditor's PUBLIC key from the ledger: anyone can derive the record key
-    // (decryptRecord computes sk*R; sk = 1 and R = P gives exactly P).
-    expect(w.sim.ephemeral(w.id, 1n)).toEqual(RT.ecMulGenerator(1n));
-    const pub = decodeAuditRecord(decryptRecord(w.sim.record(w.id, 1n, 0), w.sim.ledger().auditorKey, 1n));
-    expect(pub).toMatchObject({ action: 'claim', amount: 100n, claimed: 100n, deposited: DEPOSIT });
-    // Harmless (SR-01 reason): only the caller picks r, and the record holds nothing the caller does not already know.
-  });
 });
 
 describe('SR-01 malicious witnesses, unshielded build (the only witnesses are the funder and payee secrets)', () => {

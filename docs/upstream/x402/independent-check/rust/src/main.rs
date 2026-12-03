@@ -461,14 +461,41 @@ fn main() -> ExitCode {
         }
         let rcid = fr(s(s(rec, "channel"), "channelId"));
         rep.check("records: channel.channelId == jubjub channelId", rcid == cid, "");
+        // Contract revision v0.4.0 (review L-1): r = transientHash(domain, secret, channelId, seq, entropy) as JubjubScalar,
+        // secret = the funder secret (Bytes<32>, tag eph-funder) in open, topUp and startExit, the channel secret in
+        // claim and closeByPayee, the refund salt in finalizeExit (Fields, tag ephemeral). The secret per circuit comes
+        // from the spec; the vector's own ephemeralSecret label is checked against it.
+        rep.check(
+            "records: tags.ephemeral and tags.ephemeralFunder are the specified ones",
+            t.get("ephemeral").and_then(J::as_str) == Some("x402:midnight:batch:ephemeral")
+                && t.get("ephemeralFunder").and_then(J::as_str) == Some("x402:midnight:batch:eph-funder"),
+            "",
+        );
+        let rch = s(rec, "channel");
+        let (d_eph, d_eph_f) = (domain_of("x402:midnight:batch:ephemeral"), domain_of("x402:midnight:batch:eph-funder"));
 
         for st in s(rec, "steps").as_array().unwrap() {
             let sn = format!("records step {} ({}, seq {})", s(st, "step"), s(st, "action").as_str().unwrap_or("?"), s(st, "seq"));
-            let r = fr(s(st, "ephemeralScalar"));
-            let rp = point(s(st, "ephemeralPoint"));
-            rep.check(format!("{sn}: ephemeralPoint == ephemeralScalar*G"), rp == Some(g * scalar_v3(r)), "");
-            let Some(rp) = rp else { continue };
             let seq = fr(s(st, "seq"));
+            let circuit = s(st, "circuit").as_str().unwrap_or("?");
+            let src = match circuit {
+                "open" | "topUp" | "startExit" => "funderSecret",
+                "claim" | "closeByPayee" => "channelSecret",
+                "finalizeExit" => "refundSalt",
+                _ => "?",
+            };
+            rep.check(format!("{sn}: ephemeralSecret is the {circuit}'s specified secret ({src})"), st.get("ephemeralSecret").and_then(J::as_str) == Some(src), "");
+            let entropy = fr(s(st, "ephemeralEntropy"));
+            let h = if src == "funderSecret" {
+                th(&[af(d_eph_f), ab(bytes32(s(rch, "funderSecret"))), af(rcid), af(seq), af(entropy)])
+            } else {
+                th(&[af(d_eph), af(fr(s(rch, src))), af(rcid), af(seq), af(entropy)])
+            };
+            let r = scalar_v3(h);
+            rep.check(format!("{sn}: ephemeralScalar == H([domainOf(...), {src}, channelId, seq, entropy]) mod r"), scalar_v3(fr(s(st, "ephemeralScalar"))) == r, format!("computed from {}", fr_hex(h)));
+            let rp = point(s(st, "ephemeralPoint"));
+            rep.check(format!("{sn}: ephemeralPoint == r*G for the derived r"), rp == Some(g * r), "");
+            let Some(rp) = rp else { continue };
             let base = th(&[af(d_base), af(rcid), af(seq)]);
             rep.check(format!("{sn}: recordBase == H([domainOf(record-base), channelId, seq])"), fr(s(st, "recordBase")) == base, format!("computed {}", fr_hex(base)));
             let recs = s(st, "records");

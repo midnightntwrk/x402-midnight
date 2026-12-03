@@ -1,0 +1,4 @@
+# npx tsx src/x402-vectors.ts --check <vectors>  (contract revision v0.4.0: compactc 0.36.1, compact-runtime 0.21.0; 2026-12-03)
+[vectors --check] jubjub: voucher 1 claimed: paid 43700000; voucher 2 claimed: paid 43700000; invalid (a) refused: bad voucher signature; voucher 3 claimed: paid 43700000; invalid (b) refused at the other deployment: bad voucher signature
+[vectors --check] p256: voucher 1 claimed: paid 43700000; voucher 2 claimed: paid 43700000; invalid (a) refused: bad voucher signature; voucher 3 claimed: paid 43700000; invalid (b) refused at the other deployment: bad voucher signature
+[vectors --check] every value identical to the committed file (generatedAt, description and rechecked excepted)

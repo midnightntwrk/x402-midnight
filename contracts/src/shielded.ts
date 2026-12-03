@@ -57,8 +57,9 @@ export const shieldedWitnesses = {
   refundKey: ({ privateState }: Ctx, id: bigint): [ShieldedPrivateState, CoinKey] => [privateState, need(entry(privateState, id).refundKey, 'refundKey')],
   refundSalt: ({ privateState }: Ctx, id: bigint): [ShieldedPrivateState, bigint] => [privateState, need(entry(privateState, id).refundSalt, 'refundSalt')],
   coinIndex: ({ privateState }: Ctx, id: bigint): [ShieldedPrivateState, bigint] => [privateState, entry(privateState, id).coinIndex],
-  // Fresh from the CSPRNG on every call; no override (review L-1: the simulator alone has a test hook).
-  ephemeralScalar: ({ privateState }: Ctx): [ShieldedPrivateState, bigint] => [privateState, RT.jubjubSampleScalar()],
+  // The caller's entropy for the records' ephemeral scalar, fresh from the CSPRNG on every call (review L-1: the
+  // circuit derives r from it, a checked secret and the call's seq; the simulator alone has a test hook).
+  ephemeralEntropy: ({ privateState }: Ctx): [ShieldedPrivateState, bigint] => [privateState, randomField()],
 };
 
 // ---- keys and canonical values ------------------------------------------------------
@@ -98,6 +99,23 @@ const RECORD_DOMAIN = domain('x402:midnight:batch:record');
 const RECORD_BASE = domain('x402:midnight:batch:record-base'), RECORD_SLOT = domain('x402:midnight:batch:record-slot'), KEYSTREAM = domain('x402:midnight:batch:keystream');
 
 export const recordBase = (id: bigint, seq: bigint) => RT.transientHash(V3, [RECORD_BASE, id, seq]);
+
+// The records' ephemeral scalar, as channel-shielded-jubjub.compact derives it (review L-1, contract revision v0.4.0).
+const V5 = new RT.CompactTypeVector(5, RT.CompactTypeField);
+/** transientHash<[Field, Bytes<32>, Field, Field, Field]>: the tuple's field representation is its members' in order. */
+const B32 = new RT.CompactTypeBytes(32), FF = RT.CompactTypeField;
+const FUNDER_TUPLE: RT.CompactType<[bigint, Uint8Array, bigint, bigint, bigint]> = {
+  alignment: () => [...FF.alignment(), ...B32.alignment(), ...FF.alignment(), ...FF.alignment(), ...FF.alignment()],
+  toValue: ([d, s, id, seq, e]) => [...FF.toValue(d), ...B32.toValue(s), ...FF.toValue(id), ...FF.toValue(seq), ...FF.toValue(e)],
+  fromValue: () => { throw new Error('not used'); },
+};
+const EPHEMERAL = domain('x402:midnight:batch:ephemeral'), EPHEMERAL_FUNDER = domain('x402:midnight:batch:eph-funder');
+/** r for claim and closeByPayee (secret: the channel secret) and finalizeExit (secret: the refund salt). */
+export const ephemeralScalarOf = (secret: bigint, id: bigint, seq: bigint, entropy: bigint): bigint =>
+  RT.convertNumericToJubjubScalar(RT.transientHash(V5, [EPHEMERAL, secret, id, seq, entropy]));
+/** r for open, topUp and startExit (secret: the funder secret). */
+export const ephemeralScalarOfFunder = (funderSecret: Uint8Array, id: bigint, seq: bigint, entropy: bigint): bigint =>
+  RT.convertNumericToJubjubScalar(RT.transientHash(FUNDER_TUPLE, [EPHEMERAL_FUNDER, funderSecret, id, seq, entropy]));
 /** recipient: 0 auditor, 1 funder, 2 payee. */
 export const recordKeyOf = (id: bigint, seq: bigint, recipient: 0 | 1 | 2) => RT.transientHash(V3, [RECORD_SLOT, recordBase(id, seq), BigInt(recipient)]);
 

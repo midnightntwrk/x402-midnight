@@ -17,8 +17,12 @@
  *
  * Keys and secrets are fixed test values derived from labels (never use them for anything else). Jubjub Schnorr
  * signing samples a fresh nonce, so a re-run produces different, equally valid Jubjub signatures; P-256 signing is
- * deterministic (RFC 6979), so its signatures reproduce. The record ciphertexts are reproducible: the ephemeral
- * scalars are fixed per step.
+ * deterministic (RFC 6979), so its signatures reproduce. The record ciphertexts are reproducible: each step's ephemeral
+ * entropy is fixed, and the circuit derives the ephemeral scalar from it (contract revision v0.4.0, review L-1).
+ *
+ *   npx tsx bench/src/x402-vectors.ts --records <vectors.json>
+ * regenerates only the records section of the file and leaves every other value as it is (a full run would draw new
+ * Jubjub signatures).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -29,7 +33,7 @@ import { ChannelSimulator } from '../../contracts/src/simulator.js';
 import { ShieldedChannelSimulator } from '../../contracts/src/shielded-simulator.js';
 import {
   shieldedModule as SJ, encKeypair, recordBase, recordKeyOf, decryptRecord, decodeAuditRecord, decodePartyRecord, ACTIONS,
-  type ChannelState, type CoinKey,
+  ephemeralScalarOf, ephemeralScalarOfFunder, type ChannelState, type CoinKey,
 } from '../../contracts/src/shielded.js';
 import {
   requestHash, requestHashV2, requestHashServerId, bodyHash, nextReceiptHead, voucherVerifier, RECEIPT_DOMAIN, REQUEST_HASH_V2_TAG, REQUEST_HASH_RID_TAG,
@@ -289,11 +293,18 @@ async function records() {
   (sim as any).address = hex(sha(`${label}: shielded contract address`));
   const st0: ChannelState = { deposited: DEPOSIT, claimed: 0n, receiptHead: 0n, coinNonce: coinNonce('deposit coin') };
   const entry = (state: ChannelState) => ({ secret: chSecret, state, payoutKey: PAYOUT, refundKey: REFUND, refundSalt, coinIndex: 0n });
-  const r = (step: number) => scalar(`ephemeral scalar ${step}`);
+  const entropy = (step: number) => field(`ephemeral entropy ${step}`);
+  // Which checked secret each step's ephemeral scalar is bound to (channel-shielded-jubjub.compact, ephemeralOf*).
+  const ephemeralSecret = ['funderSecret', 'funderSecret', 'channelSecret', 'funderSecret', 'channelSecret', 'refundSalt'] as const;
+  const rOf = (step: number, seq: bigint, channelId: bigint) => {
+    const src = ephemeralSecret[step - 1];
+    return src === 'funderSecret' ? ephemeralScalarOfFunder(FUNDER_SECRET, channelId, seq, entropy(step))
+      : ephemeralScalarOf(src === 'channelSecret' ? chSecret : refundSalt, channelId, seq, entropy(step));
+  };
   const sign = (id: bigint, cum: bigint, head: bigint) =>
     RT.jubjubSchnorrSign(MSG5, SJ.pureCircuits.voucherDigest({ bytes: RT.encodeContractAddress(sim.address) }, id, cum, head), voucherSk);
 
-  const open = await sim.call('open', { funderSecret: FUNDER_SECRET, channels: { pending: entry(st0) }, fixedEphemeral: r(1) } as any,
+  const open = await sim.call('open', { funderSecret: FUNDER_SECRET, channels: { pending: entry(st0) }, fixedEntropy: entropy(1) } as any,
     [NONCE, RT.jubjubSchnorrVerifyingKey(voucherSk), payeeAuthOf(PAYEE_SECRET), funderEnc.pk, payeeEnc.pk, { nonce: st0.coinNonce, color: SCOLOR, value: DEPOSIT }, WINDOW], NOW);
   const id: bigint = open.result;
   /** The channel state as the payee's latest record has it (what each party rebuilds from the chain). */
@@ -303,8 +314,8 @@ async function records() {
     }
     throw new Error('no party record');
   };
-  const funder = (step: number) => ({ funderSecret: FUNDER_SECRET, channels: { [id.toString()]: entry(state()) }, fixedEphemeral: r(step) }) as any;
-  const payee = (step: number) => ({ payeeSecret: PAYEE_SECRET, channels: { [id.toString()]: { ...entry(state()), refundSalt: undefined } }, fixedEphemeral: r(step) }) as any;
+  const funder = (step: number) => ({ funderSecret: FUNDER_SECRET, channels: { [id.toString()]: entry(state()) }, fixedEntropy: entropy(step) }) as any;
+  const payee = (step: number) => ({ payeeSecret: PAYEE_SECRET, channels: { [id.toString()]: { ...entry(state()), refundSalt: undefined } }, fixedEntropy: entropy(step) }) as any;
 
   const h1 = nextReceiptHead(0n, requestHash(REQUESTS[0] as any), CHARGE), h2 = nextReceiptHead(h1, requestHash(REQUESTS[1] as any), CHARGE);
   const steps: Array<{ circuit: string; run: () => Promise<unknown> }> = [
@@ -322,7 +333,8 @@ async function records() {
     const seq = BigInt(sim.channel(id).seq);
     if (seq !== BigInt(i)) throw new Error(`step ${s.circuit}: seq ${seq}, expected ${i}`);
     const R = sim.ephemeral(id, seq);
-    if (R.x !== RT.ecMulGenerator(r(i + 1)).x) throw new Error(`step ${s.circuit}: the ephemeral point is not r·G`);
+    const r = rOf(i + 1, seq, id);
+    if (R.x !== RT.ecMulGenerator(r).x || R.y !== RT.ecMulGenerator(r).y) throw new Error(`step ${s.circuit}: the ephemeral point is not r·G for the derived r`);
     const recs: Record<string, unknown> = {};
     for (const [name, w, sk] of who) {
       const slot = recordKeyOf(id, seq, w);
@@ -337,14 +349,16 @@ async function records() {
     }
     const action = (recs.auditor as any)?.decoded?.action;
     out.push({ step: i + 1, circuit: s.circuit, action, actionCode: Number(Object.entries(ACTIONS).find(([, a]) => a === action)?.[0]), seq: Number(seq),
-      ephemeralScalar: F(r(i + 1)), ephemeralPoint: { x: F(R.x), y: F(R.y) }, recordBase: F(recordBase(id, seq)), records: recs });
+      ephemeralSecret: ephemeralSecret[i], ephemeralEntropy: F(entropy(i + 1)), ephemeralScalar: F(r), ephemeralPoint: { x: F(R.x), y: F(R.y) }, recordBase: F(recordBase(id, seq)), records: recs });
   }
   return {
     format: 'midnight-batch-settlement/v1',
     tags: {
       record: 'x402:midnight:batch:record', recordBase: 'x402:midnight:batch:record-base', recordSlot: 'x402:midnight:batch:record-slot',
       keystream: 'x402:midnight:batch:keystream', keyDigest: 'x402:midnight:batch:key-digest',
+      ephemeral: 'x402:midnight:batch:ephemeral', ephemeralFunder: 'x402:midnight:batch:eph-funder',
     },
+    ephemeralScalar: "r = transientHash(domain, secret, channelId, seq, entropy) mod the Jubjub subgroup order: <ephemeralFunder> with [Field, Bytes<32>, Field, Field, Field] for secret = funderSecret (open, topUp, startExit); <ephemeral> with Vector<5, Field> for secret = channelSecret (claim, closeByPayee) or refundSalt (finalizeExit)",
     keys: {
       auditor: { secret: F(auditor.sk), publicKey: { x: F(auditor.pk.x), y: F(auditor.pk.y), wire: keyToWireHex('jubjub', auditor.pk) } },
       funder: { secret: F(funderEnc.sk), publicKey: { x: F(funderEnc.pk.x), y: F(funderEnc.pk.y) } },
@@ -352,11 +366,25 @@ async function records() {
     },
     contractAddress: sim.address,
     channel: {
-      channelId: F(id), nonce: F(NONCE), channelSecret: F(chSecret), refundSalt: F(refundSalt), deposited: DEPOSIT.toString(),
+      channelId: F(id), nonce: F(NONCE), funderSecret: hex(FUNDER_SECRET), channelSecret: F(chSecret), refundSalt: F(refundSalt), deposited: DEPOSIT.toString(),
       payoutKey: hex(PAYOUT.bytes), refundKey: hex(REFUND.bytes), tokenColor: hex(SCOLOR), voucherKey: keyToWireHex('jubjub', RT.jubjubSchnorrVerifyingKey(voucherSk)),
     },
     steps: out,
   };
+}
+
+if (process.argv[2] === '--records') {
+  // Regenerates the records section from the current shielded build (contract revision v0.4.0: the ephemeral scalar
+  // is derived in-circuit) and leaves every other value as it is.
+  const file = process.argv[3];
+  const cur = JSON.parse(readFileSync(file, 'utf8'));
+  cur.records = await records();
+  cur.version = '0.4';
+  cur.description = String(cur.description).replace('binding v0.3', 'binding v0.4') +
+    ' Version 0.4: the records section was regenerated from contract revision v0.4.0 (compactc 0.36.1), whose circuits derive the ephemeral scalar from a checked secret, the channel id, the sequence number and per-step entropy; every other section is unchanged.';
+  writeFileSync(file, JSON.stringify(cur, null, 2) + '\n');
+  console.error(`[vectors] ${file}: records regenerated (${cur.records.steps.length} steps); version 0.4`);
+  process.exit(0);
 }
 
 if (process.argv[2] === '--merge') {
@@ -375,7 +403,7 @@ if (process.argv[2] === '--merge') {
 
 const out = {
   description: 'Test vectors for batch-settlement on Midnight, binding v0.3 (neutral x402:midnight:batch:* domain tags, tagged receipt step). Generated by bench/src/x402-vectors.ts from the compiled contracts (compactc 0.35.0, compact-runtime 0.20.0): every valid voucher was claimed by the real claim circuit and every invalid case refused; every record was read from the simulated ledger and decrypted with its recipient key. Field values are 0x-prefixed big-endian hex; amounts are decimal strings. The Jubjub section and the records are also checked independently of this code: in Python from Midnight\'s sources, and in Rust with Midnight\'s own midnight-ledger crates (docs/upstream/x402/independent-check/).',
-  version: '0.3',
+  version: '0.4',
   generatedAt: new Date().toISOString(),
   receiptChain: { tag: 'x402:midnight:batch:receipt', domain: F(RECEIPT_DOMAIN), step: "receiptHead' = transientHash<Vector<4, Field>>([domain, receiptHead, requestHash, charge]), genesis 0" },
   jubjub: await build('jubjub'),

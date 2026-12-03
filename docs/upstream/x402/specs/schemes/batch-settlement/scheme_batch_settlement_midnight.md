@@ -1,8 +1,8 @@
 # Scheme: `batch-settlement` on `Midnight`
 
-Status: **draft**, v0.4 (PR-DATE). The reference implementation is the
+Status: **draft**, v0.5 (revision of v0.4, PR-DATE). The reference implementation is the
 [`x402-midnight`](https://github.com/mbs-midnight/x402-midnight/tree/binding-v0.4) repository at release
-`binding-v0.4`, contract revision `v0.3.0`. Its SDK versions, measurements and test results are in
+`binding-v0.4`, contract revision `v0.3.0`; this revision's records follow contract revision `v0.4.0`. Its SDK versions, measurements and test results are in
 [`reference-implementation.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/reference-implementation.md).
 The planned external audit covers the contracts, the cryptographic design and the protocol; the services are
 reference code, audited by each operator for its own deployment (*Security and Trust*, *Audit scope*).
@@ -220,13 +220,22 @@ This is the record format that the `enforced-audit` declaration names (proposed 
 
 ```text
 recordBase = transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:record-base"), channelId, seq])
+r          = transientHash<[Field, Bytes<32>, Field, Field, Field]>([domainOf("x402:midnight:batch:eph-funder"), funderSecret, channelId, seq, entropy]) as JubjubScalar
+                                                                               open, topUp, startExit
+r          = transientHash<Vector<5, Field>>([domainOf("x402:midnight:batch:ephemeral"), secret, channelId, seq, entropy]) as JubjubScalar
+                                                                               claim, closeByPayee (secret = channel secret); finalizeExit (secret = refund salt)
 ephemerals[recordBase] = R = r·G
 slot(who)  = transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:record-slot"), recordBase, who])      who: 0 auditor, 1 funder, 2 payee
 K          = transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:record"), (r·P).x, (r·P).y])         the recipient computes s·R = r·P
 records[slot(who)] = [ m_i + transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:keystream"), K, i]) ]  for i = 0..9
 ```
 
-**Ephemeral scalar.** `r` MUST be drawn from a cryptographically secure random generator for each call and never reused. The caller supplies it and the circuit cannot check it (*Security and Trust*, *Record randomness*).
+**Ephemeral scalar.** The circuit derives `r`; the caller does not choose it.
+
+- **Inputs.** A secret the circuit has already checked: the funder secret, checked against `funderAuth`, in `open`, `topUp` and `startExit`; the channel secret, checked against `secretCommit`, in `claim` and `closeByPayee`; the funder-only refund salt, checked with the refund key against `refundCommit`, in `finalizeExit`. Then the channel id, the call's `seq`, and the caller's `entropy`, a Field.
+- **Entropy.** The caller MUST draw `entropy` from a cryptographically secure random generator for each call.
+- **Reduction.** The cast to `JubjubScalar` reduces the hash modulo the Jubjub subgroup order.
+- **Why each input.** The secret keeps `r` unknown to anyone who does not hold it, whatever entropy the caller supplies. The entropy keeps `r` unknown to a party that later learns the secret. `seq` makes `r` unique per call, even if the entropy repeats.
 
 **What the records contain.**
 
@@ -694,11 +703,13 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 
 - Every value a circuit relies on is either checked against a commitment or derived in-circuit. In shielded mode that includes the state opening, the coin, its ledger position, the payout and refund keys, and the channel secret.
 
-**Record randomness (shielded).** The caller of a circuit supplies the records' ephemeral scalar `r`, and the circuit cannot tell a fresh value from a chosen one.
+**Record randomness (shielded).** The circuit derives each call's ephemeral scalar `r` from a secret it has checked, the call's `seq` and the caller's entropy (*Encrypted records*).
 
-- **What a caller can expose.** With `r = 0`, `R` is the identity and every record of the call decrypts with any key. With `r = 1`, or any `r` the caller publishes, anyone can read them from public data. A reused `r` gives the records of two calls the same keystream for each recipient, so the difference of their plaintexts becomes public.
+- **What a caller cannot do.** It cannot make `r` zero, one, or any other value the public knows: `r` depends on the secret through the hash. It cannot reuse `r` either, since `seq` is unique per call, so no two calls share a keystream for a recipient.
+- **What weak entropy costs.** Only parties that hold the step's secret could compute `r`, and each secret is chosen so that its holders already know the records it would open: the funder for `open`, `topUp`, `startExit` and `finalizeExit`, and the holders of the channel opening for `claim` and `closeByPayee`.
+- **What a caller can still expose.** A caller that publishes its secret and entropy makes its call's records readable.
 - **Only what the caller already holds.** A call's records contain only values its caller knows: the funder's own channel state, secret and keys for `open`, `topUp`, `startExit` and `finalizeExit`; the channel state, channel secret and payout key for `claim` and `closeByPayee`, whose caller holds the state opening. A caller can disclose those off-chain in any case. Onchain the disclosure is permanent and verifiable, and a party record carries the channel secret, with which anyone can test guesses against the channel's key commitments.
-- **The auditor guarantee holds.** The circuit writes the auditor record in the same transaction as the state change, and its contents are exact for every `r`. Whatever `r` a caller chooses decides only who else can read the record, never what it says, so the auditor always receives a correct record of every state change.
+- **The auditor guarantee holds.** The circuit writes the auditor record in the same transaction as the state change, and its contents are exact for every `r`. Who else can read a record never changes what it says, so the auditor always receives a correct record of every state change.
 
 **Replay and cross-deployment use.**
 
@@ -752,7 +763,7 @@ The reference contracts MUST NOT be deployed on Mainnet with real value until an
 
 ## Test Vectors
 
-Machine-readable vectors are in [`scheme_batch_settlement_midnight.vectors.json`](scheme_batch_settlement_midnight.vectors.json), version 0.3: the neutral tags, the tagged receipt step, Field values in `0x` hex. Each scheme also has a `resendExample`: voucher 3's payload after a corrective 402 at count 1, with voucher 2 in `resend` and the request facts its hash is recomputed from. Version 0.3 adds the `requestHashServerId` section; every value from version 0.2 is unchanged.
+Machine-readable vectors are in [`scheme_batch_settlement_midnight.vectors.json`](scheme_batch_settlement_midnight.vectors.json), version 0.4: the neutral tags, the tagged receipt step, Field values in `0x` hex. Each scheme also has a `resendExample`: voucher 3's payload after a corrective 402 at count 1, with voucher 2 in `resend` and the request facts its hash is recomputed from. Version 0.3 adds the `requestHashServerId` section; every value from version 0.2 is unchanged. Version 0.4 regenerates the records section for the derived ephemeral scalar; every other section is unchanged.
 
 **Using them.** An implementation recomputes every tag, id, request hash, receipt head, digest and record from the inputs below and compares the values; it verifies every signature rather than comparing bytes, since Jubjub signatures are not reproducible; and it refuses both invalid cases.
 
@@ -848,7 +859,7 @@ Case 1 paid as a channel's first voucher, with the receipt step unchanged: from 
 
 ### Encrypted records (`midnight-batch-settlement/v1`)
 
-One shielded channel goes through every action, with a fixed ephemeral scalar per step so the ciphertexts reproduce. The JSON file gives, per step and recipient, the record slot, the ten ciphertext Fields, the ten plaintext Fields and their decoding, and the secret keys.
+One shielded channel goes through every action, with fixed entropy per step so the ciphertexts reproduce. Each step gives its entropy, the secret its ephemeral scalar is bound to, and the derived scalar and point. The JSON file gives, per step and recipient, the record slot, the ten ciphertext Fields, the ten plaintext Fields and their decoding, and the secret keys.
 
 | Key | Public key `x` |
 |---|---|
@@ -869,6 +880,7 @@ One shielded channel goes through every action, with a fixed ephemeral scalar pe
 
 | Version | Date | Changes | Authors |
 |---|---|---|---|
+| v0.5 | REVISION-DATE | *Encrypted records*: the circuit derives the ephemeral scalar from a checked secret, the channel id, `seq` and the caller's entropy (review finding L-1; contract revision `v0.4.0`); the caller supplies only the entropy. *Record randomness* rewritten for it. Vectors version 0.4: the records section regenerated; every other value unchanged. The wire format is unchanged | @mbs-midnight |
 | v0.4 | PR-DATE | Vectors unchanged. Ledger 9 on all three registered networks. Network identifiers follow MIP-0008 as amended in midnightntwrk/midnight-improvement-proposals#436 (merged 21 November 2026; MIP status: Draft): CAIP-2 grammar, unregistered names, the two-step instance check, Preview's relaunch. `requestNonce` at least 128 bits, from a CSPRNG. *Voucher Management*: self-managed only. `/settle`: `maxClaimChannels`, retries only after `settlement_pending`, no replay of a confirmed redemption, `channel_busy` for concurrent duplicates, `extra.channelStates[]`. `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers`. *Security and Trust*: each party stores, durably and before the channel opens, every secret it needs to end the channel. *Facilitator Interface*: one fee coin per concurrent settlement. SDK versions, measurements and test results moved out of the spec, to the reference implementation's `reference-implementation.md`. *Encrypted records*: `r` from a CSPRNG for each call, never reused. *Security and Trust*: record randomness; audit scope | @mbs-midnight |
 | v0.3 | 2026-10-21 | Privacy considerations: a channel's own activity is linkable through its stable `channelId` and its sequence number, with three mitigations (line rotation, per-agent lines, scheduled settlement). Request binding by a server-issued id, a fallback for clients that cannot see the request: `extra.requestId` or the `PAYMENT-REQUEST-ID` header, the `requestHash (rid)` encoding, what it binds and what it does not, `request_id_unknown`, its vectors and both independent checks. requestHash v1 and v2 unchanged | @mbs-midnight |
 | v0.2 | 2026-10-15 | Neutral `x402:midnight:batch:*` domain tags and a tagged receipt step (contract revision `v0.2.0-rc1`); Field values in `0x` hex; `payTo` in Bech32m; CAIP-2 references mainnet, preprod and preview only; node versions date-stamped; commit-before-serve rationale; requestHash v2 with a pseudonymous `agentId`, and shared channels; period-end claims; one-claim-per-channel rationale; vectors for v2 hashes and encrypted records. Then, in the same draft: the corrective 402 as the binding's rule, with client-side `resend` (paid, not served) instead of a rollback or a gap fill, why it differs from EVM, and the funder's exposure; a restarted server starts from the anchor; retries replayed from a cached first response (SHOULD), at most one re-serve otherwise; event names `x402mb/<Action>` (contract revision `v0.2.0`); known limitations (gaps above 16, the signer's store); `resendExample` vectors; the check with Midnight's Rust crates | @mbs-midnight |
