@@ -1,12 +1,13 @@
 # Audit scope
 
 Input for an external audit quote of this repository at `binding-v0.4` (commit `eb25897`, contract revision
-`v0.3.0`). Counts and classifications only.
+`v0.3.0`), after one cleanup: an unused Ed25519 signer was removed from `contracts/src/signers.ts` (2026-12-03;
+no circuit or verifier key changed). Counts and classifications only.
 
 **How lines are counted.** Lines that hold code: blank lines and comment-only lines are excluded (`//` and `/* */` in
 Compact, TypeScript and Rust; `#` and docstrings in Python and shell). Generated output (`contracts/src/managed/`,
 the compiler's TypeScript bindings and ZKIR) is excluded. The code is dense: many lines exceed 120 characters.
-Counted 2026-12-03 over every tracked source file (127 files, 16,384 lines in all).
+Counted 2026-12-03 over every tracked source file (127 files, 16,364 lines in all).
 
 ## 1. Line counts
 
@@ -66,12 +67,12 @@ Production code (`src/`), by package:
 
 | Package | Files | Lines |
 |---|---|---|
-| `contracts/src/*.ts`: bindings, witnesses, voucher signers, simulators | 6 | 349 |
+| `contracts/src/*.ts`: bindings, witnesses, voucher signer, simulators | 6 | 329 |
 | `packages/chain`: wallet, providers, chain state, channel operations, shielded operations, fees, secrets at rest | 17 | 1,883 |
 | `packages/sdk`: payer, voucher verification, receipt chain, wire codec | 6 | 667 |
 | `packages/x402-midnight`: client, resource-server and facilitator schemes for `@x402/core` | 6 | 794 |
 | `services`: policy signer and its store, payee, facilitator, watcher, funder channels, drip funder, audit and audit viewer | 17 | 2,682 |
-| **Production total** (Compact channel code 554, test tokens 11, TypeScript 6,375) | 60 | **6,940** |
+| **Production total** (Compact channel code 554, test tokens 11, TypeScript 6,355) | 60 | **6,920** |
 
 Tests, harnesses and tooling, not production code:
 
@@ -94,7 +95,7 @@ Tests, harnesses and tooling, not production code:
   server's voucher checks, and the chain code they submit through.
 - **Tier 3:** everything else.
 
-### Tier 1: 1,005 lines
+### Tier 1: 985 lines
 
 | File | Lines | What |
 |---|---|---|
@@ -107,7 +108,7 @@ Tests, harnesses and tooling, not production code:
 | `contracts/src/witnesses.ts` | 15 | Unshielded witnesses (funder and payee secrets) |
 | `contracts/src/shielded.ts` | 101 | Shielded witnesses, record keys, record decryption and decoding |
 | `contracts/src/channel.ts` | 83 | Voucher schemes: Jubjub signing over the contract's own `voucherDigest`; event decoding |
-| `contracts/src/signers.ts` | 40 | P-256 digest signer (the KMS/HSM interface). Also holds an Ed25519 signer from an early spike that no code uses |
+| `contracts/src/signers.ts` | 20 | P-256 digest signer (the KMS/HSM interface) |
 | `packages/sdk/src/receipts.ts` | 94 | Request hashes v1, v2 and rid; the receipt chain step |
 | `packages/sdk/src/voucher.ts` | 118 | Voucher wire format and off-chain signature verification |
 
@@ -224,9 +225,9 @@ All of it is in the repository at `binding-v0.4`. Sizes are in words.
 | Part | Files | Lines |
 |---|---|---|
 | Compact: all three channel builds and the pure helpers | 6 | 554 |
-| Tier 1 TypeScript | 6 | 451 |
+| Tier 1 TypeScript | 6 | 431 |
 | Tier 2 TypeScript | 29 | 4,647 |
-| **Total** | **41** | **5,652** |
+| **Total** | **41** | **5,632** |
 
 Circuits: 18 exported channel circuits (6 per build), 3 `voucherDigest` and 5 shielded pure helpers. Two signature
 schemes (Jubjub Schnorr, P-256 ECDSA), both custody modes.
@@ -243,7 +244,7 @@ schemes (Jubjub Schnorr, P-256 ECDSA), both custody modes.
 Circuits: 6 exported channel circuits, `voucherDigest` and 5 pure helpers. One signature scheme (Jubjub Schnorr).
 
 Left out of (b): the unshielded core and both unshielded builds (215 lines of Compact), the P-256 signer
-(`signers.ts`, 40) and the unshielded witnesses (`witnesses.ts`, 15), and `channel-ops.ts`. Most Tier 2 code serves
+(`signers.ts`, 20) and the unshielded witnesses (`witnesses.ts`, 15), and `channel-ops.ts`. Most Tier 2 code serves
 both custody modes through one interface (the signer, payee, facilitator, watcher, wallet and chain state), so (b)
 keeps nearly all of it. The facilitator, payee and funder-channel files contain unshielded paths alongside the
 shielded ones.
