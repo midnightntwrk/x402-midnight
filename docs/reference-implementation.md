@@ -21,7 +21,11 @@ toolchain's prover ([verifier-keys-v0.3.0.md](verifier-keys-v0.3.0.md)).
 scalar in-circuit (review finding L-1). It changes the six shielded circuits and their verifier keys
 ([verifier-keys-v0.4.0.md](verifier-keys-v0.4.0.md)), and the records section of the vectors (version 0.4). The
 checks on it: 501 tests; the Python checker 170 checks and the Rust checker 128, both deriving each ephemeral scalar;
-OpenSSL 8; `--check` identical; and the local shielded evidence ([evidence-v0.4.0-local.md](evidence-v0.4.0-local.md)).
+OpenSSL 8; `--check` identical; the local shielded evidence ([evidence-v0.4.0-local.md](evidence-v0.4.0-local.md)); and
+the Preprod runs of 2026-12-03 ([evidence-v0.4.0-preprod.md](evidence-v0.4.0-preprod.md)): M2s 43 of 43 checks (leak 0
+of 387, control 23), M3 31 of 31 in both modes (leak 0 of 32, control 28; p95 13.11 ms unshielded, 15.69 ms
+shielded; unshielded 4 transactions and 1.583 DUST, shielded 5 and 2.789 DUST per 1,000 payments), every channel
+closed afterwards.
 
 ## Networks and libraries
 

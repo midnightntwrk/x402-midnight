@@ -23,5 +23,10 @@ Raw logs and outputs are in `bench/out/` and `m3/out/` (git-ignored).
 - **Unshielded is identical.** Its circuits did not change, and each transaction's fee is within 0.00001 DUST.
 - **Shielded came in lower.** The difference is almost all in `closeByPayee` (0.568 DUST, then 0.265). The other four
   transactions are within 0.0006 DUST of each other, `open` included (1.512 in both).
+- **Why the closes differ.** Neither close settled a final voucher: each moved 0 and left the channel refund-pending.
+  Each spent one DUST coin and grew the contract state by the same 1,558 bytes. Priced under identical ledger
+  parameters, the two transactions' costs differ only in the ledger's bytes-written measure (1,073 against 408), which
+  depends on where the writes land in the contract's stored state rather than on the circuit, so the gap is not a
+  cost of `v0.4.0`. (Read from both runs' indexer dumps with `@midnightntwrk/ledger-v9` 1.0.2, `Transaction.cost`.)
 - **Fees vary per run.** They depend on fee-coin selection and block conditions. These runs show no measurable fee cost
   from the added rows.

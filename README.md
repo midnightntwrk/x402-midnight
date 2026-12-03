@@ -40,6 +40,7 @@ for byte; the verifier-key hashes of the audited build are published, so anyone 
 | [Reference implementation](docs/reference-implementation.md) | The SDK versions, measurements and test results behind the spec, which x402's spec rules keep out of the spec |
 | [Conformance list](docs/upstream/x402/enforced-audit-conformance.md) | Each conformance claim, with the run that checks it |
 | [Independent checkers](docs/upstream/x402/independent-check/README.md) | The vectors re-checked without this code: Python (standard library only), OpenSSL, and Rust on Midnight's own crates |
+| [Preprod evidence, `v0.4.0`](docs/evidence-v0.4.0-preprod.md) | The shielded lifecycles and the 1,000-call run (both modes) on Midnight Preprod, 2026-12-03, with transaction ids, fees and the close-out |
 | [Preprod evidence, `v0.3.0`](docs/evidence-v0.3.0-preprod.md) | The previous revision's runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |
 | [Local devnet evidence, `v0.4.0`](docs/evidence-v0.4.0-local.md) | The shielded lifecycles and the 1,000-call run on contract revision `v0.4.0` |
 | [Local devnet evidence, `v0.3.0`](docs/evidence-v0.3.0-local.md) | The previous revision's runs, plus the exit drills and scale months, on a local devnet; the unshielded builds are unchanged in `v0.4.0` |
