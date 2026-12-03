@@ -34,6 +34,14 @@ auditor guarantee (FR-20) holds. Spec v0.4 now requires `r` from a CSPRNG for ea
 the external audit, contract revision `v0.4.0` derives `r` in-circuit from a checked secret, the channel id, the
 sequence number and caller entropy (option O4b; [plan.md](plan.md), [options](l1-ephemeral-scalar-options.md)).
 
+**L-1, 2026-12-03: closed by contract revision `v0.4.0`.** Each shielded circuit derives
+`r = transientHash(tag, secret, channelId, seq, entropy) as JubjubScalar`, with the funder secret (`open`, `topUp`,
+`startExit`), the refund salt (`finalizeExit`) or the channel secret (`claim`, `closeByPayee`), each already checked
+by the circuit; the caller supplies only the entropy. Tests in `security.test.ts`: entropy 0 and 1 give neither
+the identity nor G and the records decrypt only with the recipient key; r is bound to each circuit's checked
+secret; repeated entropy still gives a fresh r. The six shielded verifier keys changed
+([verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md)); `topUp`'s rule-9 cap rose to 58,250 rows.
+
 **Mechanical verification.** `/midnight-verify:verify` is not installed in this environment, so the High
 finding was confirmed with a simulator proof of concept in the repo (the reviewer's own scratchpad probe
 reproduced it independently first): `contracts/test/security.test.ts` "SR-01 open: the deposit coin nonce

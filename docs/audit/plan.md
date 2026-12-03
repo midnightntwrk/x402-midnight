@@ -28,6 +28,12 @@ with the hardening below planned.
 
 ### 2. Contract revision `v0.4.0`: L-1 hardened in-circuit (option O4b)
 
+**Status (2026-12-03):** implemented on branch `contract-v0.4.0`, not merged. Measured: +459 to +531 rows,
+no k change, `topUp` 58,250 rows under the raised cap; verifier keys in
+[verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md). As built, the funder secret enters the hash as `Bytes<32>`
+under its own tag (`x402:midnight:batch:eph-funder`); the channel secret and the refund salt use
+`x402:midnight:batch:ephemeral`.
+
 The shielded build derives `r` in-circuit instead of taking it as a witness:
 `r = transientHash([domainOf("x402:midnight:batch:ephemeral"), secret, channelId, seq, entropy]) as JubjubScalar`.
 `entropy` is a new witness. `secret` is a value the circuit has already checked:
@@ -73,15 +79,15 @@ circuit moves to a larger k.
 ### 3. Audit freeze
 
 - CI green on Node 22 and 24 for the commit.
-- A signed tag on that commit marks the code under audit. Its name is to be decided, for example
-  `audit-freeze-v0.4.0`. It is pushed only on approval.
+- A signed tag on that commit, `audit-freeze-v0.4.0`, marks the code under audit. It is pushed only on approval.
 - The verifier-key hashes of every circuit of the frozen build are published with the tag.
 - After the freeze, contract and Tier 1 changes happen only in answer to audit findings, each in its own commit.
 
-## Open decisions
+## Decisions (2026-12-03)
 
-- **Spec version and upstream PR timing.** Step 2 changes the binding's *Encrypted records* and its record vectors.
-  The upstream spec PR can wait for `v0.4.0`, so the spec and vectors it carries match the audited build. Or it can
-  open on `binding-v0.4`, and the change follows in a later revision of the spec.
-- **The freeze tag's name.**
-- **Preprod re-runs for `v0.4.0`.**
+- **Upstream PR timing.** The PR opens on `binding-v0.4` once the Foundation signs off; `v0.4.0`'s spec change
+  (spec v0.5) follows as a revision during review. `binding-v0.4` is not moved now; the release-day steps move it
+  once.
+- **The freeze tag's name:** `audit-freeze-v0.4.0`.
+- **Preprod re-runs for `v0.4.0`:** approved for the shielded runs only (M2s, and M3's shielded mode), once
+  `v0.4.0` passes locally, with a new Blockfrost project created and sealed for them.

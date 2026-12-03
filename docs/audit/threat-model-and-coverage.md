@@ -75,12 +75,12 @@
 **Open threats and why.**
 - **T15 auditor key compromise:** accepted for the PoC (SPEC); rotation is out of scope in version 1 (R8).
 - **T13 `transientHash` across ledger upgrades:** a production caveat (rule 5), unchanged.
-- **Review L-1 (rest, caller-chosen record randomness):** understood (2026-12-03). A caller can expose only
-  its own call's records, which hold nothing it does not already know, and the auditor record is exact for
-  every `r` (FR-20 holds). Spec v0.4 makes a fresh `r` from a CSPRNG, never reused, a MUST and states what a
-  chosen `r` exposes (*Encrypted records*, *Security and Trust*). In-circuit hardening is planned before the
-  external audit: option O4b, contract revision `v0.4.0` ([plan.md](plan.md);
-  [l1-ephemeral-scalar-options.md](l1-ephemeral-scalar-options.md)).
+- **Review L-1 (caller-chosen record randomness):** closed in contract revision `v0.4.0` (option O4b): the
+  circuit derives r from a checked secret, the channel id, seq and the caller's entropy, so a caller can no longer
+  make r zero, one or any publicly known value, nor reuse it ([plan.md](plan.md);
+  [l1-ephemeral-scalar-options.md](l1-ephemeral-scalar-options.md); spec v0.5, *Encrypted records*,
+  *Record randomness*). Under `v0.3.0` it was understood and accepted: a caller could expose only its own
+  call's records, and the auditor record was exact for every r.
 - **Review L-3 (test-token fixture):** open; reasons in SR-10. M-1, L-2, S-1 and S-3 were closed in M4.5.
 - **Refund coins at fresh keys** must be swept into the treasury wallet (or the treasury must watch those
   keys): an operational job this PoC does not build (M4.5 decision 2).
@@ -107,7 +107,7 @@ the named check and the ledger unchanged; ○ = not read by that circuit.
 | `funderSecret` (one bit) | free choice ¹ | ✔ not the funder | ○ | ○ | ✔ | ○ ⁴ |
 | `payeeSecret` (one bit) | ○ | ○ | ○ | ✔ not the payee | ○ | ○ |
 | `coinIndex` (wrong mt_index) | ○ | on chain ⁵ | on chain ⁵ | on chain ⁵ | ○ | on chain ⁵ |
-| `ephemeralScalar` (any, 0, 1) | harmless ⁶ | harmless ⁶ | harmless ⁶ | harmless ⁶ | harmless ⁶ | harmless ⁶ |
+| `ephemeralEntropy` (any, 0, 1) | harmless ⁶ | harmless ⁶ | harmless ⁶ | harmless ⁶ | harmless ⁶ | harmless ⁶ |
 | honest call after every rejected one | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 
 Unshielded build: the only witnesses are `funderSecret` (`open`: free choice; `topUp`, `startExit`: another
@@ -126,8 +126,10 @@ unshielded U128 max, no wrap, 2^128 and the field modulus refused by the type ch
    whoever builds it, the refund cannot be redirected (tested with the payee building it).
 5. The ledger's Merkle-path check binds `coinIndex`; the simulator has no Merkle tree. Tested on chain:
    SR-02 lifecycle `w` (`bench/src/m2s-lifecycle.ts`).
-6. r only chooses who can read the call's records; contents stay exact (asserted for r = 123456789, 0, 1).
-   r = 0 or 1 makes the call's records public, but only the caller chooses r and the records hold nothing
-   the caller does not already know (review L-1).
+6. Since contract revision `v0.4.0` the circuit derives r from a checked secret, the channel id, seq and the
+   caller's entropy (review L-1, option O4b). Contents stay exact for any entropy (asserted for 123456789, 0, 1);
+   entropy 0 and 1 give neither the identity nor G, r is bound to each circuit's checked secret, and repeated
+   entropy still gives a fresh r per call. Before v0.4.0 the caller chose r itself, and r = 0 or 1 made the
+   call's records public.
 
 Since M4.5 the suite also covers SR-12 (claim refused while Exiting; settlement by `closeByPayee`), SR-13 (point validity), SR-14 (domain tags) and SR-15 (refund salt): see `review-findings.md` → M4.5, and `contracts/test/security.test.ts` (85 tests) and `contracts/test/channel.test.ts`.

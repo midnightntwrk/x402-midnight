@@ -10,7 +10,8 @@ transaction. One contract design supports two custody modes:
   auditor, inside the circuit.
 
 This repository is the reference implementation for the binding's specification, release `binding-v0.4` (contract
-revision `v0.3.0`).
+revision `v0.3.0`). Contract revision `v0.4.0`, the revision planned for the external audit, derives the shielded
+records' ephemeral scalar in-circuit (review finding L-1; [docs/audit/plan.md](docs/audit/plan.md)).
 
 ## Status
 
@@ -39,8 +40,8 @@ for byte; the verifier-key hashes of the audited build are published, so anyone 
 | [Conformance list](docs/upstream/x402/enforced-audit-conformance.md) | Each conformance claim, with the run that checks it |
 | [Independent checkers](docs/upstream/x402/independent-check/README.md) | The vectors re-checked without this code: Python (standard library only), OpenSSL, and Rust on Midnight's own crates |
 | [Preprod evidence](docs/evidence-v0.3.0-preprod.md) | The runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |
-| [Local devnet evidence](docs/evidence-v0.3.0-local.md) | The same runs, plus the exit drills and scale months, on a local devnet |
-| [Verifier keys](docs/verifier-keys-v0.3.0.md) | How to reproduce the deployed verifier keys |
+| [Local devnet evidence](docs/evidence-v0.3.0-local.md) | The same runs, plus the exit drills and scale months, on a local devnet; [v0.4.0](docs/evidence-v0.4.0-local.md): the shielded runs again |
+| [Verifier keys](docs/verifier-keys-v0.3.0.md) | How to reproduce the deployed verifier keys; [v0.4.0](docs/verifier-keys-v0.4.0.md) changes the six shielded circuits' |
 | [Threat model and coverage](docs/audit/threat-model-and-coverage.md) | Each threat, and the test or run that covers it |
 | [SOURCE.md](SOURCE.md) | Where each part of this repository came from |
 

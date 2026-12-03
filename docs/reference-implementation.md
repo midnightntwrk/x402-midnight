@@ -17,6 +17,12 @@ section it supports. The full runs, with transaction ids and fees, are in
 `v0.3.0` is revision `v0.2.0` recompiled: its circuits are byte-identical, while its verifier keys changed with the
 toolchain's prover ([verifier-keys-v0.3.0.md](verifier-keys-v0.3.0.md)).
 
+**Contract revision `v0.4.0`** (branch `contract-v0.4.0`, for spec v0.5) derives the shielded records' ephemeral
+scalar in-circuit (review finding L-1). It changes the six shielded circuits and their verifier keys
+([verifier-keys-v0.4.0.md](verifier-keys-v0.4.0.md)), and the records section of the vectors (version 0.4). The
+checks on it: 501 tests; the Python checker 170 checks and the Rust checker 128, both deriving each ephemeral scalar;
+OpenSSL 8; `--check` identical; and the local shielded evidence ([evidence-v0.4.0-local.md](evidence-v0.4.0-local.md)).
+
 ## Networks and libraries
 
 Supports the spec's *Network Identifiers* (ledger requirement) and *Encoding on the wire*.
