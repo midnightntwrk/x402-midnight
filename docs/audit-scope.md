@@ -1,0 +1,249 @@
+# Audit scope
+
+Input for an external audit quote of this repository at `binding-v0.4` (commit `eb25897`, contract revision
+`v0.3.0`). Counts and classifications only.
+
+**How lines are counted.** Lines that hold code: blank lines and comment-only lines are excluded (`//` and `/* */` in
+Compact, TypeScript and Rust; `#` and docstrings in Python and shell). Generated output (`contracts/src/managed/`,
+the compiler's TypeScript bindings and ZKIR) is excluded. The code is dense: many lines exceed 120 characters.
+Counted 2026-12-03 over every tracked source file (127 files, 16,384 lines in all).
+
+## 1. Line counts
+
+### 1.1 Compact contracts
+
+Three channel builds share two cores. Each build is a separate deployment with 6 exported circuits plus the exported
+pure `voucherDigest`.
+
+| Build | Files | Lines |
+|---|---|---|
+| Unshielded, Jubjub Schnorr vouchers | `verify-jubjub.compact` (12) + `channel-core.compact` (178) | 190 |
+| Unshielded, P-256 ECDSA vouchers | `verify-p256.compact` (25) + `channel-core.compact` (178) | 203 |
+| Shielded, Jubjub Schnorr vouchers | `shielded/channel-shielded-jubjub.compact` (263) + `shielded/shielded-core.compact` (58) | 321 |
+| Shielded pure helpers (TypeScript checks openings with them; not deployed with the channel) | `shielded/shielded-pure.compact` (18) + `shielded-core.compact` | 18 own |
+| **Distinct channel contract code** | 6 files | **554** |
+| Test tokens (devnet and test-network fixtures, not part of the binding) | `test-token.compact` (5), `shielded/shielded-test-token.compact` (6) | 11 |
+
+**Per circuit.** "Own" counts the circuit's body only. The helpers it calls are counted once, under helpers. Rows
+and k are from the 0.36.1 build ([verifier-keys-v0.3.0.md](verifier-keys-v0.3.0.md)); the fill is rows against
+2^k.
+
+Unshielded core (`channel-core.compact`), shared by both unshielded builds:
+
+| Circuit | Own lines | Jubjub build: k, rows | P-256 build: k, rows |
+|---|---|---|---|
+| `open` | 31 | 16, 35,058 | 16, 36,432 |
+| `topUp` | 12 | 16, 34,733 | 16, 36,090 |
+| `claim` | 14 | 16, 50,034 | 17, 119,125 |
+| `closeByPayee` | 25 | 17, 67,051 | 18, 126,928 |
+| `startExit` | 12 | 15, 32,356 | 16, 33,713 |
+| `finalizeExit` | 14 | 16, 44,575 | 16, 45,932 |
+| `voucherDigest` (pure, per build) | 3 (Jubjub) / 9 (P-256) | — | — |
+| `verifyVoucher` (per build) | 3 / 3 | — | — |
+| Helpers: auth hashes, domain tags, `contractTagOf`, `channelIdOf`, event version, 5 event emitters | 49 | | |
+| Declarations, struct, constructor | 21 (+ 6 / 13 per build file) | | |
+
+Shielded build (`channel-shielded-jubjub.compact` with `shielded-core.compact`):
+
+| Circuit | Own lines | k, rows |
+|---|---|---|
+| `open` | 42 | 17, 66,941 |
+| `topUp` | 21 | 16, 57,719 |
+| `claim` | 24 | 16, 49,978 |
+| `closeByPayee` (with `settleFinal`, 10) | 23 + 10 | 16, 53,813 |
+| `startExit` | 17 | 16, 32,910 |
+| `finalizeExit` | 22 | 16, 40,802 |
+| `voucherDigest` (pure) | 3 | — |
+| Witness openings: `openState`, `openPayout`, `openRefund`, `heldCoin` | 22 | |
+| Record encryption: `recordDomain`, `recordKey`, `seal`, `recordBase`, `recordSlot`, `writeAudit`, `writeParties`, `digestOf` | 36 | |
+| Event emitter `emitSeq` | 5 | |
+| Commitments, domain tags, point checks, encodings (`shielded-core.compact`) | 51 | |
+| Declarations, structs, constructor, 9 witnesses, 5 ledger fields | 45 | |
+
+### 1.2 Off-chain code
+
+Production code (`src/`), by package:
+
+| Package | Files | Lines |
+|---|---|---|
+| `contracts/src/*.ts`: bindings, witnesses, voucher signers, simulators | 6 | 349 |
+| `packages/chain`: wallet, providers, chain state, channel operations, shielded operations, fees, secrets at rest | 17 | 1,883 |
+| `packages/sdk`: payer, voucher verification, receipt chain, wire codec | 6 | 667 |
+| `packages/x402-midnight`: client, resource-server and facilitator schemes for `@x402/core` | 6 | 794 |
+| `services`: policy signer and its store, payee, facilitator, watcher, funder channels, drip funder, audit and audit viewer | 17 | 2,682 |
+| **Production total** (Compact channel code 554, test tokens 11, TypeScript 6,375) | 60 | **6,940** |
+
+Tests, harnesses and tooling, not production code:
+
+| Component | Files | Lines | Test cases (CI, release commit) |
+|---|---|---|---|
+| `contracts/test` (circuits, adversarial witnesses, shielded records, vectors) | 4 | 1,310 | 208 |
+| `packages/chain/test` | 12 | 563 | 48 |
+| `packages/x402-midnight/test` (stock x402 SDK, settlement) | 2 | 635 | 35 |
+| `services/test` (including fixtures and test worlds) | 10 | 2,279 | 209 |
+| **Tests total** | 28 | **4,787** | **500** |
+| `bench/src`: evidence harnesses (lifecycles, exit drills, leak and secret scans, vectors, close-out) | 22 | 2,713 | |
+| `m3/src`: the 1,000-call evidence run | 4 | 605 | |
+| `scripts`: sealed env files, Preprod setup, lint, circuit sizes | 9 | 267 | |
+| `docs/upstream/x402/independent-check`: Python (586), OpenSSL check (53), Rust (423), compile probe (10) | 4 | 1,072 | |
+
+## 2. Tiers
+
+- **Tier 1:** contracts, cryptographic constructions and witness handling.
+- **Tier 2:** off-chain code that holds keys or moves funds: the policy signer, the facilitator, the watcher, the
+  server's voucher checks, and the chain code they submit through.
+- **Tier 3:** everything else.
+
+### Tier 1: 1,005 lines
+
+| File | Lines | What |
+|---|---|---|
+| `contracts/src/channel-core.compact` | 178 | Unshielded channel: auth, ids, voucher check, payouts, exits, events |
+| `contracts/src/verify-jubjub.compact` | 12 | Jubjub voucher message and verifier |
+| `contracts/src/verify-p256.compact` | 25 | P-256 voucher digest and verifier |
+| `contracts/src/shielded/channel-shielded-jubjub.compact` | 263 | Shielded channel: openings, coin custody, encrypted records |
+| `contracts/src/shielded/shielded-core.compact` | 58 | Commitments, domain tags, point validation |
+| `contracts/src/shielded/shielded-pure.compact` | 18 | Pure commitment helpers for off-chain checks |
+| `contracts/src/witnesses.ts` | 15 | Unshielded witnesses (funder and payee secrets) |
+| `contracts/src/shielded.ts` | 101 | Shielded witnesses, record keys, record decryption and decoding |
+| `contracts/src/channel.ts` | 83 | Voucher schemes: Jubjub signing over the contract's own `voucherDigest`; event decoding |
+| `contracts/src/signers.ts` | 40 | P-256 digest signer (the KMS/HSM interface). Also holds an Ed25519 signer from an early spike that no code uses |
+| `packages/sdk/src/receipts.ts` | 94 | Request hashes v1, v2 and rid; the receipt chain step |
+| `packages/sdk/src/voucher.ts` | 118 | Voucher wire format and off-chain signature verification |
+
+### Tier 2: 4,647 lines
+
+| File | Lines | What |
+|---|---|---|
+| `services/src/policy-signer.ts` | 387 | Holds the voucher keys; spending policy; per-channel sequencer; corrective-402 rule |
+| `services/src/signer-store.ts` | 225 | The signer's SQLite store: voucher log, budgets, revocations, per-channel lease with fencing token |
+| `services/src/http.ts` | 51 | The signer's HTTP endpoints and bearer-token check |
+| `services/src/payee.ts` | 449 | Server voucher checks, receipt chain, commit before serving, resend processing |
+| `packages/x402-midnight/src/server.ts` | 174 | Resource-server scheme for `@x402/core` (requirements, verification hand-off) |
+| `services/src/request-ids.ts` | 40 | Server-issued request ids (rid binding) |
+| `services/src/response-cache.ts` | 31 | Retry replay without a second charge |
+| `services/src/store.ts` | 84 | Fsynced state file and append-only log (payee receipts) |
+| `services/src/facilitator.ts` | 270 | Verify and settle: claim and close submission, both custody modes |
+| `packages/x402-midnight/src/facilitator.ts` | 319 | Facilitator scheme and endpoints: `/verify`, `/settle`, `/supported`, retries and duplicates |
+| `services/src/watcher.ts` | 193 | Exit detection (events and ledger timer) and settlement on exit |
+| `services/src/funder-channels.ts` | 263 | Treasury channel manager: opens channels with fresh voucher keys |
+| `services/src/drip-funder.ts` | 75 | Treasury top-ups |
+| `services/src/audit-viewer.ts` | 107 | Holds the auditor secret key; decrypts shielded records |
+| `services/src/audit-viewer-main.ts` | 57 | Auditor key generation and the viewer process |
+| `packages/x402-midnight/src/enforced-audit.ts` | 60 | Client check of the declared auditor key against the deployment |
+| `packages/x402-midnight/src/payload.ts` | 46 | Payload and `extra` codecs |
+| `packages/sdk/src/wire.ts` | 231 | Wire encodings the voucher checks parse (Field hex, Bech32m, keys, signatures) |
+| `packages/chain/src/wallet.ts` | 314 | Wallet backend: holds the wallet seeds, balances, signs and submits |
+| `packages/chain/src/channel-ops.ts` | 250 | The six circuits as transactions (unshielded backends) |
+| `packages/chain/src/shielded.ts` | 496 | Shielded chain state, channel operations, coin location (`mt_index`), registry |
+| `packages/chain/src/chain-state.ts` | 222 | Channel state from events and ledger (exit detection depends on it) |
+| `packages/chain/src/providers.ts` | 91 | midnight-js providers, the encrypted private-state store |
+| `packages/chain/src/instance.ts` | 36 | MIP-0008 chain-instance check before signing or submitting |
+| `packages/chain/src/fees.ts` | 45 | DUST fee policy |
+| `packages/chain/src/sealed.ts` | 48 | Secrets at rest: scrypt and AES-256-GCM |
+| `packages/chain/src/wallet-state.ts` | 40 | Sealed wallet snapshots |
+| `packages/chain/src/submitted.ts` | 10 | Transaction id before finality (`settlement_pending`) |
+| `packages/chain/src/traps.ts` | 33 | The one retried WASM trap (wrong `mt_index` candidate in a shielded spend) |
+
+### Tier 3: 1,288 lines of production code, plus all tests, harnesses and tooling
+
+Production files: the simulators (`contracts/src/simulator.ts`, `shielded-simulator.ts`), the test tokens,
+`packages/chain/src/{audit-sources,channel-keys,config,index,split-plan,tx-limit}.ts`,
+`packages/sdk/src/{index,payer,x402}.ts` (the payer holds no key), `packages/x402-midnight/src/{client,index}.ts`
+(the client holds no key), `services/src/{audit,audit-viewer-page,channel-plan,index}.ts`.
+
+`packages/chain/src/channel-keys.ts` (109 lines) derives channel secrets from a master seed. Only the evidence
+harnesses (`bench/`, `m3/`) use it. It is Tier 3 as code, and its construction is listed in section 3.
+
+## 3. Cryptographic constructions
+
+### Primitives used as provided
+
+| Primitive | Provider | Used for |
+|---|---|---|
+| `jubjubSchnorrVerify<5>` | Compact standard library | Jubjub voucher signatures, in `claim` and `closeByPayee` (unshielded Jubjub and shielded builds) |
+| `jubjubSchnorrSign`, `jubjubSchnorrVerifyingKey`, `sampleJubjubSchnorrSk` | `@midnight-ntwrk/compact-runtime` | Off-chain Jubjub voucher signing and keys |
+| `secp256r1EcdsaVerify` | Compact standard library (ZKIR v3) | P-256 voucher signatures (P-256 build); high-S accepted |
+| ECDSA P-256 signing, `prehash: false` | `@noble/curves` | Off-chain P-256 voucher signing (the KMS/HSM stand-in) |
+| `persistentHash` (SHA-256) | Compact standard library | Auth hashes; the P-256 voucher digest of the `Voucher` struct |
+| `transientHash` (Poseidon) | Compact standard library and runtime | Domain tags, ids, receipt chain, commitment salts, record key derivation and keystream |
+| `transientCommit` (Poseidon commitment) | Compact standard library | Shielded state and key commitments |
+| `ecMul`, `ecMulGenerator`, `ecAdd`, `jubjubPointX/Y` | Compact standard library | Record ECDH, point validation |
+| `receiveShielded`, `sendShielded`, `mergeCoinImmediate`, `degradeToTransient`, `upgradeFromTransient` | Compact standard library (Zswap) | Contract-held shielded coin custody |
+| SHA-256, `randomBytes` | `node:crypto` | Request hashes, request ids, nonces, token hashes |
+| scrypt (N = 2^17, r = 8, p = 1) and AES-256-GCM | `node:crypto` | Sealed secret files (`sealed.ts`; the `mnsealed:v1` format is ours) |
+| Encrypted private-state store | `@midnightntwrk/midnight-js-level-private-state-provider` | Witness secrets at rest, under a password |
+
+### Our compositions
+
+| Construction | Where | Built from |
+|---|---|---|
+| **Domain separation.** Every Poseidon input starts with `transientHash(pad(32, "x402:midnight:batch:<purpose>"))`, and every SHA-256 auth hash starts with the padded tag. 17 tags: `voucher`, `contract-tag`, `channel-id`, `funder-auth`, `payee-auth`, `receipt`, `request:v2`, `request:rid`, `chan-secret`, `state-salt`, `key-salt`, `refund-salt`, `record`, `record-base`, `record-slot`, `keystream`, `key-digest` | All Compact files; `receipts.ts`; `shielded.ts` | Poseidon, SHA-256 |
+| **Authorization by knowledge of a secret.** `funderAuth` and `payeeAuth` = `persistentHash([tag, secret])`, checked against the stored value. No coin public key or caller is used | `channel-core`, `shielded-core` | SHA-256 |
+| **Channel id.** `transientHash([tag, funderAuth, payeeAuth, nonce])`, with no contract address | Both cores | Poseidon |
+| **Voucher message.** Jubjub: the five Fields `[domainTag, contractTag, channelId, cumulative, receiptHead]`. P-256: SHA-256 of the same five values as a struct (144 bytes). `contractTag` binds the deployment | `verify-*.compact`, shielded build | Poseidon, SHA-256 |
+| **Request hashes.** v1, v2 (with `agentId`) and rid (server id): SHA-256 over a tagged, newline-separated line, truncated to 31 bytes to fit the field | `receipts.ts`; the payee and the signer recompute them | SHA-256 |
+| **Receipt chain.** `receiptHead' = transientHash([receiptDomain, receiptHead, requestHash, charge])`, signed in every voucher and stored onchain at each claim | `receipts.ts`; stored by `claim` and `closeByPayee` | Poseidon |
+| **Shielded state commitment.** `transientCommit(ChannelState, transientHash([tag, channelSecret, seq]))`: the salt changes with every state change. `secretCommit = transientHash([tag, channelSecret])` | `shielded-core` | Poseidon commitment |
+| **Key commitments.** Payout: salted from the channel secret. Refund: salted from a funder-only value, so the payee cannot test guesses (review L-2, SR-15) | `shielded-core` | Poseidon commitment |
+| **Encrypted records.** Per state change: a fresh ephemeral `R = r·G`; for each recipient key `P`, `K = transientHash([tag, (r·P).x, (r·P).y])`; ciphertext `c_i = m_i + transientHash([tag, K, i])` for ten Fields; the ledger slot is `transientHash([tag, transientHash([tag, channelId, seq]), recipient])`. The cipher is an additive Poseidon keystream with no authentication tag; the circuit writes the records, and the sequence number in each event exposes a missing record. The circuit cannot force `r` to be fresh (review L-1, open) | Shielded build (`recordKey`, `seal`, `recordBase`, `recordSlot`, `writeAudit`, `writeParties`); decryption in `contracts/src/shielded.ts` | Jubjub ECDH, Poseidon |
+| **Record contents.** The auditor record carries the payout and refund keys at `open`, as two 16-byte little-endian halves each (`halves`), and later a key digest; the party records carry the channel secret and coin nonce | Shielded build | Field encodings |
+| **Point validation.** Record keys and the auditor key: refuse the identity, and refuse small order by checking `8P` (three doublings) against the identity (review S-1, SR-13) | `shielded-core`, constructor, `open` | Jubjub point arithmetic |
+| **Coin nonce canonicality.** `open` refuses a deposit coin nonce that does not round-trip through the Field encoding (review H-1) | Shielded `open` | Zswap encoding functions |
+| **Event payloads.** Versioned, packed `Misc` payloads; the shielded events carry only the channel id and sequence number | Both cores; decoders in `channel.ts`, `shielded.ts`, `chain-state.ts` | — |
+| **Harness key derivation** (evidence harnesses only). SHA-256 over `x402mb/harness-key/v1`, length-prefixed parts, the master seed and the run label; scalars reduced modulo the Jubjub subgroup order | `packages/chain/src/channel-keys.ts` | SHA-256 |
+| **Signer lease.** A per-channel lease with a fencing token, so one signer instance writes each channel, and each voucher is committed before it is returned | `signer-store.ts`, `policy-signer.ts` | SQLite transactions (not cryptographic) |
+
+## 4. What an auditor would receive
+
+All of it is in the repository at `binding-v0.4`. Sizes are in words.
+
+| Item | Path | Size |
+|---|---|---|
+| Binding specification v0.4 (normative) | `docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md` | 11,326 words |
+| Test vectors, machine-readable | `…/scheme_batch_settlement_midnight.vectors.json` | 1,311 lines |
+| `enforced-audit` extension spec | `docs/upstream/x402/specs/extensions/enforced-audit.md` | 2,271 words |
+| Conformance list (C1–C9, R1–R8, B1–B7), each claim with the run that checks it | `docs/upstream/x402/enforced-audit-conformance.md` | 2,079 words |
+| Threat model and coverage | `docs/audit/threat-model-and-coverage.md` | 2,785 words |
+| Internal review findings, by an AI security-review agent: 1 High (fixed), 2 Medium, 5 Low, 3 Suggestions, then later revisions and the Preprod finding P-1 (fixed); open items listed | `docs/audit/review-findings.md` | 3,670 words |
+| Versions, measurements and test results behind the spec | `docs/reference-implementation.md` | 1,558 words |
+| Verifier keys, circuit sizes, rule-9 waivers (three circuits above 85 % of k) | `docs/verifier-keys-v0.3.0.md` | 1,020 words |
+| Test suites: 500 tests in 28 files, run in CI on Node 22 and 24 | `contracts/test`, `packages/*/test`, `services/test` | 4,787 lines |
+| Independent vector checkers: Python (standard library only), OpenSSL (P-256), Rust (on Midnight's `midnight-ledger` crates), with their run logs | `docs/upstream/x402/independent-check/` | 1,072 lines; README 1,059 words |
+| Evidence, local devnet: lifecycles, exit drills, key-compromise drill, scale months | `docs/evidence-v0.3.0-local.md` | 637 words |
+| Evidence, Preprod: lifecycles, 1,000-call runs, leak and secret scans, audit reconciliation, close-out, with transaction ids | `docs/evidence-v0.3.0-preprod.md` | 2,717 words |
+| Preprod procedure and the rules its scripts follow | `docs/preprod-plan.md` | 1,374 words |
+| CAIP-2 namespace drafts | `docs/upstream/namespaces/midnight/` | 899 words (`caip2.md`) |
+| Evidence harnesses (to re-run the evidence) | `bench/`, `m3/`, `scripts/evidence-local.sh` | 3,338 lines |
+| A local devnet (node, indexer, proof server) | `devnet/compose.yml`, `npm run devnet:up` | — |
+
+## 5. Scope options
+
+### (a) Tiers 1 and 2
+
+| Part | Files | Lines |
+|---|---|---|
+| Compact: all three channel builds and the pure helpers | 6 | 554 |
+| Tier 1 TypeScript | 6 | 451 |
+| Tier 2 TypeScript | 29 | 4,647 |
+| **Total** | **41** | **5,652** |
+
+Circuits: 18 exported channel circuits (6 per build), 3 `voucherDigest` and 5 shielded pure helpers. Two signature
+schemes (Jubjub Schnorr, P-256 ECDSA), both custody modes.
+
+### (b) The shielded Jubjub build, its cryptography, and the Tier 2 code it needs
+
+| Part | Files | Lines |
+|---|---|---|
+| Compact: `channel-shielded-jubjub.compact`, `shielded-core.compact`, `shielded-pure.compact` | 3 | 339 |
+| Tier 1 TypeScript: `contracts/src/shielded.ts` (101), `contracts/src/channel.ts` (83; Jubjub signing), `packages/sdk/src/receipts.ts` (94), `packages/sdk/src/voucher.ts` (118) | 4 | 396 |
+| Tier 2 TypeScript: every Tier 2 file except `packages/chain/src/channel-ops.ts` (250; the shielded operations import only its error types and output helper) | 28 | 4,397 |
+| **Total** | **35** | **5,132** |
+
+Circuits: 6 exported channel circuits, `voucherDigest` and 5 pure helpers. One signature scheme (Jubjub Schnorr).
+
+Left out of (b): the unshielded core and both unshielded builds (215 lines of Compact), the P-256 signer
+(`signers.ts`, 40) and the unshielded witnesses (`witnesses.ts`, 15), and `channel-ops.ts`. Most Tier 2 code serves
+both custody modes through one interface (the signer, payee, facilitator, watcher, wallet and chain state), so (b)
+keeps nearly all of it. The facilitator, payee and funder-channel files contain unshielded paths alongside the
+shielded ones.
