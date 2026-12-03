@@ -9,9 +9,10 @@ transaction. One contract design supports two custody modes:
 - **shielded:** the ledger holds only commitments, and every state change writes a record encrypted to a designated
   auditor, inside the circuit.
 
-This repository is the reference implementation for the binding's specification, release `binding-v0.4` (contract
-revision `v0.3.0`). Contract revision `v0.4.0`, the revision planned for the external audit, derives the shielded
-records' ephemeral scalar in-circuit (review finding L-1; [docs/audit/plan.md](docs/audit/plan.md)).
+This repository is the reference implementation for the binding's specification v0.5, at contract revision `v0.4.0`:
+the revision planned for the external audit, whose shielded build derives its records' ephemeral scalar in-circuit
+(review finding L-1; [docs/audit/plan.md](docs/audit/plan.md)). The previous revision, `v0.3.0`, is release
+`binding-v0.4` (spec v0.4).
 
 ## Status
 
@@ -33,15 +34,17 @@ for byte; the verifier-key hashes of the audited build are published, so anyone 
 
 | Document | What |
 |---|---|
-| [Binding spec, v0.4](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md) | `batch-settlement` on Midnight: wire format, contract, facilitator interface, security, test vectors |
+| [Binding spec, v0.5](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md) (contract revision `v0.4.0`) | `batch-settlement` on Midnight: wire format, contract, facilitator interface, security, test vectors |
 | [Test vectors](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json) | Fixed vectors for every encoding, signature and record in the spec |
 | [`enforced-audit` extension](docs/upstream/x402/specs/extensions/enforced-audit.md) | The extension, proposed separately from the binding |
 | [Reference implementation](docs/reference-implementation.md) | The SDK versions, measurements and test results behind the spec, which x402's spec rules keep out of the spec |
 | [Conformance list](docs/upstream/x402/enforced-audit-conformance.md) | Each conformance claim, with the run that checks it |
 | [Independent checkers](docs/upstream/x402/independent-check/README.md) | The vectors re-checked without this code: Python (standard library only), OpenSSL, and Rust on Midnight's own crates |
-| [Preprod evidence](docs/evidence-v0.3.0-preprod.md) | The runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |
-| [Local devnet evidence](docs/evidence-v0.3.0-local.md) | The same runs, plus the exit drills and scale months, on a local devnet; [v0.4.0](docs/evidence-v0.4.0-local.md): the shielded runs again |
-| [Verifier keys](docs/verifier-keys-v0.3.0.md) | How to reproduce the deployed verifier keys; [v0.4.0](docs/verifier-keys-v0.4.0.md) changes the six shielded circuits' |
+| [Preprod evidence, `v0.3.0`](docs/evidence-v0.3.0-preprod.md) | The previous revision's runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |
+| [Local devnet evidence, `v0.4.0`](docs/evidence-v0.4.0-local.md) | The shielded lifecycles and the 1,000-call run on contract revision `v0.4.0` |
+| [Local devnet evidence, `v0.3.0`](docs/evidence-v0.3.0-local.md) | The previous revision's runs, plus the exit drills and scale months, on a local devnet; the unshielded builds are unchanged in `v0.4.0` |
+| [Verifier keys, `v0.4.0`](docs/verifier-keys-v0.4.0.md) | The six shielded circuits' keys, against `v0.3.0` |
+| [Verifier keys, `v0.3.0`](docs/verifier-keys-v0.3.0.md) | How to reproduce the deployed verifier keys; every key not listed for `v0.4.0` is unchanged |
 | [Threat model and coverage](docs/audit/threat-model-and-coverage.md) | Each threat, and the test or run that covers it |
 | [SOURCE.md](SOURCE.md) | Where each part of this repository came from |
 
@@ -157,7 +160,8 @@ follows: every command first checks that the node is Midnight Preprod (MIP-0008'
 hard transaction limit, the scripts stop on anything unexpected, and logs are redacted. Channels that a stopped run
 left open are closed from a fresh process with `bench/src/close-out.ts`, using the master seed and the run's journal.
 `bench/src/exit-stranded.ts` performs the funder's unilateral exit. The
-[Preprod evidence](docs/evidence-v0.3.0-preprod.md) records what each command did, with the transaction ids.
+[Preprod evidence](docs/evidence-v0.3.0-preprod.md) records what each command did on the previous revision, `v0.3.0`,
+with the transaction ids.
 
 Nothing here runs on Mainnet: the network config knows only `local` and `preprod`, and every Preprod command checks
 the chain it reached before it signs anything.
@@ -170,7 +174,7 @@ the chain it reached before it signs anything.
 - Voucher digests come only from the contract's `voucherDigest`.
 - Services read chain state only through `packages/chain` (rule 13).
 - Every deployable circuit stays at or below 85 % of its k (rule 9), unless `scripts/size-waivers.txt` waives it for
-  the current toolchain (three circuits in `v0.3.0`).
+  the current toolchain (three circuits in `v0.4.0`).
 
 ## Security
 

@@ -12,6 +12,16 @@ Raw logs and outputs are in `bench/out/` and `m3/out/` (git-ignored).
 | M2s lifecycles b, e, a, c, d, x, w (`m2s-local-2026-12-03T17-13-52-658Z`) | 0 | 1082 | 43 of 43 checks, no failures; 44 transactions. The audit viewer reconstructs 8 of 8 channels with zero discrepancies and matches the harness ground truth. Leak scan: 387 needles over 42 dumps, 0 hits; positive control 23 hits. SR-09: none of 38 secrets in 81 files (213.7 MB) or 3 container logs; positive control found |
 | M3, 1,000 paid calls per custody mode (`m3-local-2026-12-03T17-31-55-583Z`) | 0 | 487 | 31 of 31 checks, no failures; 19 transactions. Paid round trip p95 13.57 ms unshielded, 13.11 ms shielded. Unshielded 4 transactions, 1.583 DUST; shielded 5, 2.790 DUST. Public-observer scan, shielded: 0 of 32 needles; unshielded control 28 hits. The auditor reconstructs both modes with zero discrepancies, and all 1,000 payments per mode verify against the onchain anchors |
 
-**Against `v0.3.0`.** The same checks pass. The shielded M3 run's fees were 2.790 DUST, against 2.675 on
-2026-11-20. The unshielded run, whose circuits did not change, also moved, from 1.327 to 1.583 DUST. So the
-difference cannot be attributed to the added rows alone.
+**Against `v0.3.0`.** The comparison is with the latest `v0.3.0` run that has the same settlement behaviour,
+`m3-local-2026-11-24T04-23-24-060Z`:
+
+| Mode | `v0.3.0` (2026-11-24) | `v0.4.0` (2026-12-03) |
+|---|---|---|
+| Unshielded, 4 transactions | 1.583 DUST | 1.583 DUST |
+| Shielded, 5 transactions | 3.093 DUST | 2.790 DUST |
+
+- **Unshielded is identical.** Its circuits did not change, and each transaction's fee is within 0.00001 DUST.
+- **Shielded came in lower.** The difference is almost all in `closeByPayee` (0.568 DUST, then 0.265). The other four
+  transactions are within 0.0006 DUST of each other, `open` included (1.512 in both).
+- **Fees vary per run.** They depend on fee-coin selection and block conditions. These runs show no measurable fee cost
+  from the added rows.
