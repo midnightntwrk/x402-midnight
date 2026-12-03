@@ -75,8 +75,13 @@
 **Open threats and why.**
 - **T15 auditor key compromise:** accepted for the PoC (SPEC); rotation is out of scope in version 1 (R8).
 - **T13 `transientHash` across ledger upgrades:** a production caveat (rule 5), unchanged.
-- **Review L-1 (rest, caller-chosen record randomness) and L-3 (test-token fixture):** open; reasons in
-  SR-10. M-1, L-2, S-1 and S-3 were closed in M4.5.
+- **Review L-1 (rest, caller-chosen record randomness):** understood (2026-12-03). A caller can expose only
+  its own call's records, which hold nothing it does not already know, and the auditor record is exact for
+  every `r` (FR-20 holds). Spec v0.4 makes a fresh `r` from a CSPRNG, never reused, a MUST and states what a
+  chosen `r` exposes (*Encrypted records*, *Security and Trust*). In-circuit hardening is planned before the
+  external audit: option O4b, contract revision `v0.4.0` ([plan.md](plan.md);
+  [l1-ephemeral-scalar-options.md](l1-ephemeral-scalar-options.md)).
+- **Review L-3 (test-token fixture):** open; reasons in SR-10. M-1, L-2, S-1 and S-3 were closed in M4.5.
 - **Refund coins at fresh keys** must be swept into the treasury wallet (or the treasury must watch those
   keys): an operational job this PoC does not build (M4.5 decision 2).
 - **The PoC is unaudited:** an external ZK-circuit review is still required before any real value

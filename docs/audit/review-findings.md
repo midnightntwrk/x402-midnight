@@ -27,6 +27,13 @@ settle with `closeByPayee`); S-1 closed by SR-13; S-3 closed by SR-14; L-2 close
 fresh-refund-key rule (SPEC rule 5). Still open: L-1 (rest: the circuit cannot force fresh randomness) and
 L-3 (test-token fixture). The per-finding text below is the M4 review as written.
 
+**L-1, 2026-12-03: understood; in-circuit hardening planned.** A caller that chooses `r` can expose only its
+own call's records, whose contents it already holds, and the auditor record stays exact for every `r`, so the
+auditor guarantee (FR-20) holds. Spec v0.4 now requires `r` from a CSPRNG for each call, never reused
+(*Encrypted records*), and states what a chosen `r` exposes (*Security and Trust*, *Record randomness*). Before
+the external audit, contract revision `v0.4.0` derives `r` in-circuit from a checked secret, the channel id, the
+sequence number and caller entropy (option O4b; [plan.md](plan.md), [options](l1-ephemeral-scalar-options.md)).
+
 **Mechanical verification.** `/midnight-verify:verify` is not installed in this environment, so the High
 finding was confirmed with a simulator proof of concept in the repo (the reviewer's own scratchpad probe
 reproduced it independently first): `contracts/test/security.test.ts` "SR-01 open: the deposit coin nonce

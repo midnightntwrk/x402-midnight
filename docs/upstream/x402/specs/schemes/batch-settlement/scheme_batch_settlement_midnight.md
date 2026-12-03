@@ -4,6 +4,8 @@ Status: **draft**, v0.4 (PR-DATE). The reference implementation is the
 [`x402-midnight`](https://github.com/mbs-midnight/x402-midnight/tree/binding-v0.4) repository at release
 `binding-v0.4`, contract revision `v0.3.0`. Its SDK versions, measurements and test results are in
 [`reference-implementation.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/reference-implementation.md).
+The planned external audit covers the contracts, the cryptographic design and the protocol; the services are
+reference code, audited by each operator for its own deployment (*Security and Trust*, *Audit scope*).
 
 ## Summary
 
@@ -214,7 +216,7 @@ This is the record format that the `enforced-audit` declaration names (proposed 
 - Each channel registers a funder encryption key and a payee encryption key at `open`.
 - A recipient holds the secret `s` for its public key `P = s·G`.
 
-**How a circuit writes its records.** With `domainOf(t) = transientHash<Bytes<32>>(pad(32, t))`, each circuit, at sequence number `seq`, with a fresh scalar `r`:
+**How a circuit writes its records.** With `domainOf(t) = transientHash<Bytes<32>>(pad(32, t))`, each circuit, at sequence number `seq`, with an ephemeral scalar `r`:
 
 ```text
 recordBase = transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:record-base"), channelId, seq])
@@ -223,6 +225,8 @@ slot(who)  = transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:reco
 K          = transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:record"), (r·P).x, (r·P).y])         the recipient computes s·R = r·P
 records[slot(who)] = [ m_i + transientHash<Vector<3, Field>>([domainOf("x402:midnight:batch:keystream"), K, i]) ]  for i = 0..9
 ```
+
+**Ephemeral scalar.** `r` MUST be drawn from a cryptographically secure random generator for each call and never reused. The caller supplies it and the circuit cannot check it (*Security and Trust*, *Record randomness*).
 
 **What the records contain.**
 
@@ -690,6 +694,12 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 
 - Every value a circuit relies on is either checked against a commitment or derived in-circuit. In shielded mode that includes the state opening, the coin, its ledger position, the payout and refund keys, and the channel secret.
 
+**Record randomness (shielded).** The caller of a circuit supplies the records' ephemeral scalar `r`, and the circuit cannot tell a fresh value from a chosen one.
+
+- **What a caller can expose.** With `r = 0`, `R` is the identity and every record of the call decrypts with any key. With `r = 1`, or any `r` the caller publishes, anyone can read them from public data. A reused `r` gives the records of two calls the same keystream for each recipient, so the difference of their plaintexts becomes public.
+- **Only what the caller already holds.** A call's records contain only values its caller knows: the funder's own channel state, secret and keys for `open`, `topUp`, `startExit` and `finalizeExit`; the channel state, channel secret and payout key for `claim` and `closeByPayee`, whose caller holds the state opening. A caller can disclose those off-chain in any case. Onchain the disclosure is permanent and verifiable, and a party record carries the channel secret, with which anyone can test guesses against the channel's key commitments.
+- **The auditor guarantee holds.** The circuit writes the auditor record in the same transaction as the state change, and its contents are exact for every `r`. Whatever `r` a caller chooses decides only who else can read the record, never what it says, so the auditor always receives a correct record of every state change.
+
 **Replay and cross-deployment use.**
 
 - Every voucher binds the domain tag, the deployment (`contractTag`) and the channel.
@@ -707,7 +717,11 @@ The core's non-terminal `settlement_pending` also applies. Clients and servers a
 - **A gap of more than 16 vouchers.** A client limited to one retry per request recovers 16 vouchers per request. Each request that fails while the server catches up leaves its own voucher behind; that voucher is later resent and paid, not served, so each such request costs one charge. A batched resend, with more vouchers per retry or a request that carries only resent vouchers, is a possible future improvement.
 - **The voucher signer's store** must be durable and backed up. If it is lost, the channel must be closed and reopened (*Recovery after state loss*). A signer that cannot detect a lost store by itself relies on its operator to restore the backup or close the channels.
 
-**Status.** Ledger 9 and its in-circuit verifiers are recent. The reference implementation has had an internal review by an AI security-review agent (Midnight Expert compact-core:security-reviewer; findings in [`docs/audit/review-findings.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/audit/review-findings.md)), plus its own adversarial tests. It has had no human or external security audit and is unaudited. The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
+**Status.** Ledger 9 and its in-circuit verifiers are recent. The reference implementation has had an internal review by an AI security-review agent (Midnight Expert compact-core:security-reviewer; findings in [`docs/audit/review-findings.md`](https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/docs/audit/review-findings.md)), plus its own adversarial tests. It has had no human or external security audit and is unaudited.
+
+**Audit scope.** The Midnight Foundation's planned external audit covers the reference contracts, the cryptographic design, the protocol in this document, and the reference implementation's code that handles keys, witnesses and the cryptographic constructions. The reference services (the voucher signer, the resource server's checks, the facilitator and the watcher) are reference code: operators audit their own deployments. A deployment SHOULD use the audited contract build byte for byte; the verifier-key hashes of the audited build are published with it, so anyone can check a deployment against them.
+
+The reference contracts MUST NOT be deployed on Mainnet with real value until an external audit is complete; contract deployment on Mainnet is permissionless.
 
 ## Privacy Considerations
 
@@ -855,7 +869,7 @@ One shielded channel goes through every action, with a fixed ephemeral scalar pe
 
 | Version | Date | Changes | Authors |
 |---|---|---|---|
-| v0.4 | PR-DATE | Vectors unchanged. Ledger 9 on all three registered networks. Network identifiers follow MIP-0008 as amended in midnightntwrk/midnight-improvement-proposals#436 (merged 21 November 2026; MIP status: Draft): CAIP-2 grammar, unregistered names, the two-step instance check, Preview's relaunch. `requestNonce` at least 128 bits, from a CSPRNG. *Voucher Management*: self-managed only. `/settle`: `maxClaimChannels`, retries only after `settlement_pending`, no replay of a confirmed redemption, `channel_busy` for concurrent duplicates, `extra.channelStates[]`. `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers`. *Security and Trust*: each party stores, durably and before the channel opens, every secret it needs to end the channel. *Facilitator Interface*: one fee coin per concurrent settlement. SDK versions, measurements and test results moved out of the spec, to the reference implementation's `reference-implementation.md` | @mbs-midnight |
+| v0.4 | PR-DATE | Vectors unchanged. Ledger 9 on all three registered networks. Network identifiers follow MIP-0008 as amended in midnightntwrk/midnight-improvement-proposals#436 (merged 21 November 2026; MIP status: Draft): CAIP-2 grammar, unregistered names, the two-step instance check, Preview's relaunch. `requestNonce` at least 128 bits, from a CSPRNG. *Voucher Management*: self-managed only. `/settle`: `maxClaimChannels`, retries only after `settlement_pending`, no replay of a confirmed redemption, `channel_busy` for concurrent duplicates, `extra.channelStates[]`. `PAYMENT-REQUEST-ID` in `Access-Control-Expose-Headers`. *Security and Trust*: each party stores, durably and before the channel opens, every secret it needs to end the channel. *Facilitator Interface*: one fee coin per concurrent settlement. SDK versions, measurements and test results moved out of the spec, to the reference implementation's `reference-implementation.md`. *Encrypted records*: `r` from a CSPRNG for each call, never reused. *Security and Trust*: record randomness; audit scope | @mbs-midnight |
 | v0.3 | 2026-10-21 | Privacy considerations: a channel's own activity is linkable through its stable `channelId` and its sequence number, with three mitigations (line rotation, per-agent lines, scheduled settlement). Request binding by a server-issued id, a fallback for clients that cannot see the request: `extra.requestId` or the `PAYMENT-REQUEST-ID` header, the `requestHash (rid)` encoding, what it binds and what it does not, `request_id_unknown`, its vectors and both independent checks. requestHash v1 and v2 unchanged | @mbs-midnight |
 | v0.2 | 2026-10-15 | Neutral `x402:midnight:batch:*` domain tags and a tagged receipt step (contract revision `v0.2.0-rc1`); Field values in `0x` hex; `payTo` in Bech32m; CAIP-2 references mainnet, preprod and preview only; node versions date-stamped; commit-before-serve rationale; requestHash v2 with a pseudonymous `agentId`, and shared channels; period-end claims; one-claim-per-channel rationale; vectors for v2 hashes and encrypted records. Then, in the same draft: the corrective 402 as the binding's rule, with client-side `resend` (paid, not served) instead of a rollback or a gap fill, why it differs from EVM, and the funder's exposure; a restarted server starts from the anchor; retries replayed from a cached first response (SHOULD), at most one re-serve otherwise; event names `x402mb/<Action>` (contract revision `v0.2.0`); known limitations (gaps above 16, the signer's store); `resendExample` vectors; the check with Midnight's Rust crates | @mbs-midnight |
 | v0.1 | 2026-10-14 | First draft, conformed to the EVM, SVM and Cardano bindings | @mbs-midnight |
