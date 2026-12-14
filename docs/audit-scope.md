@@ -1,10 +1,16 @@
 # Audit scope
 
+<<<<<<< HEAD
 Input for an external audit quote of this repository at contract revision `v0.4.0` (branch `contract-v0.4.0`,
 2026-12-03), the revision planned for the audit freeze ([audit/plan.md](audit/plan.md)). It is `binding-v0.4`
 (contract revision `v0.3.0`) plus two changes: an unused Ed25519 signer removed from `contracts/src/signers.ts`, and
 the shielded build's in-circuit ephemeral scalar (review L-1; [verifier-keys-v0.4.0.md](verifier-keys-v0.4.0.md)).
 Counts and classifications only.
+=======
+Input for an external audit quote of this repository at commit `eb25897` (contract revision `v0.3.0`; release
+`binding-v0.4` adds only wording and link fixes to it), after one cleanup: an unused Ed25519 signer was removed from
+`contracts/src/signers.ts` (2026-12-03; no circuit or verifier key changed). Counts and classifications only.
+>>>>>>> main
 
 **How lines are counted.** Lines that hold code: blank lines and comment-only lines are excluded (`//` and `/* */` in
 Compact, TypeScript and Rust; `#` and docstrings in Python and shell). Generated output (`contracts/src/managed/`,
