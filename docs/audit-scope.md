@@ -1,7 +1,7 @@
 # Audit scope
 
 Input for an external audit quote of this repository at commit `eb25897` (contract revision `v0.3.0`; release
-`binding-v0.4` adds only wording fixes to it), after one cleanup: an unused Ed25519 signer was removed from
+`binding-v0.4` adds only wording and link fixes to it), after one cleanup: an unused Ed25519 signer was removed from
 `contracts/src/signers.ts` (2026-12-03; no circuit or verifier key changed). Counts and classifications only.
 
 **How lines are counted.** Lines that hold code: blank lines and comment-only lines are excluded (`//` and `/* */` in
