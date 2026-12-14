@@ -17,8 +17,8 @@ Compared 2026-11-20.
 - **13 of the 18 channel circuits move up one k.** Larger prover keys and slower proofs; the onchain cost is measured
   by the evidence runs.
 - **Three circuits break build rule 9** (at most 85 % of the k ceiling): unshielded Jubjub `startExit` 98.7 % of
-  k=15, P-256 `claim` 90.8 % of k=17, shielded `topUp` 88.0 % of k=16. **Waived for v0.3.0** (approved
-  2026-11-23; see "Rule 9 waivers" below).
+  k=15, P-256 `claim` 90.8 % of k=17, shielded `topUp` 88.0 % of k=16. **Waived for v0.3.0** (waiver
+  recorded 2026-11-23; see "Rule 9 waivers" below).
 - **Deployed contracts.** A v0.2.0 deployment cannot be called with v0.3.0 artifacts (`findDeployedContract`
   refuses mismatched keys), and v0.2.0 artifacts no longer load in Midnight.js 5. The evidence runs deploy fresh
   contracts.

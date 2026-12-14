@@ -16,7 +16,8 @@ python3 -I docs/upstream/x402/independent-check/verify_jubjub_vectors.py \
 - **The BLS12-381 scalar field and Midnight's `transient_hash`:** Poseidon, width 3, rate 2, 8 full and 60 partial
   rounds, S-box x^5.
   - The round constants and the MDS matrix are regenerated with the Grain LFSR named in Midnight's constants file.
-  - With `--rust-constants`, they are also compared against that file.
+  - With `--rust-constants <path>`, they are also compared against that file: `circuits/src/hash/poseidon/constants/blstrs.rs`
+    in a checkout of `midnightntwrk/midnight-zk`. The recorded runs used that file.
 - **The Jubjub curve:**
   - its parameters;
   - Midnight's generator (the cofactor-cleared standard generator);
