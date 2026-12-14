@@ -56,7 +56,7 @@ lifecycles, the exit drills and the scale months are the previous revision's (be
 | Secrets (SR-09) | None of 38 secrets in 81 files or 3 container logs | None of 38 in 82 files or the container log |
 | Test vectors | `--check` identical; Python 170 checks, Rust 128 (each deriving the ephemeral scalar), OpenSSL 8 | — |
 
-`v0.4.0` keeps the wire behaviour of `v0.3.0` (the list below): it changes how the circuits derive the records'
+`v0.4.0` keeps the wire behavior of `v0.3.0` (the list below): it changes how the circuits derive the records'
 ephemeral scalar, which spec v0.5 specifies, and nothing on the wire.
 
 ## Evidence, the previous revision `v0.3.0`
@@ -69,7 +69,7 @@ was closed afterwards, one of them by the funder's unilateral exit.
 |---|---|---|
 | Lifecycles, shielded | Open, payments, claims, close, exit, drip top-ups, concurrent settlement, delegated facilitator (claim-only and close grants): 43 of 43 checks (`m2s-local-2026-11-20T21-53-15-633Z`) | The same lifecycles: 43 of 43 checks (`m2s-preprod-2026-11-30T21-29-43-805Z`) |
 | Lifecycles, unshielded | Open, payments, claims, cooperative close, exit settled by the payee's close, drip top-ups, concurrent settlement, on both voucher schemes: 28 of 28 checks, audit zero discrepancies over 5 channels per scheme (`m2-local-2026-11-24T00-52-21-484Z`) | The same lifecycles: 28 of 28 checks, audit zero discrepancies over 5 channels per scheme (`m2-preprod-2026-11-30T21-50-28-637Z`) |
-| Stock x402 client, 1,000 paid calls per mode | 31 of 31 checks (`m3-local-2026-11-20T22-45-42-842Z`); with request binding by server id, 33 of 33 (`m3-local-server-id-2026-11-20T22-53-23-955Z`); again after the v0.4 settlement behaviour, 31 of 31 (`m3-local-2026-11-24T04-23-24-060Z`) | 31 of 31 checks (`m3-preprod-2026-11-30T22-09-01-139Z`) |
+| Stock x402 client, 1,000 paid calls per mode | 31 of 31 checks (`m3-local-2026-11-20T22-45-42-842Z`); with request binding by server id, 33 of 33 (`m3-local-server-id-2026-11-20T22-53-23-955Z`); again after the v0.4 settlement behavior, 31 of 31 (`m3-local-2026-11-24T04-23-24-060Z`) | 31 of 31 checks (`m3-preprod-2026-11-30T22-09-01-139Z`) |
 | Payment latency | Paid round trip 12.5 ms at p95 unshielded, 12.2 ms shielded, over 1,000 payments each | 13.3 ms at p95 unshielded, 13.2 ms shielded, over 1,000 payments each |
 | Redemption cost | 4 transactions (unshielded) and 5 (shielded) per 1,000 payments | 4 transactions and 1.583 DUST (unshielded), 5 and 2.787 DUST (shielded) per 1,000 payments |
 | Shielded privacy | Leak scans: 0 of 387 values (lifecycles) and 0 of 32 (1,000-call run); the unshielded positive controls found 23 and 28 (`m2s-local-2026-11-20T21-53-15-633Z`, `m3-local-2026-11-20T22-45-42-842Z`) | Leak scans: 0 of 387 values (lifecycles, `m2s-preprod-2026-11-30T21-29-43-805Z`) and 0 of 32 (1,000-call run, `m3-preprod-2026-11-30T22-09-01-139Z`); the unshielded positive controls found 23 and 28 |
@@ -91,7 +91,7 @@ instance check against the registry before a wallet signs or submits, `PAYMENT-R
 `Access-Control-Expose-Headers`, and each party storing, durably and before the channel opens, every secret it needs
 to end the channel ([conformance list](upstream/x402/enforced-audit-conformance.md), B1–B7).
 
-## Measurements and behaviour behind spec sections
+## Measurements and behavior behind spec sections
 
 - ***Custody modes*, onchain transactions.** For 1,000 payments on one channel: 4 transactions unshielded (open, 2
   claims, close) and 5 shielded (the refund is a separate withdrawal, `finalizeExit`).

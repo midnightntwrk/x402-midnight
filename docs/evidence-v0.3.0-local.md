@@ -20,7 +20,7 @@ Added 2026-11-24, after `bench/src/m2-lifecycle.ts` was imported (it had been le
 | M2 lifecycles a–d, unshielded, Jubjub and P-256 | 0 | 28 of 28 checks; audit zero discrepancies over 5 channels per scheme (`m2-local-2026-11-24T00-52-21-484Z`). Lifecycle b checks SR-12's close on exit; the harness had expected a `finalizeExit` since before SR-12 |
 | M3 again on `@x402/*` 2.32.0 | 0 | 31 of 31 checks (`m3-local-2026-11-23T23-59-32-923Z`) |
 
-Added 2026-11-24, after the spec v0.4 behaviour (`6170ae5`: `settlement_pending`, the retry refusals with
+Added 2026-11-24, after the spec v0.4 behavior (`6170ae5`: `settlement_pending`, the retry refusals with
 `channelStates[]`, `voucherManager`, `maxClaimChannels`, 128-bit nonces, the MIP-0008 instance check, CORS):
 
 | Step | Exit | Result |

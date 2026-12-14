@@ -21,6 +21,6 @@ sha2 = "0.11"
 [profile.release]
 opt-level = 3
 
-# The midnight-ledger workspace builds every dependency optimised even in dev.
+# The midnight-ledger workspace builds every dependency optimized even in dev.
 [profile.dev.package."*"]
 opt-level = 2

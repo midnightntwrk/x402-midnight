@@ -275,7 +275,7 @@ def field_repr_bytes(data: bytes):
 
 
 def field_repr_bytes_atom(data: bytes, length: int):
-    """fab.rs:500-511 (Compact Bytes<length> value): value atom is normalised
+    """fab.rs:500-511 (Compact Bytes<length> value): value atom is normalized
     (trailing zeros stripped), chunked by 31 from the start, reversed, and
     zero-prepended to ceil(length/31) elements."""
     atom = data.rstrip(b"\x00")
@@ -515,7 +515,7 @@ def check_request_hash_v2(rep, section):
         agent = req.get("agentId", e.get("agentId"))
         if t is None or expected is None or path is None or agent is None:
             rep.check("requestHashV2 entry %d: has tag, path, agentId and expected hash" % n, False,
-                      "unrecognised shape: keys %s" % sorted(e))
+                      "unrecognized shape: keys %s" % sorted(e))
             continue
         if "body" in req and ("bodySha256" in req or "bodyHash" in req):
             rep.check("requestHashV2 case %d: bodySha256 == SHA-256(body)" % n,

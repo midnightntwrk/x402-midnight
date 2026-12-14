@@ -88,8 +88,8 @@ circuit moves to a larger k.
 ## Decisions (2026-12-03)
 
 - **Upstream PR timing.** The PR opens on `binding-v0.4`; `v0.4.0`'s spec change (spec v0.5) follows as a
-  revision during review. `binding-v0.4` does not move for `v0.4.0`; on release day it moves once, to
-  `eb25897` plus wording and link fixes.
+  revision during review. `binding-v0.4` does not move for `v0.4.0`; on release day it moves once, to the
+  release commit on `main`.
 - **The freeze tag's name:** `audit-freeze-v0.4.0`.
 - **Preprod re-runs for `v0.4.0`:** the shielded runs only (M2s, and M3's shielded mode), once
   `v0.4.0` passes locally, with a new Blockfrost project created and sealed for them.

@@ -37,7 +37,7 @@ Only what the x402 submission needs was copied.
 | `enforced-audit` conformance list (C1–C9, R1–R8) | `docs/upstream/x402/enforced-audit-conformance.md` | same | `8413a41` (2026-10-16) |
 | Independent checkers of the vectors (Python, Rust) | `docs/upstream/x402/independent-check/` | same | `3e1a264` (2026-10-21) |
 | CAIP-2 namespace drafts | `docs/upstream/namespaces/midnight/` | same | `2c129de` (2026-10-21) |
-| Issue drafts on Midnight.js and x402 behaviour the code works around (not filed) | `docs/notes/` | `docs/upstream/midnight-js-wrong-mt-index-trap.md`, `no-api-to-locate-contract-held-coin-mt-index.md`, `x402-request-context-for-scheme-clients.md` | `b82523e` (2026-10-06) |
+| Issue drafts on Midnight.js and x402 behavior the code works around (not filed) | `docs/notes/` | `docs/upstream/midnight-js-wrong-mt-index-trap.md`, `no-api-to-locate-contract-held-coin-mt-index.md`, `x402-request-context-for-scheme-clients.md` | `b82523e` (2026-10-06) |
 | Internal review findings and threat model (edited for publication: internal working notes and material about components outside this repository removed; findings unchanged) | `docs/audit/review-findings.md`, `threat-model-and-coverage.md` | same | `186b77c` (2026-10-07) |
 | Local devnet compose file | `devnet/compose.yml` | same | `1d6874f` (2026-10-05); rewritten here for the release set |
 
