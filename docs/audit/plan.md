@@ -5,7 +5,8 @@ reviews. Scope and line counts are in [audit-scope.md](../audit-scope.md).
 
 ## What the audit covers
 
-The Midnight Foundation's external audit covers:
+An external audit is required before any Mainnet use with real value; the proposed scope is in [audit-scope.md](../audit-scope.md).
+It covers:
 
 - the Compact contracts;
 - the cryptographic design;
@@ -48,7 +49,7 @@ circuit moves to a larger k.
 - **Contract.** `channel-shielded-jubjub.compact` changes as above. The unshielded builds, the test tokens and
   `shielded-pure.compact` do not change.
 - **Rule 9.** `topUp` grows from 57,719 to 58,249 rows (88.9 % of k = 16). Raise its waiver cap in
-  `scripts/size-waivers.txt` from 57,719 to the new count, as an approved waiver for toolchain 0.36.1. The other
+  `scripts/size-waivers.txt` from 57,719 to the new count, as a recorded waiver for toolchain 0.36.1. The other
   shielded circuits stay within 85 %.
 - **Verifier keys.** All six shielded channel circuits change. Record them in `docs/verifier-keys-v0.4.0.md`, with
   the reason; the unshielded and test-token keys stay as in `v0.3.0`.
@@ -66,7 +67,7 @@ circuit moves to a larger k.
   ciphertexts. The voucher, request-hash and receipt-chain vectors do not change.
 - **Independent checkers.** The Python and Rust checkers derive `r` from the step's inputs.
 - **Evidence.** Re-run the shielded lifecycles (M2s) and the M3 run on the local devnet against `v0.4.0`. Repeat the
-  shielded Preprod runs only if approved: they spend Preprod DUST.
+  shielded Preprod runs only when the maintainer decides to: they spend Preprod DUST.
 - **Docs.** README versions, `reference-implementation.md`, `audit-scope.md` counts, the threat model and the
   review findings (L-1 closed by the revision).
 
@@ -74,7 +75,7 @@ circuit moves to a larger k.
 
 - CI green on Node 22 and 24 for the commit.
 - A signed tag on that commit marks the code under audit. Its name is to be decided, for example
-  `audit-freeze-v0.4.0`. It is pushed only on approval.
+  `audit-freeze-v0.4.0`. The maintainer pushes it when the audit starts.
 - The verifier-key hashes of every circuit of the frozen build are published with the tag.
 - After the freeze, contract and Tier 1 changes happen only in answer to audit findings, each in its own commit.
 

@@ -120,7 +120,7 @@ All three change the six shielded channel circuits and so their verifier keys:
 
 - **Contract revision and deployment.** A new contract revision (for example `v0.4.0`), redeployed. `v0.3.0`
   deployments cannot be called with the new artifacts.
-- **The `topUp` waiver.** Its cap must be raised and re-approved under rule 9.
+- **The `topUp` waiver.** Its cap must be raised and recorded again under rule 9.
 - **Spec.** *Encrypted records* (how `r` is formed) and its version history. The `enforced-audit` extension says
   only that each transaction publishes `R = r·G`, which stays true.
 - **Test vectors.** The records section: today it lists a fixed scalar per step. Under O3 the scalars follow from the

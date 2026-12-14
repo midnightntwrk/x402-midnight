@@ -21,12 +21,13 @@ has its own adversarial tests. It has had no human or external security audit. T
 Mainnet with real value until an external audit is complete. Deployment on Mainnet is permissionless, so nothing but
 this notice stops it.
 
-**What the audit will cover.** The Midnight Foundation's planned external audit covers the Compact contracts, the
-cryptographic design, the protocol in the binding spec, and the Tier 1 code: the contracts' TypeScript witnesses and
-bindings, the voucher signing and verification, and the receipt chain ([docs/audit-scope.md](docs/audit-scope.md),
-[docs/audit/plan.md](docs/audit/plan.md)). The services (`services/`, and the chain and scheme packages they run on)
-are reference code: an operator audits its own deployment. A deployment should use the audited contract build byte
-for byte; the verifier-key hashes of the audited build are published, so anyone can check a deployment against them.
+**What the audit will cover.** An external audit is required before any Mainnet use with real value; the proposed
+scope is in [docs/audit-scope.md](docs/audit-scope.md) (steps: [docs/audit/plan.md](docs/audit/plan.md)). It covers
+the Compact contracts, the cryptographic design, the protocol in the binding spec, and the Tier 1 code: the contracts'
+TypeScript witnesses and bindings, the voucher signing and verification, and the receipt chain. The services
+(`services/`, and the chain and scheme packages they run on) are reference code: an operator audits its own
+deployment. A deployment should use the audited contract build byte for byte; the verifier-key hashes of the audited
+build are published, so anyone can check a deployment against them.
 
 ## Specification and evidence
 
