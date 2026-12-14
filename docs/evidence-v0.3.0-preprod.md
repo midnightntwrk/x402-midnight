@@ -169,7 +169,7 @@ from a fresh process in the close-out, below.
 
 ## Close-out
 
-2026-11-30, 23:34–23:58 UTC, with the user's approval. Three transactions, each script under its own transaction
+2026-11-30, 23:34–23:58 UTC, as a planned, manual step. Three transactions, each script under its own transaction
 limit; nothing was retried and nothing stopped. Fees are the indexer's (`bench/src/tx-fee.ts`, by identifier).
 
 **Recovery path: close-out from a fresh process.** `bench/src/close-out.ts` on the M2s run dir

@@ -111,7 +111,7 @@ not deploy for this report. That it works is inferred from the event type (`cont
 and from the emission code, which runs the same way for every output. We verified offline that
 `ZswapOutput.newContractOwned(coin, 0, addr).commitment` is the key `ZswapChainState.tryApply`
 reports for that coin. We did not query Stagenet's per-transaction `zswapLedgerEvents` field
-in this session. The wallet SDK's `zswapLedgerEvents` subscription works there.
+for this report. The wallet SDK's `zswapLedgerEvents` subscription works there.
 
 ### Root cause
 

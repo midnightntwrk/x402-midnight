@@ -48,7 +48,7 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
 - [x] CI's `compact update` step retries (4 attempts, 20/40/80 s apart) besides passing `GITHUB_TOKEN`: compact's docs
       do not say it reads the token, and a local test could not show it.
 - [x] Sweep of every tracked file for internal-only material (the private repositories, demos, internal tools and
-      links, internal names); 10 findings reported, removals approved and done 2026-12-01: `docs/import-check.md`
+      links, internal names); 10 findings reported, removals done 2026-12-01: `docs/import-check.md`
       deleted; SOURCE.md, the chain package description, two code comments, the notes' import headers, the local
       evidence, the Preprod plan, the CAIP-2 drafts' author, and the verifier-key reproduction (now this repository's
       `contracts/`, whose eight sources are byte-identical to `v0.2.0`'s) edited. The Keychain label stays.
@@ -58,6 +58,8 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
       ticks, and its own run is checked before the tag.
 - [x] Every link resolves (2026-12-01, every tracked Markdown file): 42 relative links, 8 links to this repository
       pinned at `binding-v0.4` (each target exists at the release commit), 5 external links (HTTP 200).
-- [ ] Signed tag `binding-v0.4` on the release commit (not pushed until approved).
+- [x] Signed tag `binding-v0.4` on the release commit `72984aa` (2026-12-14): `eb25897` plus wording fixes (no local
+      paths, no approval or session phrasing; contract sources unchanged). All 8 links pinned to `binding-v0.4` in
+      the binding spec resolve to files at `72984aa`. CI on that exact tree: draft PR #2. Not pushed until release day.
 - [ ] When the repository is made public: enable private vulnerability reporting (Settings → Code security), which
       SECURITY.md relies on; push the tag; check that the spec's pinned links open.

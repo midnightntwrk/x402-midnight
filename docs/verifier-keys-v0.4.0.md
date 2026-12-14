@@ -15,7 +15,7 @@ v0.3.0. Compared 2026-12-03.
   byte-identical to v0.3.0's.
 - **No circuit moves to a larger k.** The prover keys stay the same size; proving time is about the same.
 - **Rule 9.** `topUp` was already above 85 % of k = 16 under a waiver capped at 57,719 rows. It now has 58,250
-  rows (88.9 %), and the cap was raised to 58,250 for toolchain 0.36.1 (approved 2026-12-03,
+  rows (88.9 %), and the cap was raised to 58,250 for toolchain 0.36.1 (waiver recorded 2026-12-03,
   [audit/plan.md](audit/plan.md)). The other shielded circuits stay within 85 %.
 - **Deployed contracts.** A v0.3.0 deployment cannot be called with v0.4.0 artifacts: the verifier keys differ. The
   evidence runs deploy fresh contracts.

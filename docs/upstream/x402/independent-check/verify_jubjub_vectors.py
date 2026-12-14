@@ -5,7 +5,8 @@ Independent verifier for the x402 Midnight batch-settlement test vectors
 
 Pure Python 3.11 standard library. It uses NO project code and NO Midnight
 JS/WASM runtime. Every primitive is re-implemented from Midnight's published
-Rust sources (read-only mirrors under ~/Midnight/midnight/):
+Rust sources (the midnightntwrk/midnight-ledger and midnightntwrk/midnight-zk
+repositories):
 
   BLS12-381 scalar field Fr (Jubjub base field)
       midnight-zk/curves/src/bls12_381/fq.rs:1-3   (modulus q)
@@ -735,9 +736,8 @@ def check_p256(rep, p, tags):
 
 def main(argv):
     args = [a for a in argv[1:]]
-    rust_path = os.path.expanduser(
-        "~/Midnight/midnight/midnight-zk/circuits/src/hash/poseidon/constants/blstrs.rs")
-    rust_path = _opt(args, "--rust-constants", rust_path)
+    # Optional: midnight-zk's circuits/src/hash/poseidon/constants/blstrs.rs, from a local checkout.
+    rust_path = _opt(args, "--rust-constants", None)
     tag_ver = _opt(args, "--tags", "v0.2")
     zkir = _opt(args, "--zkir", "v3")
     no_p256 = "--no-p256" in args
@@ -762,13 +762,14 @@ def main(argv):
     probe = [0, 1, R_ORDER - 1, R_ORDER, Q - 1, 2 * R_ORDER + 5]
     rep.check("ZKIR v2 and v3 Field->JubjubScalar conversions agree (both = value mod r)",
               all(scalar_from_field_v2(x) == scalar_from_field_v3(x) == x % R_ORDER for x in probe))
-    if os.path.exists(rust_path):
+    if rust_path and os.path.exists(rust_path):
         rr, rm = parse_rust_constants(rust_path)
         rep.check("Grain-regenerated round constants == %s" % os.path.basename(rust_path),
                   rr == ROUND_CONSTANTS, "%d rounds x %d" % (len(rr), WIDTH))
         rep.check("Grain-regenerated MDS == %s" % os.path.basename(rust_path), rm == MDS)
     else:
-        print("INFO  Rust constants file not found (%s); using Grain-generated constants only" % rust_path)
+        print("INFO  Rust constants file %s; using Grain-generated constants only"
+              % ("not given (--rust-constants)" if not rust_path else "not found (%s)" % rust_path))
 
     # --- vectors ------------------------------------------------------------
     data = json.load(open(args[0]))

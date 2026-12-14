@@ -1,7 +1,7 @@
 # Evidence, contract revision v0.4.0, on Preprod
 
-2026-12-03, branch `contract-v0.4.0` at `5b9cbf4`. Scope, as approved: the shielded lifecycles (M2s: b, e, a, c,
-d, x, w) and M3. M3 ran as written, in both custody modes (the user's decision, 2026-12-03): the harness has no
+2026-12-03, branch `contract-v0.4.0` at `5b9cbf4`. Scope, as planned: the shielded lifecycles (M2s: b, e, a, c,
+d, x, w) and M3. M3 ran as written, in both custody modes (the maintainer's decision, 2026-12-03): the harness has no
 shielded-only mode, and its shielded leak scan uses the unshielded channel as its positive control. The unshielded
 builds did not change in `v0.4.0`; their `v0.3.0` Preprod evidence is in
 [evidence-v0.3.0-preprod.md](evidence-v0.3.0-preprod.md).
