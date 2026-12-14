@@ -60,7 +60,7 @@ build are published, so anyone can check a deployment against them.
 | `scripts/` | Sealed env files, Preprod wallet setup, the forbidden-pattern lint, circuit sizes, the local evidence run |
 | `docs/upstream/` | The spec drafts, the vectors, the conformance list, the independent checkers, the CAIP-2 drafts |
 | `docs/audit/` | The internal review's findings, and the threat model with its coverage |
-| `docs/notes/` | Issue drafts on Midnight.js and x402 behaviour the code works around |
+| `docs/notes/` | Issue drafts on Midnight.js and x402 behavior the code works around |
 
 ## Versions
 

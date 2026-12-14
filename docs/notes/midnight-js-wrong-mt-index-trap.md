@@ -49,7 +49,7 @@ observe follow-on failures). The 400 case gives no hint either.
 Rust source citations below are from the `midnight-ledger` mirror @ `730dba08` (2026-03-30,
 `ledger-wasm` 8.0.3). The installed ledger-v9 rc.5 is newer. Its WASM contains the same
 strings (`transient-crypto/src/merkle_tree.rs`, `internal error: entered unreachable code`,
-`invalid index into sparse merkle tree`, `-- write creating spend proof`). Its behaviour
+`invalid index into sparse merkle tree`, `-- write creating spend proof`). Its behavior
 matches the code paths below exactly, but we have not read the v9 Rust source.
 
 ### Steps to reproduce (minimal)

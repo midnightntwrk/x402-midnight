@@ -4,10 +4,8 @@
 
 Please report vulnerabilities privately. Do not open a public issue, pull request or discussion.
 
-Use GitHub's private vulnerability reporting: on this repository's **Security** tab, choose **Report a
-vulnerability**. The report is visible only to the maintainer, [`mbs-midnight`](https://github.com/mbs-midnight),
-until a fix is published. If that form is unavailable, contact `mbs-midnight` on GitHub and ask for a private channel,
-without including any details of the issue.
+Reports go to the repository's maintainers, through GitHub's private vulnerability reporting: on this repository's
+**Security** tab, choose **Report a vulnerability**.
 
 Please include:
 
@@ -16,7 +14,7 @@ Please include:
 - what an attacker can do, and under which assumptions;
 - steps to reproduce, ideally on the local devnet (`npm run devnet:up`).
 
-The maintainer aims to acknowledge reports within 5 working days. Please give a reasonable time to fix the issue before
+The maintainers aim to acknowledge reports within 5 working days. Please give a reasonable time to fix the issue before
 disclosing it publicly; we will agree a date with you.
 
 ## Scope

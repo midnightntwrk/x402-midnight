@@ -53,7 +53,7 @@ Critical or High.
   unclaimed credit (T9). Fix (local contract change, no redesign):
   `assert(disclose(upgradeFromTransient(degradeToTransient(coin.nonce)) == coin.nonce), "non-canonical coin nonce")`
   in `open` (later nonces are already canonical: `sendShielded` evolves them). Cost: `open` 45,219 → 45,368
-  rows (k = 16, 69.2 %). Defence in depth (off-chain): `ShieldedProjection` now quarantines a channel whose
+  rows (k = 16, 69.2 %). Defense in depth (off-chain): `ShieldedProjection` now quarantines a channel whose
   records contradict the ledger (`ChannelRecordError`): that channel fails closed on its own (reads throw,
   `quarantinedChannels()` lists it, a `channel-quarantined` line is logged) and every other channel keeps
   projecting; the watcher skips a channel whose read throws instead of aborting the pass. Tests:
@@ -232,7 +232,7 @@ Issues found during the re-runs, all fixed and re-run (none in the contracts):
 ### P-1 (Medium, Confirmed, FIXED): the DUST-contention retry matched the outer error message only, so it never fired on any network
 
 **What was wrong.** The facilitator retries a settlement (bounded: 8 attempts, 15 s apart) when the wallet cannot
-pay the fee because its DUST is held by another in-flight transaction. It recognised that case by finding
+pay the fee because its DUST is held by another in-flight transaction. It recognized that case by finding
 "could not balance dust" in the error message (`TxFailedError.kind`, `services/src/facilitator.ts`). Since
 midnight-js 5, a wallet `balanceTx` failure arrives as a `ProviderFailedError` whose own message is only
 "balanceTx rejected the transaction (circuit 'claim')"; the wallet's failure is on its `cause`, sanitized to class

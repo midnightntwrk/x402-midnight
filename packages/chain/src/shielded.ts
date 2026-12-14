@@ -116,7 +116,7 @@ class ShieldedProjection implements ShieldedChainState {
   private readonly listeners = new Set<(e: ObservedEvent) => void>();
   private readonly waiters = new Set<() => void>();
   private failure?: ChainStateError;
-  /** Channels whose own records contradict the ledger: each fails closed alone (review H-1 defence in depth). */
+  /** Channels whose own records contradict the ledger: each fails closed alone (review H-1 defense in depth). */
   private readonly quarantined = new Map<bigint, ChainStateError>();
   private lastId = -1;
   private queue: Promise<void> = Promise.resolve();

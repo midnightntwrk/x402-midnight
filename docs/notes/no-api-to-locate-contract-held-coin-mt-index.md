@@ -129,7 +129,7 @@ Verified in source. This is a gap in documentation and convenience, not a missin
 Ruled out as lookup paths:
 
 - ledger-v9 `ZswapChainState` has no lookup by commitment. Its members are `firstFree`,
-  `tryApply`, `filter`, `postBlockUpdate` and (de)serialisation (`ledger-v9.d.ts:2899-2947`).
+  `tryApply`, `filter`, `postBlockUpdate` and (de)serialization (`ledger-v9.d.ts:2899-2947`).
 - Rust `MerkleTree::find_path_for_leaf` (mirror `transient-crypto/src/merkle_tree.rs:1054`) is a
   linear scan. It is not exposed for the zswap tree in the JS API. The `findPathForLeaf` in
   `ledger-v9.d.ts:985` is an `@internal` method on `StateBoundedMerkleTree` (contract ledger state), not on the zswap tree.
