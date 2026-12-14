@@ -64,11 +64,10 @@ registration covers it with a wide margin.
 
 ## The Blockfrost project id
 
-Never pasted into the chat. Create the file yourself, in the repository root:
+The id never goes into a command line, a log or a commit. The operator creates the file by hand, in the repository root:
 
 ```bash
-cd ~/Midnight/x402-midnight
-umask 077 && printf 'MN_BLOCKFROST_PROJECT_ID=%s\n' 'preprodXXXXXXXX' > .env.preprod-blockfrost   # your id, in an editor or here
+umask 077 && printf 'MN_BLOCKFROST_PROJECT_ID=%s\n' 'preprodXXXXXXXX' > .env.preprod-blockfrost   # the project's id, in an editor or here
 npx tsx scripts/sealed-env.ts seal .env.preprod-blockfrost     # writes .env.preprod-blockfrost.sealed (mode 600)
 rm .env.preprod-blockfrost                                     # optional: keep only the sealed copy
 npx tsx scripts/sealed-env.ts check .env.preprod-blockfrost.sealed   # prints the variable name only

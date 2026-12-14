@@ -3,7 +3,7 @@
 # only under the toolchain it names: on any other toolchain the circuit is checked against 85%
 # again, so every toolchain bump re-checks the waivers (update or drop each line by hand).
 #
-# v0.3.0, approved 2026-11-23. Reason: these circuits are byte-identical to v0.2.0 (same .zkir and
+# v0.3.0, waived 2026-11-23. Reason: these circuits are byte-identical to v0.2.0 (same .zkir and
 # .bzkir); the new prover in toolchain 0.36.1 (midnight-zkir 3.2.0, midnight-circuits 7.3.0) lays
 # them out in more rows. Under 0.35.0 (zkir 3.1.0-rc.1) all three were under 85%. See
 # docs/verifier-keys-v0.3.0.md.
