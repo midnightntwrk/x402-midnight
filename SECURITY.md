@@ -1,32 +1,66 @@
-# Security policy
+# Midnight Foundation Security Policy
 
-## Reporting a vulnerability
+This document outlines security procedures and general policies for the Midnight Foundation.
 
-Please report vulnerabilities privately. Do not open a public issue, pull request or discussion.
+This policy adheres to the [vulnerability management guidance](https://www.linuxfoundation.org/security)
+for Linux Foundation projects.
 
-Reports go to the repository's maintainers, through GitHub's private vulnerability reporting: on this repository's
-**Security** tab, choose **Report a vulnerability**.
+- [Disclosing a security issue](#disclosing-a-security-issue)
+- [Vulnerability management](#vulnerability-management)
+- [Suggesting changes](#suggesting-changes)
 
-Please include:
+## Disclosing a security issue
 
-- the affected part: a contract circuit, the binding spec or its vectors, a service or package, and the commit or
-  release (`binding-v0.4`);
-- what an attacker can do, and under which assumptions;
-- steps to reproduce, ideally on the local devnet (`npm run devnet:up`).
+The Midnight foundation takes all security issues seriously, which includes all source code repositories managed
+through our [GitHub organization](https://github.com/midnightntwrk). If you believe you have found a security vulnerability in any Midnight Foundation
+owned repository, *please report it using GitHub's private vulnerability reporting* and not through public GitHub issues. To learn more about GitHub's
+private vulnerability reporting and how to submit a vulnerability report, please review [GitHub's documentation on private reporting](https://docs.github.com/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability).
 
-The maintainers aim to acknowledge reports within 5 working days. Please give a reasonable time to fix the issue before
-disclosing it publicly; we will agree a date with you.
+Please include the requested information listed below (as much as you can provide) to help us better understand the nature and scope of the possible issue:
 
-## Scope
+- The repository name or URL
+- Type of issue (buffer overflow, SQL injection, cross-site scripting, etc.)
+- Full paths of the source file(s) related to the manifestation of the issue
+- The location of the affected source code (tag/branch/commit or direct URL)
+- Any particular configuration required to reproduce the issue
+- Step-by-step instructions to reproduce the issue
+- Proof-of-concept or exploit code (if possible)
+- Impact of the issue, including how an attacker might exploit the issue
+- This information will help us triage your report more quickly
 
-In scope: the Compact contracts in `contracts/`, the binding specification and the `enforced-audit` extension in
-`docs/upstream/x402/specs/`, their test vectors, and the code in `packages/`, `services/` and `bench/`.
+A maintainer will acknowledge the report within three (3) business days, and
+will send a more detailed response within an additional three (3) business days
+indicating the next steps in handling your report.
 
-Out of scope: Midnight's own node, ledger, proof server, wallet SDK and Midnight.js (report those to Midnight), and
-x402 itself (report to the x402 Foundation), unless this repository uses them in an unsafe way.
+If you've been unable to successfully draft a vulnerability report via GitHub
+or have not received a response during the alloted response window, please
+reach out via the [Midnight foundation security contact email](mailto:security@midnight.foundation).
 
-## Status
+After the initial reply to your report, the maintainers will endeavor to keep
+you informed of the progress towards a fix and full announcement, and may ask
+for additional information or guidance.
 
-This code is **unaudited** and is a proof of concept for test networks only. It has had an internal review by an AI
-security-review agent ([docs/audit/review-findings.md](docs/audit/review-findings.md)), and no human or external
-security audit. Do not deploy it on Mainnet with real value. There are no supported releases and no bounty.
+Thank you for improving the security of Midnight. We appreciate your dedication to responsible disclosure and will
+make every effort to acknowledge your contributions.
+
+## Vulnerability management
+
+When the maintainers receive a disclosure report, they will assign it to a
+primary handler.
+
+This person will coordinate the fix and release process, which involves the
+following steps:
+
+- confirming the issue
+- determining affected versions of the project
+- auditing code to find any potential similar problems
+- preparing fixes for all releases under maintenance
+
+## Preferred Languages
+
+We prefer all communications to be in English.
+
+## Suggesting changes
+
+If you have suggestions on how this process could be improved please submit an
+issue or pull request.
