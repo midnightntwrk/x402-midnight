@@ -14,7 +14,7 @@ concurrency:
 env:
   COMPACT_DEVTOOLS: '0.5.3'
   COMPACT_DEVTOOLS_SHA256: dfaaeccefe0d77095293208171bcefc48529b8d094dada3670b0e0684932d605
-  COMPACT_TOOLCHAIN: '0.36.1'
+  COMPACT_TOOLCHAIN: '0.37.0'
 jobs:
   test:
     runs-on: ubuntu-24.04

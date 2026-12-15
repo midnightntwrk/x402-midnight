@@ -31,7 +31,9 @@ with the hardening below planned.
 
 **Status (2026-12-03):** implemented on branch `contract-v0.4.0`, not merged. Measured: +459 to +531 rows,
 no k change, `topUp` 58,250 rows under the raised cap; verifier keys in
-[verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md). As built, the funder secret enters the hash as `Bytes<32>`
+[verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md). **Stack upgrade (2026-12-15):** rebuilt with Compact
+0.37.0 (runtime 0.22.0, Midnight.js 6.0.0); five shielded circuits gain 6 to 30 rows, `topUp` 58,280 under its
+re-recorded cap; the unshielded builds are byte-identical. Same document, *Toolchain 0.37.0*. As built, the funder secret enters the hash as `Bytes<32>`
 under its own tag (`x402:midnight:batch:eph-funder`); the channel secret and the refund salt use
 `x402:midnight:batch:ephemeral`.
 

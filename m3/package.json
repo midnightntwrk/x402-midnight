@@ -8,10 +8,10 @@
     "run": "tsx src/run.ts"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
-    "@midnightntwrk/midnight-js-contracts": "5.0.2",
-    "@midnightntwrk/midnight-js-indexer-public-data-provider": "5.0.2",
-    "@midnightntwrk/midnight-js-protocol": "5.0.2",
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/midnight-js-contracts": "6.0.0",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-protocol": "6.0.0",
     "@midnightntwrk/ledger-v9": "1.0.2",
     "@mn-x402/bench": "*",
     "@mn-x402/chain": "*",

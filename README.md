@@ -73,25 +73,25 @@ build are published, so anyone can check a deployment against them.
 
 | Component | Version |
 |---|---|
-| Compact toolchain | 0.36.1 (language 0.28.0), `compact compile +0.36.1` |
-| Compact runtime | `@midnight-ntwrk/compact-runtime` 0.21.0 |
-| Compact.js | `@midnight-ntwrk/compact-js` 3.0.2 |
+| Compact toolchain | 0.37.0 (language 0.29.0), `compact compile +0.37.0` |
+| Compact runtime | `@midnight-ntwrk/compact-runtime` 0.22.0 |
+| Compact.js | `@midnightntwrk/compact-js` 6.1.0, with `@midnightntwrk/platform-js` 4.0.0 |
 | On-chain runtime | `@midnightntwrk/onchain-runtime-v4` 4.0.2 |
-| Midnight.js | `@midnightntwrk/midnight-js-*` 5.0.2 |
-| Ledger | `@midnightntwrk/ledger-v9` 1.0.2 (the `midnight-ledger` tag `ledger-9.1.0.2`); the networks report ledger 9.1.0.1 (node 2.1.101) |
+| Midnight.js | `@midnightntwrk/midnight-js-*` 6.0.0 |
+| Ledger | `@midnightntwrk/ledger-v9` 1.0.2 (the `midnight-ledger` tag `ledger-9.1.0.2`); the networks run node 2.1.300 (Preview: 2.1.101) |
 | Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.1 |
 | x402 | `@x402/core`, `@x402/express`, `@x402/fetch` 2.32.0 |
-| Local devnet | node 2.1.101 (ledger 9.1.0.1), indexer-standalone 4.4.101, proof server 9.0.2 |
+| Local devnet | node 2.1.300, indexer-standalone 4.4.101, proof server 9.0.2 (Midnight's Preprod matrix, 2026-12-15) |
 | Node.js / npm | >= 22.12 / 11 (CI runs Node 22 and 24) |
 
-The root `overrides` pin the runtime, ledger, on-chain runtime and Compact.js exactly, so only one copy of each is
+The root `overrides` pin the runtime, ledger, on-chain runtime, Compact.js and Platform JS exactly, so only one copy of each is
 installed.
 
 ## Prerequisites
 
 - Node.js 22.12 or later, and npm 11 (`npx -y npm@11` works with an older npm).
-- The [Compact devtools](https://github.com/midnightntwrk/compact) (`compact`), with toolchain 0.36.1:
-  `compact update 0.36.1`.
+- The [Compact devtools](https://github.com/midnightntwrk/compact) (`compact`), with toolchain 0.37.0:
+  `compact update 0.37.0`.
 - Python 3 for the independent checker, and OpenSSL for its P-256 check. Rust (`cargo`) is needed only for the Rust
   checker.
 - Docker, for the local devnet. The tests and the vector checks don't need it.

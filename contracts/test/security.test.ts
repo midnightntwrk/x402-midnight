@@ -527,13 +527,18 @@ describe('SR-04 ranges and wraparound', () => {
       await claim(DEPOSIT);
       expect(w.state()).toMatchObject({ claimed: DEPOSIT });
     });
-    it('a shielded coin holds at most 2^64 - 1 (runtime bound): a deposit at it is accepted; a top-up past it is refused (no wraparound)', async () => {
-      const COIN_MAX = (1n << 64n) - 1n;
+    it('a shielded coin holds at most 2^128 - 1 (Uint<128>): a deposit at it is accepted; a top-up past it is refused (no wraparound)', async () => {
+      // Compact runtime 0.22.0 (toolchain 0.37.0) no longer refuses coins above 2^64 - 1: ShieldedCoinInfo.value
+      // and ledger 9's coins are 128-bit, and the runtime's old 64-bit check was a defect (0.37.0 release notes).
+      // The bound is now the type's: deposited is a Uint<128>, and topUp's cast refuses a sum past it.
+      const COIN_MAX = (1n << 128n) - 1n;
       const sim = await Sim.deploy();
-      await expect(shielded(COIN_MAX + 1n, 9n, sim)).rejects.toThrow(/UnsignedInteger\[<=18446744073709551615\]/);
+      await expect(shielded(COIN_MAX + 1n, 9n, sim)).rejects.toThrow(/value: Uint<0\.\.340282366920938463463374607431768211456>/);
+      const above64 = await shielded(1n << 64n, 8n, sim);
+      expect(above64.state().deposited).toBe(1n << 64n);
       const w = await shielded(COIN_MAX, 1n, sim);
       const before = w.snapshot();
-      await expect(w.sim.call('topUp', w.funder(), [w.id, { nonce: canonicalNonce(), color: COLOR, value: 1n }])).rejects.toThrow();
+      await expect(w.sim.call('topUp', w.funder(), [w.id, { nonce: canonicalNonce(), color: COLOR, value: 1n }])).rejects.toThrow(/cast from Field or Uint value to smaller Uint value failed/);
       expect(w.snapshot()).toBe(before);
       expect(w.state().deposited).toBe(COIN_MAX);
       const near = await shielded(COIN_MAX - 1n, 2n, sim);

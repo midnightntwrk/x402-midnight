@@ -28,8 +28,8 @@ pure `voucherDigest`.
 | Test tokens (devnet and test-network fixtures, not part of the binding) | `test-token.compact` (5), `shielded/shielded-test-token.compact` (6) | 11 |
 
 **Per circuit.** "Own" counts the circuit's body only. The helpers it calls are counted once, under helpers. Rows
-and k are from the 0.36.1 build ([verifier-keys-v0.3.0.md](verifier-keys-v0.3.0.md); the shielded build:
-[verifier-keys-v0.4.0.md](verifier-keys-v0.4.0.md)); the fill is rows against
+and k are from the 0.37.0 build ([verifier-keys-v0.3.0.md](verifier-keys-v0.3.0.md), whose unshielded rows 0.37.0
+leaves unchanged; the shielded build: [verifier-keys-v0.4.0.md](verifier-keys-v0.4.0.md)); the fill is rows against
 2^k.
 
 Unshielded core (`channel-core.compact`), shared by both unshielded builds:
@@ -51,12 +51,12 @@ Shielded build (`channel-shielded-jubjub.compact` with `shielded-core.compact`):
 
 | Circuit | Own lines | k, rows |
 |---|---|---|
-| `open` | 43 | 17, 67,470 |
-| `topUp` | 22 | 16, 58,250 |
-| `claim` | 24 | 16, 50,508 |
-| `closeByPayee` (with `settleFinal`, 10) | 23 + 10 | 16, 54,343 |
+| `open` | 43 | 17, 67,476 |
+| `topUp` | 22 | 16, 58,280 |
+| `claim` | 24 | 16, 50,532 |
+| `closeByPayee` (with `settleFinal`, 10) | 23 + 10 | 16, 54,367 |
 | `startExit` | 18 | 16, 33,369 |
-| `finalizeExit` | 23 | 16, 41,260 |
+| `finalizeExit` | 23 | 16, 41,272 |
 | `voucherDigest` (pure) | 3 | — |
 | Witness openings: `openState`, `openPayout`, `openRefund`, `heldCoin` | 22 | |
 | Record encryption: `ephemeralOf`, `ephemeralOfFunder`, `recordDomain`, `recordKey`, `seal`, `recordBase`, `recordSlot`, `writeAudit`, `writeParties`, `digestOf` | 44 | |

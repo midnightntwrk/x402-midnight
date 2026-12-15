@@ -22,7 +22,7 @@ x-logging: &bounded-logs
 services:
   node:
     logging: *bounded-logs
-    image: ghcr.io/midnight-ntwrk/midnight-node:${MIDNIGHT_NODE_VERSION:-2.1.101}
+    image: ghcr.io/midnight-ntwrk/midnight-node:${MIDNIGHT_NODE_VERSION:-2.1.300}
     ports:
       - '19944:9944'
     environment:

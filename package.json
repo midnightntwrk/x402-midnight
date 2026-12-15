@@ -24,10 +24,11 @@
     "devnet:logs": "docker compose -f devnet/compose.yml logs -f --tail=100"
   },
   "overrides": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
     "@midnightntwrk/ledger-v9": "1.0.2",
     "@midnightntwrk/onchain-runtime-v4": "4.0.2",
-    "@midnight-ntwrk/compact-js": "3.0.2"
+    "@midnightntwrk/compact-js": "6.1.0",
+    "@midnightntwrk/platform-js": "4.0.0"
   },
   "packageManager": "npm@11.21.0"
 }

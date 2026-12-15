@@ -54,7 +54,7 @@
 | T1 forged, replayed, cross-channel voucher | M1 | `channel.test.ts`, `shielded.test.ts` (forged sig, wrong key, identity key, replay, other channel / deployment) | M1/M2 lifecycles | pass (since M1) |
 | T2 coin substitution | SR-02 | `security.test.ts` SR-02 (another channel's coin and secret, another color) | lifecycle `w`: wrong `mt_index` refused, devnet and Stagenet | pass |
 | T3 value not conserved | SR-03 | `security.test.ts` SR-03 (full lifecycle, per call: held + received = paid + kept, outputs only to committed keys) | M2s lifecycles (wallet balances) | pass |
-| T4 wraparound / underflow | SR-04 | `security.test.ts` SR-04 (0, 1, max − 1, max; 2^128 and the field modulus refused; shielded coin cap 2^64 − 1) | — | pass |
+| T4 wraparound / underflow | SR-04 | `security.test.ts` SR-04 (0, 1, max − 1, max; 2^128 and the field modulus refused; shielded coin cap 2^128 − 1, the contract's `Uint<128>` cast) | — | pass |
 | T5 state field outside the commitment | SR-05 | `security.test.ts` SR-01/05 (each field, the salt secret, each key; non-canonical nonce) | — | pass (after H-1 fix) |
 | T6 underconstrained circuit | SR-01, SR-10 | `security.test.ts` (85 tests after M4.5; coverage table below); static review | — | pass; review: 0 Critical, 1 High fixed; every other finding fixed in M4.5 except L-1 (rest) and L-3 |
 | T7 refund redirected | M1, SR-15 | `security.test.ts` (another refund key, the payee's key, a wrong refund salt) | Decision 4 runs (M2s); every refund checked at its fresh key | pass |
@@ -114,7 +114,7 @@ Unshielded build: the only witnesses are `funderSecret` (`open`: free choice; `t
 secret → `not the funder`; a missing one cannot be supplied) and `payeeSecret` (`closeByPayee`: another
 secret → `not the payee`); `claim` and `finalizeExit` read no witness. SR-02 (another channel's coin and
 secret, another color), SR-03 (conservation over open → topUp → claim → claim → closeByPayee →
-finalizeExit, every output to a committed key) and SR-04 (shielded 0, 1, max − 1, max = 2^64 − 1 per coin;
+finalizeExit, every output to a committed key) and SR-04 (shielded 0, 1, max − 1, max = 2^128 − 1 per coin since Compact runtime 0.22.0, which dropped a defective 64-bit check;
 unshielded U128 max, no wrap, 2^128 and the field modulus refused by the type checks) are in the same file.
 
 1. `open` defines the channel: the funder's choices of channel secret, keys and funder secret are what the

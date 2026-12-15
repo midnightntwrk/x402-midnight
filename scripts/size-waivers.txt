@@ -7,10 +7,16 @@
 # .bzkir); the new prover in toolchain 0.36.1 (midnight-zkir 3.2.0, midnight-circuits 7.3.0) lays
 # them out in more rows. Under 0.35.0 (zkir 3.1.0-rc.1) all three were under 85%. See
 # docs/verifier-keys-v0.3.0.md.
-managed/channel-jubjub/zkir/startExit.bzkir          32356  0.36.1
-managed/channel-p256/zkir/claim.bzkir                119125 0.36.1
+managed/channel-jubjub/zkir/startExit.bzkir          32356  0.37.0
+managed/channel-p256/zkir/claim.bzkir                119125 0.37.0
 #
 # v0.4.0, waived 2026-12-03 (docs/audit/plan.md, step 2). topUp's cap rises from 57719 to 58250: the
 # records' ephemeral scalar is derived in-circuit (review L-1, option O4b), one Poseidon hash and a cast.
 # See docs/verifier-keys-v0.4.0.md.
-managed/channel-shielded-jubjub/zkir/topUp.bzkir     58250  0.36.1
+managed/channel-shielded-jubjub/zkir/topUp.bzkir     58280  0.37.0
+#
+# Toolchain 0.37.0, re-checked 2026-12-15 (stack upgrade): the two unshielded waivers carry over unchanged
+# (their .zkir, .bzkir and keys are byte-identical to the 0.36.1 build, and so are their rows). topUp's cap
+# rises from 58250 to 58280: compiler 0.37.0 emits 20 more impact ops in topUp's ZKIR (the old ZKIR measures
+# 58250 under 0.37.0's prover too, so the growth is the compiler's, not the prover's). See
+# docs/verifier-keys-v0.4.0.md.
