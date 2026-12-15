@@ -37,12 +37,12 @@ committed file holds it, or any other secret.
 
 ### 2. Release `binding-v0.4`
 
-The release that the binding spec's links are pinned to (`https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/…`).
+The release that the binding spec's links are pinned to (`https://github.com/midnightntwrk/x402-midnight/blob/binding-v0.4/…`).
 The `v*` tags are contract revisions; `binding-v*` tags are releases of the binding spec with its evidence.
 
 - [x] `spec-v0.4` merged into `main` (signed merge a5e737f, 2026-12-01); the branch deleted locally and on the remote.
 - [x] `RELEASE-TAG` replaced by `binding-v0.4` in all 9 URLs of the binding spec; every linked file exists at the
-      release commit. The spec's status line names the repository at the tag. `PR-DATE` stays until the PR opens.
+      release commit. The spec's status line names the repository at the tag. `PR-DATE` is 2026-12-15, the day the PR opened.
 - [x] README for an outside developer (status, tests, vector checkers, evidence scripts, links), and SECURITY.md
       (private vulnerability reporting).
 - [x] CI's `compact update` step retries (4 attempts, 20/40/80 s apart) besides passing `GITHUB_TOKEN`: compact's docs
@@ -58,7 +58,7 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
       ticks, and its own run is checked before the tag.
 - [x] Every link resolves (2026-12-01, every tracked Markdown file): 42 relative links, 8 links to this repository
       pinned at `binding-v0.4` (each target exists at the release commit), 5 external links (HTTP 200).
-- [ ] Signed tag `binding-v0.4` on the release commit on `main`: a release-day commit that sets the repository links to
+- [x] Signed tag `binding-v0.4` on the release commit on `main`: a release-day commit that sets the repository links to
       the organization path and fills PR-DATE. Before it: `main`'s spec and the upstream PR's copy are byte-identical
       apart from the repository path and the date, and every pinned link target exists on `main`. Until then the tag
       stays on `eb25897`, local. Not pushed until release day.
