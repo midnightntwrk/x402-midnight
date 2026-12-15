@@ -37,12 +37,12 @@ committed file holds it, or any other secret.
 
 ### 2. Release `binding-v0.4`
 
-The release that the binding spec's links are pinned to (`https://github.com/mbs-midnight/x402-midnight/blob/binding-v0.4/…`).
+The release that the binding spec's links are pinned to (`https://github.com/midnightntwrk/x402-midnight/blob/binding-v0.4/…`).
 The `v*` tags are contract revisions; `binding-v*` tags are releases of the binding spec with its evidence.
 
 - [x] `spec-v0.4` merged into `main` (signed merge a5e737f, 2026-12-01); the branch deleted locally and on the remote.
 - [x] `RELEASE-TAG` replaced by `binding-v0.4` in all 9 URLs of the binding spec; every linked file exists at the
-      release commit. The spec's status line names the repository at the tag. `PR-DATE` stays until the PR opens.
+      release commit. The spec's status line names the repository at the tag. `PR-DATE` is 2026-12-15, the day the PR opened.
 - [x] README for an outside developer (status, tests, vector checkers, evidence scripts, links), and SECURITY.md
       (private vulnerability reporting).
 - [x] CI's `compact update` step retries (4 attempts, 20/40/80 s apart) besides passing `GITHUB_TOKEN`: compact's docs
@@ -58,9 +58,17 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
       ticks, and its own run is checked before the tag.
 - [x] Every link resolves (2026-12-01, every tracked Markdown file): 42 relative links, 8 links to this repository
       pinned at `binding-v0.4` (each target exists at the release commit), 5 external links (HTTP 200).
-- [ ] Signed tag `binding-v0.4` on the release commit on `main`: a release-day commit that sets the repository links to
+- [x] Signed tag `binding-v0.4` on the release commit on `main`: a release-day commit that sets the repository links to
       the organization path and fills PR-DATE. Before it: `main`'s spec and the upstream PR's copy are byte-identical
-      apart from the repository path and the date, and every pinned link target exists on `main`. Until then the tag
-      stays on `eb25897`, local. Not pushed until release day.
-- [ ] When the repository is made public: enable private vulnerability reporting (Settings → Code security), which
-      SECURITY.md relies on; push the tag; check that the spec's pinned links open.
+      apart from the repository path and the date, and every pinned link target exists on `main`. The tag is on the
+      release commit `83be74b` (tag object `86cd316`), pushed 2026-12-15; the release commit reaches `main` through
+      PR #8 with a merge commit.
+- [x] When the repository is made public (2026-12-15, at midnightntwrk/x402-midnight): private vulnerability
+      reporting enabled, which SECURITY.md relies on; the tag pushed; logged out, the repository, every pinned
+      spec link and the README links open.
+- [x] GitHub Release `binding-v0.4` published as a pre-release (unaudited, not for Mainnet value), linking the spec
+      and the evidence.
+- [x] Upstream spec PR opened: x402-foundation/x402 PR 4751, from `mbs-midnight:midnight-batch-settlement`, rebased
+      on upstream `main` (signed, with Signed-off-by); its spec and vectors are byte-identical to `binding-v0.4`'s.
+- [ ] Comment on x402-foundation/x402 issue 4041 linking PR 4751 (text in `release/out/issue-4041-comment.md`,
+      local).
