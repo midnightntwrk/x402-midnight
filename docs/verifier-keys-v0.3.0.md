@@ -1,7 +1,7 @@
 # Contract revision v0.3.0: verifier keys against v0.2.0
 
 v0.3.0 is the `v0.2.0` contract sources (the eight `.compact` files in `contracts/src/` are byte-identical to
-`v0.2.0`'s; see [SOURCE.md](../SOURCE.md)) compiled with Compact toolchain 0.36.1 (language 0.28.0, runtime
+`v0.2.0`'s, apart from the license header added later; see [SOURCE.md](../SOURCE.md)) compiled with Compact toolchain 0.36.1 (language 0.28.0, runtime
 0.21.0). The baseline is the same sources compiled fresh with 0.35.0 (`--feature-zkir-v3`, runtime 0.20.0), the build whose keys matched the Stagenet deployments byte for byte.
 Compared 2026-11-20.
 
