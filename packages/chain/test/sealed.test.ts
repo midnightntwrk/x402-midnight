@@ -39,6 +39,14 @@ describe('SR-09 sealed secrets', () => {
     const body = Buffer.from(parts[4], 'base64'); body[0] ^= 1; parts[4] = body.toString('base64');
     expect(() => unseal(parts.join(':'))).toThrow(/wrong passphrase or tampered/);
   });
+  it('a truncated authentication tag is refused, even when its bytes are right', () => {
+    // GCM accepts 4-byte tags unless told otherwise: ciphertext (8 bytes) || the first 4 bytes of its tag.
+    const parts = seal('12345678').split(':');
+    parts[4] = Buffer.from(parts[4], 'base64').subarray(0, 12).toString('base64');
+    expect(() => unseal(parts.join(':'))).toThrow(SecretsError);
+    parts[4] = '';
+    expect(() => unseal(parts.join(':'))).toThrow(SecretsError);
+  });
   it('a short passphrase is refused', () => {
     const before = process.env.MN_SECRETS_PASSPHRASE;
     process.env.MN_SECRETS_PASSPHRASE = 'short';
