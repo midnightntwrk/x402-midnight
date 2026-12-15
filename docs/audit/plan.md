@@ -131,23 +131,22 @@ the mirrored value is non-zero. For Midnight:
 **Facilitator balance.** Beyond the code above: *Facilitator Interface*, *What it holds*, says what a facilitator returns
 when its DUST runs short. *Security and Trust* says that this refusal never invalidates the voucher.
 
-**Reviewer's wording fixes.** I could not find the review text: it is not on PRs 4571, 4636 or 4745, on issue
-4041, or on PRs 1, 7 or 8 here. The three items below are read from the spec lines named. Check them against the
-reviewer's note before editing. Line numbers are from `binding-v0.4`.
+**Reviewer's wording fixes (confirmed by the reviewer, 2026-12-15).** Line numbers are from `binding-v0.4`.
 
-1. **Line 181 (`startExit`).** "The deadline must be later than `disputeWindow` and at least `disputeWindow`
-   after the current block time" compares a time with a duration. The circuit checks
-   `deadline > disputeWindow` only to keep the subtraction from underflowing, then
-   `blockTime ≤ deadline − disputeWindow`. Proposed: "The deadline must be at least `disputeWindow` after the
-   current block time."
-2. **Line 720 (tool name).** The *Status* paragraph names the reviewing agent as "Midnight Expert
-   compact-core:security-reviewer", a plugin-internal identifier. Proposed: "an AI security-review agent". The
-   link to `review-findings.md` already identifies it.
-3. **Error-code form (*Error Codes*).** The section gives the prefix `invalid_batch_settlement_midnight_` once,
-   then bare suffixes in grouped rows. Some codes elsewhere in the text are also written bare (for example
-   `channel_closed` in *POST /verify*). EVM (a table) and SVM (a list) give every code in full with its meaning,
-   and the core spec writes them in full. Proposed: one row per full code with its meaning (the new codes above
-   included), and full codes wherever the text names one.
+1. **Line 181 (`startExit`), confirmed.** The rule "the deadline must be later than `disputeWindow`" is only an
+   underflow guard in the contract: `startExit` asserts `deadline > disputeWindow` so that
+   `deadline − disputeWindow` cannot wrap, then requires `blockTime ≤ deadline − disputeWindow`. Either the spec
+   says that, or the contract enforces a real rule. Recommended: the spec says it, for example "The deadline must
+   be at least `disputeWindow` after the current block time (the circuit also requires
+   `deadline > disputeWindow`, which only guards the subtraction)." A contract change would also change the
+   unshielded verifier keys, which `v0.4.0` otherwise leaves as in `v0.3.0`.
+2. **Line 720 (tool name), confirmed.** The *Status* paragraph names the internal tool "Midnight Expert
+   compact-core:security-reviewer". Remove the tool name and say "an AI-assisted internal review". The link to
+   `review-findings.md` stays.
+3. **Error-code form, confirmed.** The prose mixes full `invalid_batch_settlement_midnight_*` names with short
+   ones (for example `channel_closed` in *POST /verify*, and the prefix-plus-suffix rows of *Error Codes*). Use the
+   full names everywhere: in *Error Codes*, one row per full code with its meaning (the new codes above included),
+   as EVM's binding does, and the full name wherever the text names a code.
 
 ### 3. Audit freeze
 
