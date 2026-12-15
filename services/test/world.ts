@@ -63,8 +63,9 @@ export interface World {
   deadline(): bigint;
 }
 
-export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perCallMax?: bigint; periodBudget?: bigint; concurrency?: number } = {}): Promise<World> {
+export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perCallMax?: bigint; periodBudget?: bigint; concurrency?: number; price?: bigint } = {}): Promise<World> {
   const chain = await SimChain.deploy(build);
+  const price = opts.price ?? PRICE;
   const funder = chain.ops({ funderSecret: secret(1) });
   const payee = chain.ops({ payeeSecret: secret(2) });
   const anyone = chain.ops({});
@@ -88,7 +89,7 @@ export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perC
   const newGate = async () => {
     const g = new PayeeGate({
       build, network: 'midnight:undeployed', contractAddress: chain.contractAddress, asset: chain.sim.colorHex, payTo: hex(PAYEE_ADDR),
-      payeeAuth: hex(payeeAuthOf(secret(2))), price: PRICE, withdrawDelay: WINDOW, dataDir: payeeDir,
+      payeeAuth: hex(payeeAuthOf(secret(2))), price, withdrawDelay: WINDOW, dataDir: payeeDir,
     }, state, chain.registry());
     await g.register(channelId);
     return g;
@@ -103,10 +104,10 @@ export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perC
     async voucherFor(p = `/data/${n++}`, s = w.signer, id = channelId) {
       const nonce = RT.sampleContractAddress().slice(0, 32);
       const rh = requestHash({ method: 'GET', url: p, nonce });
-      const r = await s.sign({ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId: id.toString(), payee: hex(PAYEE_ADDR), requestHash: rh.toString(), charge: PRICE.toString() });
+      const r = await s.sign({ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId: id.toString(), payee: hex(PAYEE_ADDR), requestHash: rh.toString(), charge: price.toString() });
       const { decodePayload, encodePayload } = await import('@mn-x402/sdk');
       // Round-trip through the wire format, exactly as the payer SDK sends it.
-      const payload = decodePayload(build, encodePayload({ channelId: id, cumulative: BigInt(r.cumulative), receiptHead: BigInt(r.receiptHead), requestHash: rh, requestNonce: nonce, charge: PRICE, sig: r.sig as any }));
+      const payload = decodePayload(build, encodePayload({ channelId: id, cumulative: BigInt(r.cumulative), receiptHead: BigInt(r.receiptHead), requestHash: rh, requestNonce: nonce, charge: price, sig: r.sig as any }));
       return { payload, req: { method: 'GET', path: p } };
     },
     deadline: () => BigInt(chain.now) + 600n + WINDOW,

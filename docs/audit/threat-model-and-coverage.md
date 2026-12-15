@@ -54,7 +54,7 @@
 | T1 forged, replayed, cross-channel voucher | M1 | `channel.test.ts`, `shielded.test.ts` (forged sig, wrong key, identity key, replay, other channel / deployment) | M1/M2 lifecycles | pass (since M1) |
 | T2 coin substitution | SR-02 | `security.test.ts` SR-02 (another channel's coin and secret, another color) | lifecycle `w`: wrong `mt_index` refused, devnet and Stagenet | pass |
 | T3 value not conserved | SR-03 | `security.test.ts` SR-03 (full lifecycle, per call: held + received = paid + kept, outputs only to committed keys) | M2s lifecycles (wallet balances) | pass |
-| T4 wraparound / underflow | SR-04 | `security.test.ts` SR-04 (0, 1, max − 1, max; 2^128 and the field modulus refused; shielded coin cap 2^128 − 1, the contract's `Uint<128>` cast) | — | pass |
+| T4 wraparound / underflow | SR-04 | `security.test.ts` SR-04 (0, 1, max − 1, max; 2^128 and the field modulus refused; shielded coin cap 2^128 − 1, the contract's `Uint<128>` cast; SR-04b and the services' amount-width tests at 2^64 − 1, 2^64 and 2^128 − 1, end to end; open: the ledger's `i128` limit and unshielded `closeByPayee`'s 64-bit VM add, [amount-width.md](amount-width.md)) | — | pass |
 | T5 state field outside the commitment | SR-05 | `security.test.ts` SR-01/05 (each field, the salt secret, each key; non-canonical nonce) | — | pass (after H-1 fix) |
 | T6 underconstrained circuit | SR-01, SR-10 | `security.test.ts` (85 tests after M4.5; coverage table below); static review | — | pass; review: 0 Critical, 1 High fixed; every other finding fixed in M4.5 except L-1 (rest) and L-3 |
 | T7 refund redirected | M1, SR-15 | `security.test.ts` (another refund key, the payee's key, a wrong refund salt) | Decision 4 runs (M2s); every refund checked at its fresh key | pass |

@@ -198,6 +198,23 @@ harnesses (`bench/`, `m3/`) use it. It is Tier 3 as code, and its construction i
 | **Harness key derivation** (evidence harnesses only). SHA-256 over `x402mb/harness-key/v1`, length-prefixed parts, the master seed and the run label; scalars reduced modulo the Jubjub subgroup order | `packages/chain/src/channel-keys.ts` | SHA-256 |
 | **Signer lease.** A per-channel lease with a fencing token, so one signer instance writes each channel, and each voucher is committed before it is returned | `signer-store.ts`, `policy-signer.ts` | SQLite transactions (not cryptographic) |
 
+### Amount width (explicit item)
+
+An auditor is asked to check every amount's width end to end, from the wire format through the contract to the
+ledger, against [audit/amount-width.md](audit/amount-width.md). Coins and transfers are 128-bit in Compact, but
+three limits are narrower:
+
+- the ledger balances in `i128` (each transfer and each coin at most 2^127 − 1);
+- the Impact VM's `add` is 64-bit, which limits unshielded `closeByPayee` when it sends both a payout and a refund
+  (`payout + refund < 2^64`);
+- mints are 64-bit per call.
+
+In scope:
+
+- whether any amount can be truncated rather than refused;
+- the exit-liveness consequence for unshielded channels with `deposited − claimed ≥ 2^64`;
+- whether the spec's maximum amount (spec v0.5, [audit/plan.md](audit/plan.md)) is enough without a contract change.
+
 ## 4. What an auditor would receive
 
 All of it is in the repository at the audit-freeze tag (`audit-freeze-v0.4.0`, contract revision `v0.4.0`;
@@ -210,6 +227,7 @@ All of it is in the repository at the audit-freeze tag (`audit-freeze-v0.4.0`, c
 | `enforced-audit` extension spec | `docs/upstream/x402/specs/extensions/enforced-audit.md` | 2,271 words |
 | Conformance list (C1–C9, R1–R8, B1–B7), each claim with the run that checks it | `docs/upstream/x402/enforced-audit-conformance.md` | 2,098 words |
 | Threat model and coverage | `docs/audit/threat-model-and-coverage.md` | 2,892 words |
+| Amount width, from the wire format to the ledger, with the limits narrower than 128 bits | `docs/audit/amount-width.md` | 1,380 words |
 | Internal review findings, by an AI security-review agent: 1 High (fixed), 2 Medium, 5 Low, 3 Suggestions, then later revisions, the Preprod finding P-1 (fixed) and L-1's closure in `v0.4.0`; open items listed | `docs/audit/review-findings.md` | 3,862 words |
 | Versions, measurements and test results behind the spec | `docs/reference-implementation.md` | 2,050 words |
 | Verifier keys, circuit sizes, rule-9 waivers (three circuits above 85 % of k) | `docs/verifier-keys-v0.3.0.md`, `docs/verifier-keys-v0.4.0.md` (the shielded build) | 1,020 + 377 words |

@@ -133,6 +133,28 @@ the mirrored value is non-zero. For Midnight:
 **Facilitator balance.** Beyond the code above: *Facilitator Interface*, *What it holds*, says what a facilitator returns
 when its DUST runs short. *Security and Trust* says that this refusal never invalidates the voucher.
 
+**Maximum amount (added 2026-12-15; [amount-width.md](amount-width.md)).** *Encoding* says amounts are "at most 128
+bits". Two limits below that apply now that coins can exceed 2^64 − 1:
+
+- **Ledger:** each transfer and each coin must be at most 2^127 − 1. Ledger 9 balances transactions in `i128`, and
+  Zswap saturates larger coin values.
+- **Unshielded `closeByPayee`:** with both a payout and a refund, it needs `payout + refund < 2^64` (the Impact VM's
+  `add` is 64-bit). During an exit, a payee whose channel has `deposited − claimed ≥ 2^64` therefore cannot settle
+  its last voucher unless that voucher covers the whole deposit.
+
+Proposed for v0.5:
+
+- *Encoding:* amounts are at most 2^127 − 1, and `amountFromWire` refuses larger values.
+- *Security and Trust*, under the payee's exit liveness: in unshielded mode, the resource server MUST claim while the
+  channel is Open often enough that `deposited − claimed` stays below 2^64. An unshielded channel whose deposit is
+  2^64 or more is outside what the exit guarantee covers unless the server does this. It SHOULD refuse to register
+  such a channel otherwise.
+- Shielded mode needs no extra rule beyond 2^127 − 1.
+
+Fixing the unshielded case in the contract instead (splitting `closeByPayee`'s sends, or capping the unshielded
+balance below 2^64 at `open` and `topUp`) would change verifier keys and needs the maintainer's decision. It is an
+explicit item in the audit scope (section 3, *Amount width*).
+
 **Reviewer's wording fixes (confirmed by the reviewer, 2026-12-15).** Line numbers are from `binding-v0.4`.
 
 1. **Line 181 (`startExit`), confirmed.** The rule "the deadline must be later than `disputeWindow`" is only an

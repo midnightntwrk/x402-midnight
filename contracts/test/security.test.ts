@@ -30,7 +30,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as RT from '@midnight-ntwrk/compact-runtime';
-import { payeeAuthOf, jubjubScheme, contractModule } from '../src/channel.js';
+import { payeeAuthOf, jubjubScheme, p256Scheme, contractModule } from '../src/channel.js';
 import { ChannelSimulator } from '../src/simulator.js';
 import { ShieldedChannelSimulator } from '../src/shielded-simulator.js';
 import {
@@ -585,6 +585,74 @@ describe('SR-04 ranges and wraparound', () => {
       await expect(s.sim.call('claim', {}, [s.id + RT.FIELD_MODULUS, 5n, 3n, await scheme.sign(s.sim.address, s.id, 5n, 3n)], NOW)).rejects.toThrow();
       await expect(s.sim.call('topUp', s.f, [s.id, 0n], NOW)).rejects.toThrow(/zero top-up/);
       await expect(make(0n)).rejects.toThrow(/zero deposit/);
+    });
+  });
+});
+
+/**
+ * Amount width (docs/audit/amount-width.md). Coins and transfers are 128-bit, but unshielded closeByPayee sends the
+ * payout and the refund in one call and the standard library adds the second to the call's per-token output total
+ * with the Impact VM's 64-bit `add` (checked u64). The shielded build moves every amount as a coin value.
+ */
+describe('SR-04b amount width: 2^64 - 1, 2^64 and 2^128 - 1', () => {
+  const U64 = 1n << 64n;
+  describe.each([['jubjub', jubjubScheme(515151n)], ['p256', p256Scheme()]] as const)('unshielded %s build', (build, scheme) => {
+    const make = async (amount: bigint) => {
+      const sim = await ChannelSimulator.deploy(build, COLOR);
+      const f = { funderSecret: secret(1) };
+      const out = await sim.call('open', f, [1n, await scheme.voucherKey(), payeeAuthOf(secret(2)), { bytes: secret(0xaa) }, { bytes: secret(0xbb) }, amount, WINDOW], NOW);
+      return { sim, id: out.result as bigint, f };
+    };
+    const voucher = async (s: Awaited<ReturnType<typeof make>>, cum: bigint) => [s.id, cum, 3n, await scheme.sign(s.sim.address, s.id, cum, 3n)];
+    const paid = (out: { payouts: Array<{ to: string; amount: bigint }> }, b: number) => out.payouts.find((p) => p.to === Buffer.from(secret(b)).toString('hex'))?.amount ?? 0n;
+
+    it.each([U64 - 1n, U64, U128_MAX])('deposit %s: one claim of the whole deposit pays it exactly; an exit refunds it exactly', async (D) => {
+      const a = await make(D);
+      const c = await a.sim.call('claim', {}, await voucher(a, D), NOW);
+      expect(paid(c, 0xaa)).toBe(D);
+      expect(a.sim.channel(a.id)).toMatchObject({ deposited: D, claimed: D });
+      const b = await make(D);
+      const deadline = BigInt(NOW) + 600n + WINDOW;
+      await b.sim.call('startExit', b.f, [b.id, deadline], NOW);
+      const e = await b.sim.call('finalizeExit', {}, [b.id], Number(deadline) + 1);
+      expect(paid(e, 0xbb)).toBe(D);
+    });
+    it('closeByPayee with a payout and a refund: accepted while payout + refund < 2^64, refused at 2^64 (the VM\'s add), channel unchanged', async () => {
+      const ok = await make(U64 - 1n);
+      const c = await ok.sim.call('closeByPayee', { payeeSecret: secret(2) }, await voucher(ok, 5n), NOW);
+      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([5n, U64 - 6n]);
+      const over = await make(U64);
+      const before = over.sim.channel(over.id);
+      await expect(over.sim.call('closeByPayee', { payeeSecret: secret(2) }, await voucher(over, 5n), NOW)).rejects.toThrow(/u64|overflow/i);
+      expect(over.sim.channel(over.id)).toEqual(before);
+    });
+    it('closeByPayee with nothing left to pay (cumulative = claimed) refunds any width in one send', async () => {
+      const s = await make(U128_MAX);
+      await s.sim.call('claim', {}, await voucher(s, U64), NOW);
+      const c = await s.sim.call('closeByPayee', { payeeSecret: secret(2) }, await voucher(s, U64), NOW);
+      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([0n, U128_MAX - U64]);
+    });
+  });
+
+  describe('shielded build', () => {
+    it.each([U64 - 1n, U64, U128_MAX])('deposit %s: claim, close and withdraw move exact coin values, and the audit record holds them', async (D) => {
+      const w = await shielded(D);
+      const P = D / 3n;
+      const c = await w.sim.call('claim', w.payee(), [w.id, P, 7n, sign(w.sim.address, w.id, P, 7n)]);
+      expect(c.outputs.filter((o) => !o.contract).map((o) => o.value)).toEqual([P]);
+      const audit = decodeAuditRecord(w.sim.read(w.id, BigInt(w.sim.channel(w.id).seq), 0, auditor.sk));
+      expect(audit).toMatchObject({ action: 'claim', amount: P, deposited: D, claimed: P, cumulative: P });
+      const k = await w.sim.call('closeByPayee', w.payee(), [w.id, 2n * P, 8n, sign(w.sim.address, w.id, 2n * P, 8n)]);
+      expect(k.outputs.filter((o) => !o.contract).map((o) => o.value)).toEqual([P]);
+      const f = await w.sim.call('finalizeExit', w.funder(), [w.id]);
+      expect(f.outputs.filter((o) => !o.contract)).toEqual([{ value: D - 2n * P, to: Buffer.from(REFUND.bytes).toString('hex'), contract: false }]);
+    });
+    it.each([U64 - 1n, U64, U128_MAX])('deposit %s: an exit with nothing claimed refunds the whole coin', async (D) => {
+      const w = await shielded(D);
+      const deadline = BigInt(NOW) + 600n + WINDOW;
+      await w.sim.call('startExit', w.funder(), [w.id, deadline]);
+      const f = await w.sim.call('finalizeExit', w.funder(), [w.id], Number(deadline) + 1);
+      expect(f.outputs.filter((o) => !o.contract).map((o) => o.value)).toEqual([D]);
     });
   });
 });
