@@ -1,0 +1,42 @@
+# License waivers for the scan workflow's osv-scanner (upload-sarif-github-action). Same waivers as
+# midnightntwrk/midnight-examples. Both chains come from Midnight's own SDK packages, so this repository can't
+# swap them out. They are installed from npm, and nothing here vendors or bundles them.
+
+# GPL-3.0-only light-client provider: an optional dependency of @polkadot/rpc-provider, pulled in by
+# @midnightntwrk/wallet-sdk-node-client, which connects over WsProvider.
+[[PackageOverrides]]
+name = "@substrate/connect"
+ecosystem = "npm"
+license.ignore = true
+reason = "Optional GPL light-client provider of @polkadot/rpc-provider via the Midnight wallet SDK; unused (WsProvider only), not bundled"
+
+[[PackageOverrides]]
+name = "@substrate/connect-extension-protocol"
+ecosystem = "npm"
+license.ignore = true
+reason = "Optional GPL light-client provider of @polkadot/rpc-provider via the Midnight wallet SDK; unused (WsProvider only), not bundled"
+
+[[PackageOverrides]]
+name = "@substrate/connect-known-chains"
+ecosystem = "npm"
+license.ignore = true
+reason = "Optional GPL light-client provider of @polkadot/rpc-provider via the Midnight wallet SDK; unused (WsProvider only), not bundled"
+
+# GPL-3.0-or-later SCALE codec: a dependency of @midnightntwrk/wallet-sdk-address-format.
+[[PackageOverrides]]
+name = "@subsquid/scale-codec"
+ecosystem = "npm"
+license.ignore = true
+reason = "GPL SCALE codec of @midnightntwrk/wallet-sdk-address-format; upstream SDK dependency, installed from npm, not bundled"
+
+[[PackageOverrides]]
+name = "@subsquid/util-internal-hex"
+ecosystem = "npm"
+license.ignore = true
+reason = "GPL SCALE codec of @midnightntwrk/wallet-sdk-address-format; upstream SDK dependency, installed from npm, not bundled"
+
+[[PackageOverrides]]
+name = "@subsquid/util-internal-json"
+ecosystem = "npm"
+license.ignore = true
+reason = "GPL SCALE codec of @midnightntwrk/wallet-sdk-address-format; upstream SDK dependency, installed from npm, not bundled"

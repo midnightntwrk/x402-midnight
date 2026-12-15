@@ -1,3 +1,18 @@
+// This file is part of x402-midnight.
+// Copyright (C) Midnight Foundation
+// SPDX-License-Identifier: Apache-2.0
+// Licensed under the Apache License, Version 2.0 (the "License");
+// You may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 /** SR-09: passphrase-wrapped secrets at rest. */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs';
@@ -23,6 +38,14 @@ describe('SR-09 sealed secrets', () => {
     const parts = s.split(':');
     const body = Buffer.from(parts[4], 'base64'); body[0] ^= 1; parts[4] = body.toString('base64');
     expect(() => unseal(parts.join(':'))).toThrow(/wrong passphrase or tampered/);
+  });
+  it('a truncated authentication tag is refused, even when its bytes are right', () => {
+    // GCM accepts 4-byte tags unless told otherwise: ciphertext (8 bytes) || the first 4 bytes of its tag.
+    const parts = seal('12345678').split(':');
+    parts[4] = Buffer.from(parts[4], 'base64').subarray(0, 12).toString('base64');
+    expect(() => unseal(parts.join(':'))).toThrow(SecretsError);
+    parts[4] = '';
+    expect(() => unseal(parts.join(':'))).toThrow(SecretsError);
   });
   it('a short passphrase is refused', () => {
     const before = process.env.MN_SECRETS_PASSPHRASE;

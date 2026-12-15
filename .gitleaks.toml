@@ -1,0 +1,24 @@
+# Known false positives only. Never excuse a real credential here: rotate it.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "x402 test vectors: fixed test keys and secrets, derived from labels by bench/src/x402-vectors.ts"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight\.vectors\.json$''']
+
+[[allowlists]]
+description = "Binding spec: the example token color in a JSON sample (a public token id)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight\.md$''']
+regexTarget = "match"
+regexes = ['''token": "[0-9a-f]{64}"''']
+
+[[allowlists]]
+description = "Compact type alias, not a key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)contracts/src/verify-p256\.compact$''']
+regexTarget = "match"
+regexes = ['''VoucherKey = Secp256r1Point''']
