@@ -29,7 +29,8 @@ with the Impact VM's `add`, which decodes both operands as `u64` and uses `check
 - **During an exit:** `claim` is refused while Exiting, so `closeByPayee` is the payee's only way to settle. If
   `deposited − claimed ≥ 2^64` and the latest voucher does not cover the whole deposit, the close fails. After the
   deadline, the funder's `finalizeExit` refunds everything unclaimed. The payee loses what it served since its last
-  claim. Nothing is lost to the ledger: the funder receives it.
+  claim, and the funder receives it. The funder can force this: it tops up past the limit and starts the exit in one
+  transaction (SR-04c; the fix is proposed in [unshielded-close-split.md](unshielded-close-split.md)).
 - **The boundary:** the services test opens a 2^64 deposit and pays two charges of 2^62, with no claim before the
   exit. The close needs payout 2^63 plus refund 2^63, which is 2^64, and fails. At a deposit of 2^64 − 1, the same
   sequence sums to 2^64 − 1 and succeeds.
@@ -99,7 +100,8 @@ are read from source and not exercised.
 ## What is not decided here
 
 - Whether the spec states a maximum amount: see [plan.md](plan.md), *Spec v0.5*.
-- Whether the contract changes: either `closeByPayee` splits its sends, or `open` and `topUp` cap the unshielded
-  balance. Both would change verifier keys, so neither is made without the maintainer's decision.
+- Whether the contract changes. The options, with measured rows, are in
+  [unshielded-close-split.md](unshielded-close-split.md). Each changes verifier keys, so none is made without the
+  maintainer's decision.
 - A devnet run at the 2^64 boundary needs a test token with a supply above 2^64 (two `mintTo` calls). It has not
   been run.

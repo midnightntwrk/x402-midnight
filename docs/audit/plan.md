@@ -151,9 +151,19 @@ Proposed for v0.5:
   such a channel otherwise.
 - Shielded mode needs no extra rule beyond 2^127 − 1.
 
-Fixing the unshielded case in the contract instead (splitting `closeByPayee`'s sends, or capping the unshielded
-balance below 2^64 at `open` and `topUp`) would change verifier keys and needs the maintainer's decision. It is an
-explicit item in the audit scope (section 3, *Amount width*).
+**The funder can exploit the unshielded limit (SR-04c, 2026-12-15).** It tops up to
+`deposited − claimed ≥ 2^64` and starts an exit, in one transaction. No path then lets the payee recover what it
+served since its last claim; `finalizeExit` gives it to the funder. The claim-while-Open rule above limits the loss
+but does not prevent it, and it stays as extra protection.
+
+The contract fix is proposed in [unshielded-close-split.md](unshielded-close-split.md) (not implemented):
+
+- A: `closeByPayee` pays only the payee, and the refund leaves through `finalizeExit`;
+- B (recommended): A, with both calls in one transaction;
+- C: cap the unshielded balance below 2^64.
+
+Each changes four unshielded verifier keys and none of the shielded ones. It needs the maintainer's decision. Amount
+width is an explicit item in the audit scope (section 3, *Amount width*).
 
 **Reviewer's wording fixes (confirmed by the reviewer, 2026-12-15).** Line numbers are from `binding-v0.4`.
 

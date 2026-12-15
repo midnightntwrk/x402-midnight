@@ -212,7 +212,8 @@ three limits are narrower:
 In scope:
 
 - whether any amount can be truncated rather than refused;
-- the exit-liveness consequence for unshielded channels with `deposited − claimed ≥ 2^64`;
+- the exit-liveness consequence for unshielded channels with `deposited − claimed ≥ 2^64`, which the funder can
+  force (SR-04c), and the proposed fixes ([audit/unshielded-close-split.md](audit/unshielded-close-split.md));
 - whether the spec's maximum amount (spec v0.5, [audit/plan.md](audit/plan.md)) is enough without a contract change.
 
 ## 4. What an auditor would receive
