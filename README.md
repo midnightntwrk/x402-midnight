@@ -1,5 +1,7 @@
 # x402-midnight
 
+[![ci](https://github.com/midnightntwrk/x402-midnight/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/midnightntwrk/x402-midnight/actions/workflows/ci.yml)
+
 A Midnight binding of the [x402](https://github.com/x402-foundation/x402) `batch-settlement` scheme, plus the
 `enforced-audit` extension. An agent pays per HTTP request with offchain cumulative vouchers, drawn against a payment
 channel that a Compact contract holds. The resource server then redeems a batch of those vouchers onchain in one
@@ -104,6 +106,12 @@ For the tests alone, `npm run compact:skip-zk -w @mn-x402/contracts` compiles wi
 faster; this is what CI does ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Two latency tests use strict
 local budgets; CI raises them with `MN_VERIFY_P95_BUDGET_MS` and `MN_SIGN_P95_BUDGET_MS` because shared runners are
 slower.
+
+**What CI covers.** On every pull request and every push to `main`, on Node 22 and 24: the contracts compile
+without prover keys; each circuit's size stays within its budget; the forbidden-pattern lint and the typecheck run;
+and the full test suite runs, including the circuits in the simulator. CI also checks the vectors in three ways:
+against the compiled circuits, with the Python checker and with OpenSSL. The Rust checker and every onchain run
+(local devnet and Preprod) are run by hand, and their results are recorded in the evidence files.
 
 ## Vector checks
 
