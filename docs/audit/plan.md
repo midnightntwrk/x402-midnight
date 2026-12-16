@@ -159,9 +159,9 @@ pays it. The spec v0.5 wording:
 - *Lifecycle*, step 5: "The resource server submits `closeByPayee` with its latest voucher. The unused funds are
   refund-pending until `finalizeExit`. The funder SHOULD submit `finalizeExit` after a close that leaves a
   remainder; the resource server MAY." (Revised 2026-12-16 after the review of 42eec3e: the refund is the funder's,
-  and a resource server that submits it pays for it.) Bundling, MAY only, unchanged: "The closing party MAY submit
-  `finalizeExit` in the same transaction as `closeByPayee`, if the network guarantees that a failing `finalizeExit`
-  cannot undo the close."
+  and a resource server that submits it pays for it.) No bundling (devnet, 2026-12-16; below): "`closeByPayee` and
+  `finalizeExit` are separate transactions. A party MUST NOT submit `finalizeExit` in the same transaction as
+  `closeByPayee`: a failing `finalizeExit` would undo the close."
 - *POST /settle*: `status` is `refund_pending` after `close` in both modes (today "shielded, after `close`").
 - *Mapping to the base scheme*, the `close` row: "`closeByPayee` settles a final voucher and ends the channel's
   payments; the remainder leaves through `finalizeExit`."
@@ -202,6 +202,13 @@ in its transcript). Does the failure roll back the close?
   removed, and the spec says the two are separate transactions.
 - If it does not, the MAY stands.
 
+**Result (local devnet, 2026-12-16; [../evidence/devnet-2026-12-16/README.md](../evidence/devnet-2026-12-16/README.md),
+item 4): the close rolls back.** A bundle of the two calls lands when both are valid (one transaction pays the payout
+and the refund). With `finalizeExit` built against a stale post-close state, the node refused the whole transaction at
+the mempool ("guaranteed execution would fail: mismatch between expected …"); the close did not land, the channel
+stayed Open, and nothing was indexed. The circuits have no `kernel.checkpoint()`, so every call is guaranteed-only and
+any failing call rejects the whole transaction. The bundling MAY is removed from the list above: never bundle.
+
 The services never bundle. Since 2026-12-16 the funder submits `finalizeExit` itself (`FunderChannels`), and the
 payee side only with the opt-in `payeeRefunds`, each as a separate transaction.
 
@@ -210,6 +217,10 @@ and an opted-in payee, or two funder replicas). The second fails at the contract
 losing transaction still cost DUST (fees paid by a transaction that fails in its fallible part), or is it refused
 before fees are taken? The answer decides whether an opted-in payee should wait before submitting, to give the
 funder's own refund time to land.
+
+**Result (local devnet, 2026-12-16, item 5): the loser pays nothing.** Two `finalizeExit` transactions from two
+wallets for one RefundPending channel: one landed (0.311 DUST); the node refused the other at submission ("Transaction
+is invalid and was rejected by the node"), it was never included or indexed, and its wallet's DUST was not charged.
 
 Amount width and the close split are explicit items in the audit scope (section 3, *Amount width*).
 

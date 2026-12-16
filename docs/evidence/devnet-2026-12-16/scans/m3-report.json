@@ -1,0 +1,1080 @@
+{
+  "network": "local",
+  "run": "2026-12-16T18-52-14-810Z",
+  "x402": {
+    "scheme": "batch-settlement",
+    "network": "midnight:undeployed",
+    "sdk": "@x402/core, @x402/express, @x402/fetch 2.28.0 (stock)",
+    "options": [
+      {
+        "scheme": "batch-settlement",
+        "network": "midnight:undeployed",
+        "amount": "19088743",
+        "asset": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+        "payTo": "mn_addr_undeployed1gkasr3z3vwyscy2jpp53nzr37v7n4r3lsfgj6v5g584dakjzt0xqun4d4r",
+        "maxTimeoutSeconds": 300,
+        "extra": {
+          "contractAddress": "dc511c3dfd1c269f73bf3c83605503759cbc08238eead2061744dd5f046974e7",
+          "custody": "unshielded",
+          "voucherScheme": "jubjub-schnorr",
+          "receiverAuthorizer": "cebf4c9fbbe59cdeae9441fb8c6873639da398da97823d419ae8642799b635e5",
+          "withdrawDelay": 900,
+          "paymentFlow": "upfront",
+          "requestId": "cbbb7882a1cfecaff3e7f5ccc1754ef4"
+        }
+      },
+      {
+        "scheme": "batch-settlement",
+        "network": "midnight:undeployed",
+        "amount": "19088743",
+        "asset": "e1073808cf6975a64ae858429fdb590c78284dab12ae9d8b17c8eaed51e46a09",
+        "payTo": "mn_shield-cpk_undeployed1tth9g6jf8he6cmhgtme6arty0jde7wnypsg53qc3x5navl9za35smjjaa2",
+        "maxTimeoutSeconds": 300,
+        "extra": {
+          "contractAddress": "44b38f88c3178788025226309b02726d905c8be40c13190e8e75a3399168bfef",
+          "custody": "shielded",
+          "voucherScheme": "jubjub-schnorr",
+          "receiverAuthorizer": "00b3d0c6c598f1f6f9c46f034e75d4aa187cc665ccbefcb7f4cc30e5c9077b4c",
+          "withdrawDelay": 900,
+          "paymentFlow": "upfront",
+          "requestId": "cbbb7882a1cfecaff3e7f5ccc1754ef4"
+        }
+      }
+    ]
+  },
+  "contracts": {
+    "unshielded": "dc511c3dfd1c269f73bf3c83605503759cbc08238eead2061744dd5f046974e7",
+    "shielded": "44b38f88c3178788025226309b02726d905c8be40c13190e8e75a3399168bfef"
+  },
+  "channels": {
+    "unshielded": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+    "shielded": "30616813688618960975565680927626840371369182573244089743763073155782830336009"
+  },
+  "price": "19088743",
+  "deposit": "38177486011",
+  "comparison": {
+    "unshielded": {
+      "payments": 200,
+      "onChainTxs": 5,
+      "dust": 1.646896,
+      "dustByParty": {
+        "treasury": 0.795557,
+        "facilitator": 0.606124,
+        "payee": 0.245217
+      },
+      "txs": [
+        {
+          "label": "open",
+          "party": "treasury",
+          "feeDust": 0.506501,
+          "proveMs": 4730,
+          "totalMs": 23943
+        },
+        {
+          "label": "claim (shared facilitator)",
+          "party": "facilitator",
+          "feeDust": 0.317218,
+          "proveMs": 3747,
+          "totalMs": 22618
+        },
+        {
+          "label": "claim (shared facilitator)",
+          "party": "facilitator",
+          "feeDust": 0.288906,
+          "proveMs": 2967,
+          "totalMs": 22881
+        },
+        {
+          "label": "closeByPayee (payee)",
+          "party": "payee",
+          "feeDust": 0.245217,
+          "proveMs": 9321,
+          "totalMs": 29445
+        },
+        {
+          "label": "finalizeExit (treasury refund)",
+          "party": "treasury",
+          "feeDust": 0.289056,
+          "proveMs": 3613,
+          "totalMs": 24082
+        }
+      ],
+      "directTransfer": {
+        "txId": "00fe29d9d4c6b277329cee51e16db9e7dae8bb45fd1d4df09466faf617441d8582",
+        "feeDust": 0.217609,
+        "dustFor1000": 43.522,
+        "found": true
+      },
+      "calls": 200,
+      "callsPerS": 82.1,
+      "wallS": 25.1,
+      "rttP50": 11.99,
+      "rttP95": 14.01
+    },
+    "shielded": {
+      "payments": 200,
+      "onChainTxs": 5,
+      "dust": 2.784048,
+      "dustByParty": {
+        "treasury": 1.702363,
+        "facilitator": 0.810055,
+        "payee": 0.271631
+      },
+      "txs": [
+        {
+          "label": "open",
+          "party": "treasury",
+          "feeDust": 1.280085,
+          "proveMs": 9664,
+          "totalMs": 29406
+        },
+        {
+          "label": "claim (shared facilitator)",
+          "party": "facilitator",
+          "feeDust": 0.302262,
+          "proveMs": 5372,
+          "totalMs": 22913
+        },
+        {
+          "label": "claim (shared facilitator)",
+          "party": "facilitator",
+          "feeDust": 0.507793,
+          "proveMs": 4245,
+          "totalMs": 22854
+        },
+        {
+          "label": "closeByPayee (payee)",
+          "party": "payee",
+          "feeDust": 0.271631,
+          "proveMs": 4971,
+          "totalMs": 24066
+        },
+        {
+          "label": "finalizeExit (treasury refund)",
+          "party": "treasury",
+          "feeDust": 0.422278,
+          "proveMs": 4921,
+          "totalMs": 24082
+        }
+      ],
+      "directTransfer": {
+        "txId": "00bac5c37416faeed7c489ddcc153032353abb06efb43fb5507f1e010a80cc23b1",
+        "feeDust": 0.345266,
+        "dustFor1000": 69.053,
+        "found": true
+      },
+      "calls": 200,
+      "callsPerS": 82.6,
+      "wallS": 25.3,
+      "rttP50": 11.96,
+      "rttP95": 14.07
+    }
+  },
+  "observer": {
+    "unshielded": {
+      "contractAddress": "dc511c3dfd1c269f73bf3c83605503759cbc08238eead2061744dd5f046974e7",
+      "custody": "unshielded",
+      "transactions": [
+        {
+          "hash": "56444d7044075fe967e49f1063a91787af6f09dc3cedd63dcaf064e407e6fab0",
+          "height": 596,
+          "timestamp": 1797447252002,
+          "feeDust": 0.506500906129633,
+          "entryPoints": [
+            "open"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "ChannelOpened",
+              "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+              "deposited": "38177486011"
+            }
+          ],
+          "unshieldedOutputs": [
+            {
+              "owner": "mn_addr_undeployed1h3ssm5ru2t6eqy4g3she78zlxn96e36ms6pq996aduvmateh9p9sk96u7s",
+              "tokenType": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+              "value": "38177486011"
+            }
+          ]
+        },
+        {
+          "hash": "ffca20f69e557ac07704e247639cc3116c879dc41ef04281b477f93f31fbfe87",
+          "height": 605,
+          "timestamp": 1797447306002,
+          "feeDust": 0.317217704401404,
+          "entryPoints": [
+            "claim"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "Claimed",
+              "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+              "cumulative": "1908874300",
+              "receiptHead": "35596763686034690737174134890115941496900892493651353700622362412605590319019"
+            }
+          ],
+          "unshieldedOutputs": [
+            {
+              "owner": "mn_addr_undeployed1gkasr3z3vwyscy2jpp53nzr37v7n4r3lsfgj6v5g584dakjzt0xqun4d4r",
+              "tokenType": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+              "value": "1908874300"
+            }
+          ]
+        },
+        {
+          "hash": "772191d8486ceb9e327cd6955edc20356cdee22a93ec5d8ee5b79d288167311f",
+          "height": 609,
+          "timestamp": 1797447330002,
+          "feeDust": 0.288905543149509,
+          "entryPoints": [
+            "claim"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "Claimed",
+              "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+              "cumulative": "3817748600",
+              "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241"
+            }
+          ],
+          "unshieldedOutputs": [
+            {
+              "owner": "mn_addr_undeployed1gkasr3z3vwyscy2jpp53nzr37v7n4r3lsfgj6v5g584dakjzt0xqun4d4r",
+              "tokenType": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+              "value": "1908874300"
+            }
+          ]
+        },
+        {
+          "hash": "4c99fce9238dff4feefe57c5c3133eaa668045ca21b0e8f39f480e462a6303ad",
+          "height": 614,
+          "timestamp": 1797447360010,
+          "feeDust": 0.245216590603002,
+          "entryPoints": [
+            "closeByPayee"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "RefundPending",
+              "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+              "pending": "34359737411",
+              "claimed": "3817748600",
+              "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241"
+            }
+          ],
+          "unshieldedOutputs": []
+        },
+        {
+          "hash": "b342b4db9031d133fa5262595206cf8acf8cac904844baab149ad817b66a318d",
+          "height": 618,
+          "timestamp": 1797447384002,
+          "feeDust": 0.289055544540032,
+          "entryPoints": [
+            "finalizeExit"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "ChannelClosed",
+              "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+              "refunded": "34359737411",
+              "claimed": "3817748600",
+              "by": "exit"
+            }
+          ],
+          "unshieldedOutputs": [
+            {
+              "owner": "mn_addr_undeployed1h3ssm5ru2t6eqy4g3she78zlxn96e36ms6pq996aduvmateh9p9sk96u7s",
+              "tokenType": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+              "value": "34359737411"
+            }
+          ]
+        },
+        {
+          "hash": "b01f056f3276ceb7b625e3c5c5fde7581df9aaf31ec876b51132afb4318db108",
+          "height": 638,
+          "timestamp": 1797447504002,
+          "feeDust": 0.575802430022459,
+          "entryPoints": [
+            "open"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "ChannelOpened",
+              "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+              "deposited": "190887430"
+            }
+          ],
+          "unshieldedOutputs": [
+            {
+              "owner": "mn_addr_undeployed1h3ssm5ru2t6eqy4g3she78zlxn96e36ms6pq996aduvmateh9p9sk96u7s",
+              "tokenType": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+              "value": "34168849981"
+            }
+          ]
+        },
+        {
+          "hash": "46f4e552ed097aa685462df45dce0144e251e88509f0757794242d2153b98470",
+          "height": 643,
+          "timestamp": 1797447534009,
+          "feeDust": 0.350274896608752,
+          "entryPoints": [
+            "closeByPayee"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "RefundPending",
+              "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+              "pending": "114532458",
+              "claimed": "76354972",
+              "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599"
+            }
+          ],
+          "unshieldedOutputs": [
+            {
+              "owner": "mn_addr_undeployed1gkasr3z3vwyscy2jpp53nzr37v7n4r3lsfgj6v5g584dakjzt0xqun4d4r",
+              "tokenType": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+              "value": "76354972"
+            }
+          ]
+        },
+        {
+          "hash": "b60a686a50f17866c24f5120df6b331dec4a8255a733c5c6f9bf40ff14d2ee82",
+          "height": 646,
+          "timestamp": 1797447552003,
+          "feeDust": 0.30531456016854,
+          "entryPoints": [
+            "finalizeExit"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "ChannelClosed",
+              "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+              "refunded": "114532458",
+              "claimed": "76354972",
+              "by": "exit"
+            }
+          ],
+          "unshieldedOutputs": [
+            {
+              "owner": "mn_addr_undeployed1h3ssm5ru2t6eqy4g3she78zlxn96e36ms6pq996aduvmateh9p9sk96u7s",
+              "tokenType": "f0dd96b9bd15785c281d8d9507f2be7e47314c4fb1dfd4deddfa65c518d8d077",
+              "value": "114532458"
+            }
+          ]
+        }
+      ]
+    },
+    "shielded": {
+      "contractAddress": "44b38f88c3178788025226309b02726d905c8be40c13190e8e75a3399168bfef",
+      "custody": "shielded",
+      "transactions": [
+        {
+          "hash": "8fb7e68339a64448e1a2728eb60d3f7a40e5729b70cdef1f7b32a79cec9e720d",
+          "height": 601,
+          "timestamp": 1797447282001,
+          "feeDust": 1.28008498154879,
+          "entryPoints": [
+            "open"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "ChannelOpened",
+              "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+              "seq": "0"
+            }
+          ],
+          "unshieldedOutputs": []
+        },
+        {
+          "hash": "20ec8c3c6c179627e411544909b127720db108523910379fda8a67c563ef2c92",
+          "height": 622,
+          "timestamp": 1797447408004,
+          "feeDust": 0.302261552787379,
+          "entryPoints": [
+            "claim"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "Claimed",
+              "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+              "seq": "1"
+            }
+          ],
+          "unshieldedOutputs": []
+        },
+        {
+          "hash": "33bc88573b15b8ecc031ec1fa83178cc7431ac77aed5f1a9a2119a24a43abe59",
+          "height": 626,
+          "timestamp": 1797447432001,
+          "feeDust": 0.507793336460542,
+          "entryPoints": [
+            "claim"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "Claimed",
+              "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+              "seq": "2"
+            }
+          ],
+          "unshieldedOutputs": []
+        },
+        {
+          "hash": "5a92dac7055a6bd9e007f955969d6fdaa44160a37d01a60e11ea2295010caaf9",
+          "height": 630,
+          "timestamp": 1797447456002,
+          "feeDust": 0.271630657889328,
+          "entryPoints": [
+            "closeByPayee"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "RefundPending",
+              "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+              "seq": "3"
+            }
+          ],
+          "unshieldedOutputs": []
+        },
+        {
+          "hash": "077ed03139b5cbc3449ac0f34fb0cfb90df7183d7a4094f21d6654e202fd6232",
+          "height": 634,
+          "timestamp": 1797447480002,
+          "feeDust": 0.42227752333445,
+          "entryPoints": [
+            "finalizeExit"
+          ],
+          "events": [
+            {
+              "kind": "channel",
+              "type": "ChannelClosed",
+              "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+              "seq": "4"
+            }
+          ],
+          "unshieldedOutputs": []
+        }
+      ]
+    }
+  },
+  "auditor": {
+    "unshielded": [
+      {
+        "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+        "eventId": 413,
+        "transactionId": 165,
+        "action": "ChannelOpened",
+        "deposited": "38177486011",
+        "claimed": "0",
+        "amount": "38177486011",
+        "receiptHead": "0",
+        "status": "Open"
+      },
+      {
+        "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+        "eventId": 420,
+        "transactionId": 167,
+        "action": "Claimed",
+        "deposited": "38177486011",
+        "claimed": "1908874300",
+        "amount": "1908874300",
+        "receiptHead": "35596763686034690737174134890115941496900892493651353700622362412605590319019",
+        "status": "Open"
+      },
+      {
+        "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+        "eventId": 422,
+        "transactionId": 168,
+        "action": "Claimed",
+        "deposited": "38177486011",
+        "claimed": "3817748600",
+        "amount": "1908874300",
+        "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241",
+        "status": "Open"
+      },
+      {
+        "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+        "eventId": 424,
+        "transactionId": 169,
+        "action": "RefundPending",
+        "deposited": "38177486011",
+        "claimed": "3817748600",
+        "amount": "34359737411",
+        "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241",
+        "status": "RefundPending"
+      },
+      {
+        "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+        "eventId": 426,
+        "transactionId": 170,
+        "action": "ChannelClosed(exit)",
+        "deposited": "38177486011",
+        "claimed": "3817748600",
+        "amount": "34359737411",
+        "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241",
+        "status": "Closed"
+      },
+      {
+        "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+        "eventId": 444,
+        "transactionId": 175,
+        "action": "ChannelOpened",
+        "deposited": "190887430",
+        "claimed": "0",
+        "amount": "190887430",
+        "receiptHead": "0",
+        "status": "Open"
+      },
+      {
+        "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+        "eventId": 446,
+        "transactionId": 176,
+        "action": "FinalClaim",
+        "deposited": "190887430",
+        "claimed": "76354972",
+        "amount": "76354972",
+        "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599",
+        "status": "Open"
+      },
+      {
+        "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+        "eventId": 446,
+        "transactionId": 176,
+        "action": "RefundPending",
+        "deposited": "190887430",
+        "claimed": "76354972",
+        "amount": "114532458",
+        "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599",
+        "status": "RefundPending"
+      },
+      {
+        "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+        "eventId": 448,
+        "transactionId": 177,
+        "action": "ChannelClosed(exit)",
+        "deposited": "190887430",
+        "claimed": "76354972",
+        "amount": "114532458",
+        "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599",
+        "status": "Closed"
+      }
+    ],
+    "shielded": [
+      {
+        "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+        "eventId": 418,
+        "transactionId": 166,
+        "action": "open",
+        "deposited": "38177486011",
+        "claimed": "0",
+        "amount": "38177486011",
+        "receiptHead": "0",
+        "status": "Open"
+      },
+      {
+        "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+        "eventId": 431,
+        "transactionId": 171,
+        "action": "claim",
+        "deposited": "38177486011",
+        "claimed": "1908874300",
+        "amount": "1908874300",
+        "receiptHead": "28343079251226476891362199955890835218839881841221895675039214965680499309618",
+        "status": "Open"
+      },
+      {
+        "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+        "eventId": 436,
+        "transactionId": 172,
+        "action": "claim",
+        "deposited": "38177486011",
+        "claimed": "3817748600",
+        "amount": "1908874300",
+        "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147",
+        "status": "Open"
+      },
+      {
+        "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+        "eventId": 438,
+        "transactionId": 173,
+        "action": "closedByPayee",
+        "deposited": "38177486011",
+        "claimed": "3817748600",
+        "amount": "0",
+        "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147",
+        "status": "RefundPending"
+      },
+      {
+        "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+        "eventId": 442,
+        "transactionId": 174,
+        "action": "closedByExit",
+        "deposited": "38177486011",
+        "claimed": "3817748600",
+        "amount": "34359737411",
+        "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147",
+        "status": "Closed"
+      }
+    ],
+    "reports": {
+      "unshielded": {
+        "contractAddress": "dc511c3dfd1c269f73bf3c83605503759cbc08238eead2061744dd5f046974e7",
+        "channels": [
+          {
+            "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+            "timeline": [
+              {
+                "eventId": 413,
+                "transactionId": 165,
+                "action": "ChannelOpened",
+                "deposited": "38177486011",
+                "claimed": "0",
+                "amount": "38177486011",
+                "receiptHead": "0",
+                "status": "Open"
+              },
+              {
+                "eventId": 420,
+                "transactionId": 167,
+                "action": "Claimed",
+                "deposited": "38177486011",
+                "claimed": "1908874300",
+                "amount": "1908874300",
+                "receiptHead": "35596763686034690737174134890115941496900892493651353700622362412605590319019",
+                "status": "Open"
+              },
+              {
+                "eventId": 422,
+                "transactionId": 168,
+                "action": "Claimed",
+                "deposited": "38177486011",
+                "claimed": "3817748600",
+                "amount": "1908874300",
+                "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241",
+                "status": "Open"
+              },
+              {
+                "eventId": 424,
+                "transactionId": 169,
+                "action": "RefundPending",
+                "deposited": "38177486011",
+                "claimed": "3817748600",
+                "amount": "34359737411",
+                "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241",
+                "status": "RefundPending"
+              },
+              {
+                "eventId": 426,
+                "transactionId": 170,
+                "action": "ChannelClosed(exit)",
+                "deposited": "38177486011",
+                "claimed": "3817748600",
+                "amount": "34359737411",
+                "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241",
+                "status": "Closed"
+              }
+            ],
+            "final": {
+              "channelId": "9719266709572519304634151716863875479890553778761206637506332526742209795947",
+              "deposited": "38177486011",
+              "claimed": "3817748600",
+              "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241",
+              "status": "Closed",
+              "refunded": "34359737411"
+            },
+            "anchors": [
+              {
+                "eventId": 420,
+                "cumulative": "1908874300",
+                "receiptHead": "35596763686034690737174134890115941496900892493651353700622362412605590319019"
+              },
+              {
+                "eventId": 422,
+                "cumulative": "3817748600",
+                "receiptHead": "32467673986184905571362453412279922614981347077957079256932418491573510277241"
+              }
+            ],
+            "exports": {
+              "signer": {
+                "records": 200,
+                "verifiedUpToAnchor": 200,
+                "unanchored": 0
+              },
+              "payee": {
+                "records": 200,
+                "verifiedUpToAnchor": 200,
+                "unanchored": 0
+              }
+            },
+            "payee": "45bb01c45163890c11520869198871f33d3a8e3f82512d3288a1eadeda425bcc",
+            "agents": [
+              {
+                "agentId": "unattributed",
+                "payments": 200,
+                "amount": "3817748600",
+                "unserved": 0,
+                "unservedAmount": "0",
+                "paidNotServed": 0,
+                "paidNotServedAmount": "0"
+              }
+            ]
+          },
+          {
+            "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+            "timeline": [
+              {
+                "eventId": 444,
+                "transactionId": 175,
+                "action": "ChannelOpened",
+                "deposited": "190887430",
+                "claimed": "0",
+                "amount": "190887430",
+                "receiptHead": "0",
+                "status": "Open"
+              },
+              {
+                "eventId": 446,
+                "transactionId": 176,
+                "action": "FinalClaim",
+                "deposited": "190887430",
+                "claimed": "76354972",
+                "amount": "76354972",
+                "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599",
+                "status": "Open"
+              },
+              {
+                "eventId": 446,
+                "transactionId": 176,
+                "action": "RefundPending",
+                "deposited": "190887430",
+                "claimed": "76354972",
+                "amount": "114532458",
+                "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599",
+                "status": "RefundPending"
+              },
+              {
+                "eventId": 448,
+                "transactionId": 177,
+                "action": "ChannelClosed(exit)",
+                "deposited": "190887430",
+                "claimed": "76354972",
+                "amount": "114532458",
+                "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599",
+                "status": "Closed"
+              }
+            ],
+            "final": {
+              "channelId": "44171811207119066539888796595807158929744373941938057697362587477803669464048",
+              "deposited": "190887430",
+              "claimed": "76354972",
+              "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599",
+              "status": "Closed",
+              "refunded": "114532458"
+            },
+            "anchors": [
+              {
+                "eventId": 446,
+                "cumulative": "76354972",
+                "receiptHead": "19768339440050877399185336597223375960706197290579966091940743188197105767599"
+              }
+            ],
+            "exports": {
+              "signer": {
+                "records": 4,
+                "verifiedUpToAnchor": 4,
+                "unanchored": 0
+              },
+              "payee": {
+                "records": 4,
+                "verifiedUpToAnchor": 4,
+                "unanchored": 0,
+                "paidNotServed": 1
+              }
+            },
+            "payee": "45bb01c45163890c11520869198871f33d3a8e3f82512d3288a1eadeda425bcc",
+            "agents": [
+              {
+                "agentId": "unattributed",
+                "payments": 3,
+                "amount": "57266229",
+                "unserved": 1,
+                "unservedAmount": "19088743",
+                "paidNotServed": 1,
+                "paidNotServedAmount": "19088743"
+              }
+            ]
+          }
+        ],
+        "discrepancies": []
+      },
+      "shielded": {
+        "contractAddress": "44b38f88c3178788025226309b02726d905c8be40c13190e8e75a3399168bfef",
+        "channels": [
+          {
+            "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+            "timeline": [
+              {
+                "eventId": 418,
+                "transactionId": 166,
+                "action": "open",
+                "deposited": "38177486011",
+                "claimed": "0",
+                "amount": "38177486011",
+                "receiptHead": "0",
+                "status": "Open"
+              },
+              {
+                "eventId": 431,
+                "transactionId": 171,
+                "action": "claim",
+                "deposited": "38177486011",
+                "claimed": "1908874300",
+                "amount": "1908874300",
+                "receiptHead": "28343079251226476891362199955890835218839881841221895675039214965680499309618",
+                "status": "Open"
+              },
+              {
+                "eventId": 436,
+                "transactionId": 172,
+                "action": "claim",
+                "deposited": "38177486011",
+                "claimed": "3817748600",
+                "amount": "1908874300",
+                "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147",
+                "status": "Open"
+              },
+              {
+                "eventId": 438,
+                "transactionId": 173,
+                "action": "closedByPayee",
+                "deposited": "38177486011",
+                "claimed": "3817748600",
+                "amount": "0",
+                "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147",
+                "status": "RefundPending"
+              },
+              {
+                "eventId": 442,
+                "transactionId": 174,
+                "action": "closedByExit",
+                "deposited": "38177486011",
+                "claimed": "3817748600",
+                "amount": "34359737411",
+                "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147",
+                "status": "Closed"
+              }
+            ],
+            "final": {
+              "channelId": "30616813688618960975565680927626840371369182573244089743763073155782830336009",
+              "deposited": "38177486011",
+              "claimed": "3817748600",
+              "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147",
+              "status": "Closed",
+              "refunded": "34359737411"
+            },
+            "anchors": [
+              {
+                "eventId": 431,
+                "cumulative": "1908874300",
+                "receiptHead": "28343079251226476891362199955890835218839881841221895675039214965680499309618"
+              },
+              {
+                "eventId": 436,
+                "cumulative": "3817748600",
+                "receiptHead": "23390606261597672437346867509438834447395292331390734518208598557875605351147"
+              }
+            ],
+            "exports": {
+              "signer": {
+                "records": 200,
+                "verifiedUpToAnchor": 200,
+                "unanchored": 0
+              },
+              "payee": {
+                "records": 200,
+                "verifiedUpToAnchor": 200,
+                "unanchored": 0
+              }
+            },
+            "payee": "5aee546a493df3ac6ee85ef3ae8d647c9b9f3a640c114883113527d67ca2ec69",
+            "agents": [
+              {
+                "agentId": "unattributed",
+                "payments": 200,
+                "amount": "3817748600",
+                "unserved": 0,
+                "unservedAmount": "0",
+                "paidNotServed": 0,
+                "paidNotServedAmount": "0"
+              }
+            ]
+          }
+        ],
+        "discrepancies": []
+      }
+    },
+    "reconstructionS": 1.43
+  },
+  "leakScan": {
+    "needles": 32,
+    "shieldedHits": 0,
+    "unshieldedHits": 36
+  },
+  "signMs": {
+    "p50": 2.66,
+    "p95": 3.2
+  },
+  "verifyMs": {
+    "unshielded": {
+      "p95": 3.67
+    },
+    "shielded": {
+      "p95": 3.41
+    }
+  },
+  "wasmTraps": {
+    "candidateSearch": 0,
+    "outside": 0,
+    "lookupMisses": 0
+  },
+  "checks": [
+    {
+      "ok": true,
+      "what": "treasury holds both test tokens"
+    },
+    {
+      "ok": true,
+      "what": "the stock middleware answers 402 with one batch-settlement option per custody mode"
+    },
+    {
+      "ok": true,
+      "what": "x402 v0.2 terms: withdrawDelay 900 s, payTo in Bech32m, voucherScheme jubjub-schnorr"
+    },
+    {
+      "ok": true,
+      "what": "the shielded option declares enforced-audit with the deployment's auditor key"
+    },
+    {
+      "ok": true,
+      "what": "the 402 carries a fresh request id in both options and in PAYMENT-REQUEST-ID (server-id binding)"
+    },
+    {
+      "ok": true,
+      "what": "payee delegated its shielded channel to the shared facilitator (claim-only grant)"
+    },
+    {
+      "ok": true,
+      "what": "SR-12: the claim-only delegation warns that the payee needs its own exit watcher or the close grant"
+    },
+    {
+      "ok": true,
+      "what": "unshielded: 200 paid calls through the stock x402 client, settled in 2 claims by the shared facilitator"
+    },
+    {
+      "ok": true,
+      "what": "unshielded: the payee wallet received 3817748600 (claims built and paid for by the shared facilitator's wallet)"
+    },
+    {
+      "ok": true,
+      "what": "unshielded: the treasury got the remainder back (34359737411)"
+    },
+    {
+      "ok": true,
+      "what": "shielded: 200 paid calls through the stock x402 client, settled in 2 claims by the shared facilitator"
+    },
+    {
+      "ok": true,
+      "what": "shielded: the payee wallet received 3817748600 (claims built and paid for by the shared facilitator's wallet)"
+    },
+    {
+      "ok": true,
+      "what": "shielded: the treasury got the remainder back (34359737411) at the channel's fresh refund key (decrypted from the landed transaction)"
+    },
+    {
+      "ok": true,
+      "what": "own payee secret, negative control: without the signer's receiverAuthorizer the stock client is refused (receiver_authorizer_mismatch)"
+    },
+    {
+      "ok": true,
+      "what": "own payee secret: 3 paid calls through the stock client on a channel with its own payee secret; the refused voucher resent (paid, not served)"
+    },
+    {
+      "ok": true,
+      "what": "own payee secret: the payee closed the channel with its own secret and collected all 4 charges"
+    },
+    {
+      "ok": true,
+      "what": "baseline, unshielded: one direct transfer measured (0.217609 DUST; x200 = 43.522)"
+    },
+    {
+      "ok": true,
+      "what": "baseline, shielded: one direct transfer measured (0.345266 DUST; x200 = 69.053)"
+    },
+    {
+      "ok": true,
+      "what": "unshielded: 5 on-chain txs for 200 payments (open, 2 claims, closeByPayee, the funder's finalizeExit)"
+    },
+    {
+      "ok": true,
+      "what": "shielded: 5 on-chain txs for 200 payments (open, 2 claims, closeByPayee, treasury withdrawal)"
+    },
+    {
+      "ok": true,
+      "what": "every claim was paid for from the shared facilitator's own wallet (4 claims across both modes)"
+    },
+    {
+      "ok": true,
+      "what": "public observer, shielded: no amount, payout key or refund key in any tx, state or event (32 needles)"
+    },
+    {
+      "ok": true,
+      "what": "public observer, unshielded: the same scan finds the amounts and the payee (36 hits; positive control)"
+    },
+    {
+      "ok": true,
+      "what": "auditor, unshielded: 2 channels reconstructed, zero discrepancies"
+    },
+    {
+      "ok": true,
+      "what": "auditor, unshielded: the timeline matches what happened"
+    },
+    {
+      "ok": true,
+      "what": "auditor, unshielded: all 200 payments in the signer and payee exports verify against the on-chain receiptHead anchors"
+    },
+    {
+      "ok": true,
+      "what": "auditor, shielded: channel reconstructed, zero discrepancies"
+    },
+    {
+      "ok": true,
+      "what": "auditor, shielded: the timeline matches what happened"
+    },
+    {
+      "ok": true,
+      "what": "auditor, shielded: all 200 payments in the signer and payee exports verify against the on-chain receiptHead anchors"
+    },
+    {
+      "ok": true,
+      "what": "auditor, own payee secret: the channel's 4 payee records (1 paid, not served) verify against its on-chain anchor"
+    },
+    {
+      "ok": true,
+      "what": "no WASM trap outside the mt_index candidate search"
+    }
+  ],
+  "failures": []
+}

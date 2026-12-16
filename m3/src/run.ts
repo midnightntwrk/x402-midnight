@@ -450,7 +450,8 @@ async function main() {
     };
   }
   for (const m of ['unshielded', 'shielded'] as const) check(comparison[m].directTransfer.found && comparison[m].directTransfer.feeDust > 0, `baseline, ${m}: one direct transfer measured (${comparison[m].directTransfer.feeDust} DUST; x${CALLS} = ${comparison[m].directTransfer.dustFor1000})`);
-  check(comparison.unshielded.onChainTxs <= 4, `unshielded: ${comparison.unshielded.onChainTxs} on-chain txs for ${CALLS} payments (SPEC: at most 4)`);
+  // Contract revision v0.4.0 (option A): the close pays only the payee; the funder's finalizeExit is a fifth transaction, as in shielded mode.
+  check(comparison.unshielded.onChainTxs === 5, `unshielded: ${comparison.unshielded.onChainTxs} on-chain txs for ${CALLS} payments (open, 2 claims, closeByPayee, the funder's finalizeExit)`);
   check(comparison.shielded.onChainTxs === 5, `shielded: ${comparison.shielded.onChainTxs} on-chain txs for ${CALLS} payments (open, 2 claims, closeByPayee, treasury withdrawal)`);
   check(txs.filter((t) => t.party === 'facilitator').length === 4 && facWallet.feeLog.filter((f) => f.outcome === 'submitted').length >= 4,
     'every claim was paid for from the shared facilitator\'s own wallet (4 claims across both modes)');

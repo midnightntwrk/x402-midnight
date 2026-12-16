@@ -292,12 +292,14 @@ async function main() {
       await s.state.waitFor(channelId, (v) => v?.claimed === 1_000n * PRICE, 300_000);
       const close = await s.manager.close(channelId, 'a:close');
       const v = await s.state.waitFor(channelId, (c) => c?.status === 'Closed', 300_000);
-      const chTxs = s.txs.filter((t) => t.channelId === channelId || (t.lifecycle === 'a' && t.label === 'open'));
       check(!!s1 && !!s2 && !!close, `${build} a: two settles and a close submitted`);
       check(paid(s1, s, s.payeeHex) + paid(s2, s, s.payeeHex) === 1_000n * PRICE, `${build} a: payee received 1,000 calls' worth across 2 settles`);
+      // The indexer can show the channel Closed before the wallet returns the refund's id at finality: wait for it.
+      for (let i = 0; i < 60 && !s.txs.some((t) => t.channelId === channelId && t.label === 'refund'); i++) await sleep(1_000);
       const refund = s.txs.find((t) => t.channelId === channelId && t.label === 'refund');
       check(paid(close, s, s.refundHex) === 0n && !!refund && refund.txId !== close?.txId && v?.refunded === 100_000n,
         `${build} a: the close paid only the payee; the funder's finalizeExit refunded deposited - claimed in its own transaction`, { refund: refund?.txId, v });
+      const chTxs = s.txs.filter((t) => t.channelId === channelId || (t.lifecycle === 'a' && t.label === 'open'));
       check(chTxs.length === 5, `${build} a: 5 on-chain txs for 1,000 payments (open, 2 claims, close, refund)`, chTxs.map((t) => t.label));
       res.a = { channelId, calls: 1000, callsPerS: +(1000 / (t1 + t2)).toFixed(1), rttP50: pct(rtts, 0.5), rttP95: pct(rtts, 0.95), txs: chTxs.length,
         settles: [s1, s2].map((x) => ({ queueWaitMs: x?.queueWaitMs, depth: x?.queueDepthAtEnqueue, proveMs: x?.proveMs, totalMs: x?.totalMs, contentionRetries: x?.contentionRetries })) };
