@@ -135,7 +135,7 @@ Done in about 10 minutes of the 2-hour box.
 
 ## Filters
 
-`npx tsx bench/src/scan-evidence.ts docs/evidence/devnet-2026-12-16` checked 42 files, 307,030 bytes, before
+`npx tsx bench/src/scan-evidence.ts docs/evidence/devnet-2026-12-16` checked 42 files, 282,022 bytes (and gitleaks found nothing), before
 committing.
 - **Secrets searched:** the harness master, the devnet genesis seed and the four bench seeds, in raw, hex and base64
   forms (SR-09's scanner).
