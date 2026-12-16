@@ -147,6 +147,12 @@ async function main() {
       const ops = await networkChannelOps({ wallet: payeeW, build: c.build, contractsSrc: CONTRACTS, contractAddress: c.contract, party: { payeeSecret }, partyName, stateDir: path.join(DIR, `.state-${partyName}`) });
       const v = owed && owed.cumulative > before.claimed ? owed : await noSettleVoucher(c, id, before.claimed);
       tx(v === owed ? 'closeByPayee (latest voucher)' : 'closeByPayee (at claimed)', await ops.closeByPayee(v));
+      // Contract revision v0.4.0 (option A): the close pays only the payee; a remainder waits RefundPending for
+      // finalizeExit (anyone may submit it; it pays only the channel's committed refund address).
+      if (before.deposited > v.cumulative) {
+        await view.waitFor(id, (x: any) => x?.status === 'RefundPending', 300_000);
+        tx('finalizeExit (refund)', await ops.finalizeExit(id));
+      }
       const after = await view.waitFor(id, (x: any) => x?.status === 'Closed', 300_000);
       row.after = { status: after?.status, claimed: after?.claimed, refunded: after?.refunded };
       if (after?.status !== 'Closed' || after.claimed + after.refunded !== after.deposited) stop('the close did not settle and refund exactly', row);

@@ -33,7 +33,10 @@ with the hardening below planned.
 no k change, `topUp` 58,250 rows under the raised cap; verifier keys in
 [verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md). **Stack upgrade (2026-12-15):** rebuilt with Compact
 0.37.0 (runtime 0.22.0, Midnight.js 6.0.0); five shielded circuits gain 6 to 30 rows, `topUp` 58,280 under its
-re-recorded cap; the unshielded builds are byte-identical. Same document, *Toolchain 0.37.0*. As built, the funder secret enters the hash as `Bytes<32>`
+re-recorded cap; the unshielded builds are byte-identical. Same document, *Toolchain 0.37.0*.
+**Unshielded close split (2026-12-15, option A, SR-04c):** `closeByPayee` pays only the payee and
+`finalizeExit` pays the remainder from RefundPending. Four unshielded verifier keys change (`closeByPayee` and
+`finalizeExit` in each build); everything else is byte-identical. Same document, *Option A*. As built, the funder secret enters the hash as `Bytes<32>`
 under its own tag (`x402:midnight:batch:eph-funder`); the channel secret and the refund salt use
 `x402:midnight:batch:ephemeral`.
 
@@ -134,36 +137,56 @@ the mirrored value is non-zero. For Midnight:
 when its DUST runs short. *Security and Trust* says that this refusal never invalidates the voucher.
 
 **Maximum amount (added 2026-12-15; [amount-width.md](amount-width.md)).** *Encoding* says amounts are "at most 128
-bits". Two limits below that apply now that coins can exceed 2^64 − 1:
+bits". The ledger allows less: each transfer and each coin must be at most 2^127 − 1. Ledger 9 balances transactions
+in `i128`, and Zswap saturates larger coin values. Proposed: *Encoding* says amounts are at most 2^127 − 1, and
+`amountFromWire` refuses larger values.
 
-- **Ledger:** each transfer and each coin must be at most 2^127 − 1. Ledger 9 balances transactions in `i128`, and
-  Zswap saturates larger coin values.
-- **Unshielded `closeByPayee`:** with both a payout and a refund, it needs `payout + refund < 2^64` (the Impact VM's
-  `add` is 64-bit). During an exit, a payee whose channel has `deposited − claimed ≥ 2^64` therefore cannot settle
-  its last voucher unless that voucher covers the whole deposit.
+**The unshielded close split (SR-04c; implemented 2026-12-15 as option A, [unshielded-close-split.md](unshielded-close-split.md)).**
+Before the change, unshielded `closeByPayee` sent the payout and the refund in one call, and the Impact VM's 64-bit
+`add` capped their sum below 2^64. The funder could top up past that and start an exit, which voided the payee's
+unclaimed vouchers. Now `closeByPayee` pays only the payee and leaves the remainder RefundPending, and `finalizeExit`
+pays it. The spec v0.5 wording:
 
-Proposed for v0.5:
+- *Channel lifecycle*, `closeByPayee` row: "Valid while Open or Exiting. Settles a final voucher (or none, when
+  `cumulative = claimed`) with the same checks and pays the payout. It then leaves the remainder
+  (`deposited − cumulative`) refund-pending, in both custody modes, or closes the channel if there is no remainder."
+- *Channel lifecycle*, `finalizeExit` row: "Exiting after the deadline, or refund-pending with no deadline. Pays
+  `deposited − claimed` only to the committed refund destination, then closes." Unshielded: anyone; shielded: the
+  holder of the refund key, as now.
+- *Custody modes*: the rows "Refund on `closeByPayee`" and "Onchain transactions per channel" become the same for both
+  modes: the remainder is left pending, and `finalizeExit` withdraws it with no deadline. Unshielded adds: "Anyone may
+  submit `finalizeExit`, which pays only the committed refund destination."
+- *Lifecycle*, step 5: "The resource server submits `closeByPayee` with its latest voucher. The unused funds are
+  refund-pending until `finalizeExit`, which the closing party or the funder submits." Bundling, MAY only: "The
+  closing party MAY submit `finalizeExit` in the same transaction as `closeByPayee`, if the network guarantees that
+  a failing `finalizeExit` cannot undo the close."
+- *POST /settle*: `status` is `refund_pending` after `close` in both modes (today "shielded, after `close`").
+- *Mapping to the base scheme*, the `close` row: "`closeByPayee` settles a final voucher and ends the channel's
+  payments; the remainder leaves through `finalizeExit`."
+- *Events* (reference implementation, not the spec text): `ChannelClosed` close kind 3 means closed by the payee,
+  refund pending.
+- *Security and Trust*: the resource server's guarantee ("can redeem any voucher it holds … through `close` until
+  `finalizeExit` lands") stays as written, and now holds at every amount. The funder's refund after a close takes a
+  separate transaction, which the funder can always submit itself.
+- *Version history*: contract revision `v0.4.0`'s unshielded builds split the close, because the one-call close could
+  be blocked by the funder above 2^64 (SR-04c).
 
-- *Encoding:* amounts are at most 2^127 − 1, and `amountFromWire` refuses larger values.
-- *Security and Trust*, under the payee's exit liveness: in unshielded mode, the resource server MUST claim while the
-  channel is Open often enough that `deposited − claimed` stays below 2^64. An unshielded channel whose deposit is
-  2^64 or more is outside what the exit guarantee covers unless the server does this. It SHOULD refuse to register
-  such a channel otherwise.
-- Shielded mode needs no extra rule beyond 2^127 − 1.
+**Extra protection, kept:** *Security and Trust*: "In unshielded mode, a resource server SHOULD claim while the
+channel is Open often enough that what it has served but not claimed stays within what it is prepared to lose."
+This no longer has to keep `deposited − claimed` below 2^64. It stays because it limits every loss that depends on
+the close landing.
 
-**The funder can exploit the unshielded limit (SR-04c, 2026-12-15).** It tops up to
-`deposited − claimed ≥ 2^64` and starts an exit, in one transaction. No path then lets the payee recover what it
-served since its last claim; `finalizeExit` gives it to the funder. The claim-while-Open rule above limits the loss
-but does not prevent it, and it stays as extra protection.
+**Devnet item (before any bundling, and before the audit freeze).** Submit `closeByPayee` and `finalizeExit` as two
+calls in one transaction on the local devnet, with `finalizeExit` made to fail (for example, a stale channel state
+in its transcript). Does the failure roll back the close?
 
-The contract fix is proposed in [unshielded-close-split.md](unshielded-close-split.md) (not implemented):
+- If it does, never bundle. The payee's settlement must not depend on the funder's refund. The MAY above is then
+  removed, and the spec says the two are separate transactions.
+- If it does not, the MAY stands.
 
-- A: `closeByPayee` pays only the payee, and the refund leaves through `finalizeExit`;
-- B (recommended): A, with both calls in one transaction;
-- C: cap the unshielded balance below 2^64.
+The services already submit `finalizeExit` as a separate transaction and never bundle.
 
-Each changes four unshielded verifier keys and none of the shielded ones. It needs the maintainer's decision. Amount
-width is an explicit item in the audit scope (section 3, *Amount width*).
+Amount width and the close split are explicit items in the audit scope (section 3, *Amount width*).
 
 **Reviewer's wording fixes (confirmed by the reviewer, 2026-12-15).** Line numbers are from `binding-v0.4`.
 

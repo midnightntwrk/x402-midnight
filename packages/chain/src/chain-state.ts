@@ -103,14 +103,21 @@ export function applyEvent(prev: ChannelView | undefined, e: ChannelEvent): Chan
       need(ch.status === 'Open' && e.deposited > ch.deposited, 'top-up must raise deposited on an open channel');
       return { ...ch, deposited: e.deposited };
     case 'Claimed':
+      need(ch.status === 'Open', 'claim on a channel that is not open');
       need(e.cumulative > ch.claimed && e.cumulative <= ch.deposited, 'claimed must rise and stay <= deposited');
       return { ...ch, claimed: e.cumulative, receiptHead: e.receiptHead };
     case 'ExitStarted':
       need(ch.status === 'Open', 'exit from a channel that is not open');
       return { ...ch, status: 'Exiting', exitDeadline: e.exitDeadline };
+    case 'RefundPending':
+      // closeByPayee with a remainder (contract revision v0.4.0, option A): the payout is paid, the refund waits for finalizeExit.
+      need(ch.status === 'Open' || ch.status === 'Exiting', 'close from a channel that is not open or exiting');
+      need(e.pending > 0n && e.claimed >= ch.claimed && e.claimed + e.pending === ch.deposited, 'close must leave claimed + pending = deposited');
+      return { ...ch, status: 'RefundPending', claimed: e.claimed, receiptHead: e.receiptHead };
     case 'ChannelClosed': {
       need(e.claimed >= ch.claimed && e.claimed + e.refunded === ch.deposited, 'close must settle claimed + refunded = deposited');
-      if (e.by === 'exit') need(ch.status === 'Exiting' && e.claimed === ch.claimed, 'exit close must follow an exit and not change claimed');
+      if (e.by === 'payee') need(ch.status === 'Open' || ch.status === 'Exiting', 'close from a channel that is not open or exiting');
+      if (e.by === 'exit') need((ch.status === 'Exiting' || ch.status === 'RefundPending') && e.claimed === ch.claimed, 'exit close must follow an exit or a close and not change claimed');
       const receiptHead = e.by === 'payee' ? e.receiptHead : ch.receiptHead;
       return { ...ch, status: 'Closed', claimed: e.claimed, refunded: e.refunded, receiptHead };
     }
@@ -293,7 +300,7 @@ export interface ChannelRegistry {
   ledgerSnapshot(channelId: bigint): Promise<LedgerChannel | undefined>;
 }
 
-const STATUS: ChannelStatus[] = ['Open', 'Exiting', 'Closed'];
+const STATUS: ChannelStatus[] = ['Open', 'Exiting', 'Closed', 'RefundPending']; // the contract's ChannelStatus encoding
 const hexOf = (b: Uint8Array) => Buffer.from(b).toString('hex');
 
 /** Decodes one entry of the contract's exported `channels` map (compiled ledger() accessor). */

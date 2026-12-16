@@ -20,3 +20,7 @@ managed/channel-shielded-jubjub/zkir/topUp.bzkir     58280  0.37.0
 # rises from 58250 to 58280: compiler 0.37.0 emits 20 more impact ops in topUp's ZKIR (the old ZKIR measures
 # 58250 under 0.37.0's prover too, so the growth is the compiler's, not the prover's). See
 # docs/verifier-keys-v0.4.0.md.
+#
+# Contract revision v0.4.0, option A (2026-12-15; docs/audit/unshielded-close-split.md): unshielded closeByPayee and
+# finalizeExit changed (Jubjub 66,965 and 44,579 rows; P-256 126,842 and 45,936). All are within 85 %, and no waiver
+# changes.

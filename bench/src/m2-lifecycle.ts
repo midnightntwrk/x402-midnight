@@ -173,7 +173,12 @@ async function main() {
     s.manager = new ChannelManager({
       chain: state, gate, facilitator, settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
       onAlert: (a) => log({ event: 'watcher-alert', build, ...a }),
-      onSettled: (r) => { s.txs.push({ ...r, lifecycle: 'watcher', label: `${r.kind}:${r.reason}`, channelId: r.channelId }); log({ event: 'settled', build, ...r }); },
+      onSettled: (r) => {
+        s.txs.push({ ...r, lifecycle: 'watcher', label: `${r.kind}:${r.reason}`, channelId: r.channelId });
+        // A close with a remainder is followed by finalizeExit in its own transaction (contract revision v0.4.0, option A).
+        if (r.refund && 'txId' in r.refund) s.txs.push({ txId: r.refund.txId, status: 'SucceedEntirely', totalMs: 0, lifecycle: 'watcher', label: `refund:${r.reason}`, channelId: r.channelId });
+        log({ event: 'settled', build, ...r });
+      },
       onError: (e, id, reason) => log({ event: 'settle-error', build, channelId: id, reason, error: String((e as any)?.message ?? e).slice(0, 300), cause: (e as any)?.causes }),
     });
     s.manager.start(5_000);
@@ -257,8 +262,9 @@ async function main() {
       const settled = await s.state.waitFor(channelId, (v) => v?.claimed === 300n * PRICE, 600_000).then(() => true, () => false);
       check(settled, `${build} b: watcher settled the latest voucher after ExitStarted (claimed = ${300n * PRICE})`, s.state.channel(channelId));
       res.b = { channelId, deadline, calls: 300 };
-      // SR-12: on ExitStarted the watcher settles with closeByPayee, which in unshielded custody also refunds the
-      // funder and closes the channel in the same transaction. Nothing is left for finalizeExit, which must refuse.
+      // SR-12: on ExitStarted the watcher settles with closeByPayee, which pays the payee and leaves the remainder
+      // RefundPending; the facilitator's finalizeExit then refunds the funder in its own transaction and closes the
+      // channel (contract revision v0.4.0, option A). A further finalizeExit must refuse.
       const expected = 100_000n - 300n * PRICE;
       const v = await s.state.waitFor(channelId, (c) => c?.status === 'Closed', 300_000);
       check(v?.refunded === expected, `${build} b: the watcher's close refunded the funder exactly deposited - claimed (${expected})`, v);
@@ -280,8 +286,10 @@ async function main() {
       const chTxs = s.txs.filter((t) => t.channelId === channelId || (t.lifecycle === 'a' && t.label === 'open'));
       check(!!s1 && !!s2 && !!close, `${build} a: two settles and a close submitted`);
       check(paid(s1, s, s.payeeHex) + paid(s2, s, s.payeeHex) === 1_000n * PRICE, `${build} a: payee received 1,000 calls' worth across 2 settles`);
-      check(paid(close, s, s.refundHex) === 100_000n && v?.refunded === 100_000n, `${build} a: close refunded deposited - claimed`, v);
-      check(chTxs.length === 4, `${build} a: 4 on-chain txs for 1,000 payments`, chTxs.map((t) => t.label));
+      const refund = close?.refund;
+      check(paid(close, s, s.refundHex) === 0n && !!refund && 'txId' in refund && refund.amount === 100_000n && v?.refunded === 100_000n,
+        `${build} a: the close paid only the payee; finalizeExit refunded deposited - claimed in its own transaction`, { refund, v });
+      check(chTxs.length === 5, `${build} a: 5 on-chain txs for 1,000 payments (open, 2 claims, close, refund)`, chTxs.map((t) => t.label));
       res.a = { channelId, calls: 1000, callsPerS: +(1000 / (t1 + t2)).toFixed(1), rttP50: pct(rtts, 0.5), rttP95: pct(rtts, 0.95), txs: chTxs.length,
         settles: [s1, s2].map((x) => ({ queueWaitMs: x?.queueWaitMs, depth: x?.queueDepthAtEnqueue, proveMs: x?.proveMs, totalMs: x?.totalMs, contentionRetries: x?.contentionRetries })) };
     });

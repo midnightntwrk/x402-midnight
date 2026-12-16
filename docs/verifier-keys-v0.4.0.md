@@ -72,3 +72,37 @@ wraparound (`security.test.ts`, SR-04).
 
 Reproduce: `npm run compact` in `contracts/` (toolchain 0.37.0), then `shasum -a 256 src/managed/*/keys/*.verifier`
 and `npm run sizes`.
+
+## Option A: the unshielded close split (2026-12-15)
+
+Contract revision v0.4.0 also changes the unshielded core (`contracts/src/channel-core.compact`, shared by the Jubjub
+and P-256 builds), to fix the funder exploit SR-04c ([audit/unshielded-close-split.md](audit/unshielded-close-split.md),
+option A):
+
+- `closeByPayee` pays only the payee. Any remainder is left RefundPending, a status appended to the enum, so Open,
+  Exiting and Closed keep 0, 1 and 2.
+- `finalizeExit` pays the remainder from RefundPending, with no deadline.
+- The event name is unchanged: `ChannelClosed` gains close kind 3.
+
+Toolchain 0.37.0, compared with the 0.37.0 build before the change (commit `e4f2a2a`).
+
+- **Changed: four circuits, the unshielded `closeByPayee` and `finalizeExit` in each build.** Their `.zkir`,
+  `.bzkir`, prover keys and verifier keys differ.
+- **Byte-identical: everything else** (64 of 80 files): the other unshielded circuits, the whole shielded build, the
+  shielded pure helpers and both test tokens.
+- **Rule 9.** All four changed circuits are within 85 % of k, with no k change, and no waiver changes.
+- **Deployed contracts.** An unshielded deployment from before the change cannot be closed or finalized with these
+  artifacts: those two verifier keys differ. Its open, top-up, claim and exit keys are unchanged.
+
+| Build | Circuit | sha256 before (v0.3.0 to v0.4.0 at `e4f2a2a`) | sha256 after (option A) | k | Rows before | Rows after | Fill after |
+|---|---|---|---|---|---|---|---|
+| `channel-jubjub` | `closeByPayee` | `d002b6c3da9abfd4adab838bd14e7862b6f2fe374cfd196cf7af6bd0380b12ff` | `64d3f55787dcd08f42ab0c8669cfc7512318e54c3c33be091d422e8efd655e53` | 17 | 67,051 | 66,965 | 51.1 % |
+| `channel-jubjub` | `finalizeExit` | `e348bab915927898cfd0239d2423b1a703ad5cd0b1d125c03a79f8e4e8c6e543` | `7f36613ee7a980b88fa333bc4d70a9e4c32b5f9da3180b8144f0586fe96c1061` | 16 | 44,575 | 44,579 | 68.0 % |
+| `channel-p256` | `closeByPayee` | `83f76dddd5bf14428ec686ed0b7bf6f2b61bb4a63b12f6e041b70feaaef195e4` | `26f84909d936b571e486ddb27462c1473c5303d47832bcd86f24aa818e48c1a0` | 18 | 126,928 | 126,842 | 48.4 % |
+| `channel-p256` | `finalizeExit` | `4ad43947f2af924cb3e0195a19938de227a00ed8377ba483edc8537ff5013e4a` | `19103a8badc520cc79295b26d4789261f56820ebce743b35cf68d29c5ae40a3a` | 16 | 45,932 | 45,936 | 70.1 % |
+
+The "before" hashes match [verifier-keys-v0.3.0.md](verifier-keys-v0.3.0.md): these four keys had not changed since
+v0.3.0.
+
+Reproduce: `npm run compact` in `contracts/` (toolchain 0.37.0), then `shasum -a 256 src/managed/*/keys/*.verifier`
+and `npm run sizes`.

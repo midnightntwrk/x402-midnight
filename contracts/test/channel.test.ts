@@ -180,29 +180,27 @@ describe.each(BUILDS)('channel contract (%s build)', (build) => {
 
   // ---- FR-06 -----------------------------------------------------------------
   describe('FR-06 closeByPayee', () => {
-    it('settles a final voucher, refunds the remainder and closes in one call', async () => {
+    it('settles a final voucher and pays only the payee; the remainder waits RefundPending for finalizeExit (option A)', async () => {
       await claim(100n, 1n);
       const out = await sim.call('closeByPayee', PAYEE, [id, 400n, 2n, await voucher(400n, 2n)]);
-      expect(out.payouts).toEqual([
-        { to: hex(PAYEE_ADDR.bytes), amount: 300n },
-        { to: hex(REFUND_ADDR.bytes), amount: DEPOSIT - 400n },
-      ]);
-      // One event: the final voucher's anchor rides on ChannelClosed (closeKind 1).
-      expect(out.events).toEqual([
-        { type: 'ChannelClosed', channelId: id, refunded: DEPOSIT - 400n, claimed: 400n, by: 'payee', receiptHead: 2n },
-      ]);
-      expect(sim.channel(id).status).toBe(2);
+      expect(out.payouts).toEqual([{ to: hex(PAYEE_ADDR.bytes), amount: 300n }]);
+      // One event: the final voucher's anchor rides on ChannelClosed, close kind 3 (decoded as RefundPending).
+      expect(out.events).toEqual([{ type: 'RefundPending', channelId: id, pending: DEPOSIT - 400n, claimed: 400n, receiptHead: 2n }]);
+      expect(sim.channel(id).status).toBe(3);
+      expect(sim.balance).toBe(DEPOSIT - 400n);
+      const fin = await sim.call('finalizeExit', NOBODY, [id]);
+      expect(fin.payouts).toEqual([{ to: hex(REFUND_ADDR.bytes), amount: DEPOSIT - 400n }]);
+      expect(fin.events).toEqual([{ type: 'ChannelClosed', channelId: id, refunded: DEPOSIT - 400n, claimed: 400n, by: 'exit' }]);
+      expect([sim.channel(id).status, sim.channel(id).receiptHead]).toEqual([2, 2n]);
       expect(sim.balance).toBe(0n);
     });
-    it('closes without a signature when cumulative == claimed', async () => {
+    it('closes without a signature when cumulative == claimed: nothing to pay, the remainder waits RefundPending', async () => {
       await claim(100n, 1n);
       const junk = await voucher(1n, 1n, id, RT.sampleContractAddress());
       const out = await sim.call('closeByPayee', PAYEE, [id, 100n, 1n, junk]);
-      expect(out.payouts).toEqual([{ to: hex(REFUND_ADDR.bytes), amount: DEPOSIT - 100n }]);
-      expect(out.events).toEqual([
-        { type: 'ChannelClosed', channelId: id, refunded: DEPOSIT - 100n, claimed: 100n, by: 'payee', receiptHead: 1n },
-      ]);
-      expect([sim.channel(id).status, sim.channel(id).receiptHead]).toEqual([2, 1n]);
+      expect(out.payouts).toEqual([]);
+      expect(out.events).toEqual([{ type: 'RefundPending', channelId: id, pending: DEPOSIT - 100n, claimed: 100n, receiptHead: 1n }]);
+      expect([sim.channel(id).status, sim.channel(id).receiptHead]).toEqual([3, 1n]);
     });
     it('is payee-only, checks the final voucher, and refuses cumulative below claimed', async () => {
       await claim(100n, 1n);
@@ -229,8 +227,11 @@ describe.each(BUILDS)('channel contract (%s build)', (build) => {
       expect([sim.channel(id).status, sim.channel(id).exitDeadline]).toEqual([1, deadline()]);
       await expect(claim(100n, 2n)).rejects.toThrow('channel not open');
       const close = await sim.call('closeByPayee', PAYEE, [id, 200n, 3n, await voucher(200n, 3n)], Number(deadline()) + 3600);
-      expect(close.payouts).toEqual([{ to: hex(PAYEE_ADDR.bytes), amount: 150n }, { to: hex(REFUND_ADDR.bytes), amount: DEPOSIT - 200n }]);
-      expect([sim.channel(id).claimed, sim.channel(id).status]).toEqual([200n, 2]);
+      expect(close.payouts).toEqual([{ to: hex(PAYEE_ADDR.bytes), amount: 150n }]);
+      expect([sim.channel(id).claimed, sim.channel(id).status]).toEqual([200n, 3]);
+      const fin = await sim.call('finalizeExit', NOBODY, [id], Number(deadline()) + 3600);
+      expect(fin.payouts).toEqual([{ to: hex(REFUND_ADDR.bytes), amount: DEPOSIT - 200n }]);
+      expect(sim.channel(id).status).toBe(2);
     });
     it('anyone finalizes after the deadline; the funder gets exactly deposited - claimed', async () => {
       await claim(123n, 1n);
@@ -272,8 +273,9 @@ describe.each(BUILDS)('channel contract (%s build)', (build) => {
     it('the payee and a close-grant delegate settle during an exit with closeByPayee', async () => {
       await exiting();
       const out = await sim.call('closeByPayee', CLOSE_GRANT, [id, 300n, 2n, await voucher(300n, 2n)]);
-      expect(out.payouts).toEqual([{ to: hex(PAYEE_ADDR.bytes), amount: 200n }, { to: hex(REFUND_ADDR.bytes), amount: DEPOSIT - 300n }]);
-      expect(sim.channel(id).status).toBe(2);
+      expect(out.payouts).toEqual([{ to: hex(PAYEE_ADDR.bytes), amount: 200n }]);
+      expect(sim.channel(id).status).toBe(3); // RefundPending: finalizeExit pays the funder, with no deadline
+      expect((await sim.call('finalizeExit', NOBODY, [id])).payouts).toEqual([{ to: hex(REFUND_ADDR.bytes), amount: DEPOSIT - 300n }]);
     });
     it('a claim-only delegate claims before an exit but cannot settle during one', async () => {
       await claim(100n, 1n, NOBODY);
@@ -360,13 +362,20 @@ describe.each(BUILDS)('channel contract (%s build)', (build) => {
       expect(all.map((p) => p.to)).toEqual([hex(PAYEE_ADDR.bytes), hex(PAYEE_ADDR.bytes), hex(REFUND_ADDR.bytes)]);
       expect(all.reduce((a, p) => a + p.amount, 0n)).toBe(DEPOSIT);
     });
-    it('4: Closed is terminal', async () => {
+    it('4: RefundPending admits only finalizeExit; Closed is terminal', async () => {
       await sim.call('closeByPayee', PAYEE, [id, 50n, 1n, await voucher(50n, 1n)]);
-      await expect(claim(60n, 2n)).rejects.toThrow('channel not open');
-      await expect(sim.call('topUp', FUNDER, [id, 1n])).rejects.toThrow('channel not open');
-      await expect(sim.call('startExit', FUNDER, [id, deadline()])).rejects.toThrow('channel not open');
-      await expect(sim.call('closeByPayee', PAYEE, [id, 50n, 1n, await voucher(50n, 1n)])).rejects.toThrow('channel closed');
-      await expect(sim.call('finalizeExit', NOBODY, [id], Number(deadline()))).rejects.toThrow('channel not exiting');
+      const refusedAll = async (fin: boolean) => {
+        await expect(claim(60n, 2n)).rejects.toThrow('channel not open');
+        await expect(sim.call('topUp', FUNDER, [id, 1n])).rejects.toThrow('channel not open');
+        await expect(sim.call('startExit', FUNDER, [id, deadline()])).rejects.toThrow('channel not open');
+        await expect(sim.call('closeByPayee', PAYEE, [id, 50n, 1n, await voucher(50n, 1n)])).rejects.toThrow('channel closed');
+        if (fin) await expect(sim.call('finalizeExit', NOBODY, [id], Number(deadline()))).rejects.toThrow('channel not exiting');
+      };
+      expect(sim.channel(id).status).toBe(3);
+      await refusedAll(false);
+      await sim.call('finalizeExit', NOBODY, [id]);
+      expect(sim.channel(id).status).toBe(2);
+      await refusedAll(true);
     });
     it('5: contract balance >= sum(deposited - claimed) over non-closed channels', async () => {
       const ids = [id, (await open(2n, 5_000n)).result, (await open(3n, 7_000n)).result];
@@ -491,7 +500,9 @@ describe('event decoder', () => {
   });
   it('rejects an unknown x402mb/ event name and an unknown close kind', () => {
     expect(() => decodeChannelEvent(name('x402mb/Drained'), payload(1))).toThrow('unknown event x402mb/Drained');
-    expect(() => decodeChannelEvent(name('x402mb/ChannelClosed'), payload(1, (p) => { p[97] = 3; }))).toThrow('unknown close kind 3');
+    expect(() => decodeChannelEvent(name('x402mb/ChannelClosed'), payload(1, (p) => { p[97] = 4; }))).toThrow('unknown close kind 4');
+    expect(decodeChannelEvent(name('x402mb/ChannelClosed'), payload(1, (p) => { p[97] = 3; p[33] = 5; p[49] = 6; p[65] = 7; })))
+      .toMatchObject({ type: 'RefundPending', pending: 5n, claimed: 6n, receiptHead: 7n });
   });
   it('ignores events from other contracts (no x402mb/ prefix)', () => {
     expect(decodeChannelEvent(name('ChannelOpened'), payload(1))).toBeNull();

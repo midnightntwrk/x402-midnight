@@ -443,4 +443,10 @@ export class RemoteSettlement implements SettlementPort {
   close(v: Voucher, opts: { lane?: 'normal' | 'exit' } = {}) { return this.localClose ? this.localClose.close(v, opts) : this.remote('close', v, opts.lane); }
   /** SR-12: exits settle with close; local close (the payee's own) or a remote close grant. */
   canClose(channelId: bigint) { return this.localClose ? (this.localClose.canClose?.(channelId) ?? true) : this.remoteCanClose; }
+  /**
+   * Unshielded RefundPending retries (finalizeExit, permissionless) go through the local close settlement when there
+   * is one. A remote close is followed by finalizeExit on the shared facilitator's side (its Facilitator.close).
+   */
+  get finalize() { const l = this.localClose; return l?.finalize ? (id: bigint) => l.finalize!(id) : undefined; }
+  canFinalize() { return this.localClose?.canFinalize?.() ?? false; }
 }

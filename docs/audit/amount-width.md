@@ -16,7 +16,13 @@ whose balance is between 2^64 and 2^128 − 1. The ledger facts are read from `m
 | 2^127 to 2^128 − 1 | Unreachable in practice (below); a transfer of 2^127 or more is a malformed transaction | As before, and each transfer below 2^127 | As before, and the refund below 2^127 | Unreachable: a coin of 2^127 or more cannot balance |
 
 **No amount is truncated anywhere.** Every narrowing fails closed: the runtime or the ledger refuses the call or the
-transaction, and the channel is unchanged. There is one liveness problem, in unshielded mode only:
+transaction, and the channel is unchanged.
+
+**Update, 2026-12-15:** the unshielded limit below is fixed in contract revision v0.4.0 by option A
+([unshielded-close-split.md](unshielded-close-split.md)). `closeByPayee` now sends once (the payout), and
+`finalizeExit` sends the remainder, so no unshielded call sends twice and the VM's 64-bit `add` no longer applies.
+With the fix, the unshielded column of the table above reads "Yes" for every balance below 2^127. The text below
+records the problem as it was traced. There was one liveness problem, in unshielded mode only:
 
 **Unshielded `closeByPayee` with both a payout and a refund needs `payout + refund < 2^64`.** The circuit sends the
 payout to the payee and the refund to the funder in one call. Compact's standard library records each

@@ -617,20 +617,12 @@ describe('SR-04b amount width: 2^64 - 1, 2^64 and 2^128 - 1', () => {
       const e = await b.sim.call('finalizeExit', {}, [b.id], Number(deadline) + 1);
       expect(paid(e, 0xbb)).toBe(D);
     });
-    it('closeByPayee with a payout and a refund: accepted while payout + refund < 2^64, refused at 2^64 (the VM\'s add), channel unchanged', async () => {
-      const ok = await make(U64 - 1n);
-      const c = await ok.sim.call('closeByPayee', { payeeSecret: secret(2) }, await voucher(ok, 5n), NOW);
-      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([5n, U64 - 6n]);
-      const over = await make(U64);
-      const before = over.sim.channel(over.id);
-      await expect(over.sim.call('closeByPayee', { payeeSecret: secret(2) }, await voucher(over, 5n), NOW)).rejects.toThrow(/u64|overflow/i);
-      expect(over.sim.channel(over.id)).toEqual(before);
-    });
-    it('closeByPayee with nothing left to pay (cumulative = claimed) refunds any width in one send', async () => {
-      const s = await make(U128_MAX);
-      await s.sim.call('claim', {}, await voucher(s, U64), NOW);
-      const c = await s.sim.call('closeByPayee', { payeeSecret: secret(2) }, await voucher(s, U64), NOW);
-      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([0n, U128_MAX - U64]);
+    it.each([U64 - 1n, U64, U128_MAX])('deposit %s: closeByPayee pays only the payee (one send); finalizeExit pays the remainder (one send)', async (D) => {
+      const s = await make(D);
+      const c = await s.sim.call('closeByPayee', { payeeSecret: secret(2) }, await voucher(s, 5n), NOW);
+      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([5n, 0n]);
+      const f = await s.sim.call('finalizeExit', {}, [s.id], NOW);
+      expect([paid(f, 0xaa), paid(f, 0xbb)]).toEqual([0n, D - 5n]);
     });
   });
 
@@ -658,78 +650,110 @@ describe('SR-04b amount width: 2^64 - 1, 2^64 and 2^128 - 1', () => {
 });
 
 /**
- * SR-04c: can the funder use the 64-bit limit of unshielded closeByPayee (docs/audit/amount-width.md) to keep what
- * the payee served? The funder tops up so that deposited - claimed >= 2^64, then starts an exit while the payee holds
- * unclaimed vouchers. Every path the payee has is tried. See docs/audit/unshielded-close-split.md.
+ * SR-04c: the funder exploit of the 64-bit limit of unshielded closeByPayee, and its fix (contract revision v0.4.0,
+ * option A; docs/audit/unshielded-close-split.md). Before the fix, closeByPayee sent the payout and the refund in one
+ * call, and the standard library added the second to the call's output total with the Impact VM's 64-bit add: a funder
+ * could top up to deposited - claimed >= 2^64, start an exit, and keep everything the payee had served. Now the close
+ * pays only the payee and leaves the remainder RefundPending; finalizeExit pays it, from any caller, with no deadline.
  */
-describe('SR-04c funder exploit of the unshielded close limit', () => {
-  // ChannelStatus { Open, Exiting, Closed } = 0, 1, 2
+describe('SR-04c funder exploit of the unshielded close limit, fixed by option A', () => {
+  // ChannelStatus { Open, Exiting, Closed, RefundPending } = 0, 1, 2, 3
   const U64 = 1n << 64n;
+  const I128_MAX = (1n << 127n) - 1n;
   const D0 = 1_000n;
   describe.each([['jubjub', jubjubScheme(616161n)], ['p256', p256Scheme()]] as const)('unshielded %s build', (build, scheme) => {
     const payeePs = { payeeSecret: secret(2) };
     const hexOf = (b: number) => Buffer.from(secret(b)).toString('hex');
-    const paid = (out: { payouts: Array<{ to: string; amount: bigint }> }, b: number) => out.payouts.find((p) => p.to === hexOf(b))?.amount ?? 0n;
-    /** A channel of D0 where the payee has served 100 and then 300 (signed vouchers, nothing claimed). */
-    const served = async () => {
+    const paid = (out: { payouts: Array<{ to: string; amount: bigint }> }, b: number) => out.payouts.filter((p) => p.to === hexOf(b)).reduce((a, p) => a + p.amount, 0n);
+    /** A channel of `amount` where the payee has served 100 and then 300 (signed vouchers, nothing claimed). */
+    const served = async (amount = D0) => {
       const sim = await ChannelSimulator.deploy(build, COLOR);
       const f = { funderSecret: secret(1) };
-      const out = await sim.call('open', f, [1n, await scheme.voucherKey(), payeeAuthOf(secret(2)), { bytes: secret(0xaa) }, { bytes: secret(0xbb) }, D0, WINDOW], NOW);
+      const out = await sim.call('open', f, [1n, await scheme.voucherKey(), payeeAuthOf(secret(2)), { bytes: secret(0xaa) }, { bytes: secret(0xbb) }, amount, WINDOW], NOW);
       const id = out.result as bigint;
       const v = async (cum: bigint, head: bigint) => [id, cum, head, await scheme.sign(sim.address, id, cum, head)];
-      return { sim, f, id, v100: await v(100n, 11n), v300: await v(300n, 33n) };
+      return { sim, f, id, v, v100: await v(100n, 11n), v300: await v(300n, 33n) };
     };
     const deadline = BigInt(NOW) + 600n + WINDOW;
-
-    it('control: without a top-up, the payee settles its latest voucher during the exit (300 to the payee, 700 back)', async () => {
-      const s = await served();
-      await s.sim.call('startExit', s.f, [s.id, deadline], NOW);
-      const c = await s.sim.call('closeByPayee', payeePs, s.v300, NOW);
-      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([300n, D0 - 300n]);
-    });
-
-    it('attack: top up to deposited - claimed = 2^64, start the exit: every payee path fails or pays the payee nothing, and finalizeExit refunds all to the funder', async () => {
-      const s = await served();
-      await s.sim.call('topUp', s.f, [s.id, U64 - D0], NOW); // deposited - claimed = 2^64 exactly
-      await s.sim.call('startExit', s.f, [s.id, deadline], NOW); // may share one transaction with the top-up
-      const before = s.sim.channel(s.id);
-      // 1. claim: refused while Exiting.
-      await expect(s.sim.call('claim', {}, s.v300, NOW)).rejects.toThrow(/channel not open/);
-      // 2. closeByPayee with the latest voucher, and 3. with an older one: payout + refund = 2^64 overflows the VM's add.
-      await expect(s.sim.call('closeByPayee', payeePs, s.v300, NOW)).rejects.toThrow(/u64|overflow/i);
-      await expect(s.sim.call('closeByPayee', payeePs, s.v100, NOW)).rejects.toThrow(/u64|overflow/i);
-      // 4. Still refused after the deadline, before anyone finalizes.
-      await expect(s.sim.call('closeByPayee', payeePs, s.v300, Number(deadline) + 1)).rejects.toThrow(/u64|overflow/i);
-      expect(s.sim.channel(s.id)).toEqual(before);
-      // 5. finalizeExit (anyone): the whole balance goes to the funder; the payee's 300 is gone.
-      const e = await s.sim.call('finalizeExit', {}, [s.id], Number(deadline) + 1);
-      expect([paid(e, 0xaa), paid(e, 0xbb)]).toEqual([0n, U64]);
-      expect(s.sim.channel(s.id)).toMatchObject({ claimed: 0n, deposited: U64, status: 2 });
-    });
-
-    it('attack: the only close that lands is one with nothing to pay (cumulative = claimed), which pays the payee nothing', async () => {
+    /** Top up to deposited - claimed = 2^64, then start the exit (one transaction is enough for the funder). */
+    const attacked = async () => {
       const s = await served();
       await s.sim.call('topUp', s.f, [s.id, U64 - D0], NOW);
       await s.sim.call('startExit', s.f, [s.id, deadline], NOW);
-      const c = await s.sim.call('closeByPayee', payeePs, [s.id, 0n, 0n, await scheme.sign(s.sim.address, s.id, 0n, 0n)], NOW);
-      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([0n, U64]);
-    });
+      return s;
+    };
 
-    it('threshold: a top-up one unit smaller (deposited - claimed = 2^64 - 1) leaves the payee able to settle', async () => {
-      const s = await served();
-      await s.sim.call('topUp', s.f, [s.id, U64 - D0 - 1n], NOW);
-      await s.sim.call('startExit', s.f, [s.id, deadline], NOW);
+    it('attack: the payee gets its 300 during the exit, and the funder gets exactly the rest', async () => {
+      const s = await attacked();
       const c = await s.sim.call('closeByPayee', payeePs, s.v300, NOW);
-      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([300n, U64 - 1n - 300n]);
-    });
-
-    it('a claim while Open, before the exit, keeps the payee whole: the top-up then only affects the refund', async () => {
-      const s = await served();
-      await s.sim.call('claim', {}, s.v300, NOW);
-      await s.sim.call('topUp', s.f, [s.id, U64 - D0], NOW);
-      await s.sim.call('startExit', s.f, [s.id, deadline], NOW);
-      await expect(s.sim.call('closeByPayee', payeePs, s.v300, NOW)).resolves.toBeDefined(); // payout 0: one send
+      expect([paid(c, 0xaa), paid(c, 0xbb)]).toEqual([300n, 0n]);
+      expect(s.sim.channel(s.id)).toMatchObject({ claimed: 300n, deposited: U64, status: 3 });
+      const e = await s.sim.call('finalizeExit', {}, [s.id], NOW);
+      expect([paid(e, 0xaa), paid(e, 0xbb)]).toEqual([0n, U64 - 300n]);
+      expect(paid(c, 0xaa) + paid(e, 0xbb)).toBe(U64);
       expect(s.sim.channel(s.id)).toMatchObject({ claimed: 300n, status: 2 });
+    });
+
+    it('also after the deadline, before anyone finalizes: the payee\'s close lands', async () => {
+      const s = await attacked();
+      const c = await s.sim.call('closeByPayee', payeePs, s.v300, Number(deadline) + 1);
+      expect(paid(c, 0xaa)).toBe(300n);
+    });
+
+    it('from RefundPending: topUp, startExit, claim and a second closeByPayee are refused, and nothing changes', async () => {
+      const s = await attacked();
+      await s.sim.call('closeByPayee', payeePs, s.v100, NOW);
+      const before = s.sim.channel(s.id);
+      await expect(s.sim.call('topUp', s.f, [s.id, 1n], NOW)).rejects.toThrow(/channel not open/);
+      await expect(s.sim.call('startExit', s.f, [s.id, deadline + 1n], NOW)).rejects.toThrow(/channel not open/);
+      await expect(s.sim.call('claim', {}, s.v300, NOW)).rejects.toThrow(/channel not open/);
+      await expect(s.sim.call('closeByPayee', payeePs, s.v300, NOW)).rejects.toThrow(/channel closed/);
+      expect(s.sim.channel(s.id)).toEqual(before);
+    });
+
+    it.each([['anyone', {}], ['the funder', { funderSecret: secret(1) }], ['the payee', { payeeSecret: secret(2) }]] as const)(
+      'finalizeExit from RefundPending, by %s, with no deadline: exactly deposited - cumulative to the committed address, exactly once', async (_who, ps) => {
+        const s = await served();
+        await s.sim.call('closeByPayee', payeePs, s.v300, NOW); // from Open: no exit, so no deadline exists
+        const e = await s.sim.call('finalizeExit', ps, [s.id], NOW);
+        expect(e.payouts).toEqual([{ to: hexOf(0xbb), amount: D0 - 300n }]);
+        expect(e.events).toEqual([{ type: 'ChannelClosed', channelId: s.id, refunded: D0 - 300n, claimed: 300n, by: 'exit' }]);
+        await expect(s.sim.call('finalizeExit', ps, [s.id], NOW)).rejects.toThrow(/channel not exiting/);
+        expect(s.sim.balance).toBe(0n);
+      });
+
+    it('a close with no remainder goes straight to Closed (close kind 1), and finalizeExit is refused', async () => {
+      const s = await served(300n);
+      const c = await s.sim.call('closeByPayee', payeePs, s.v300, NOW);
+      expect(c.payouts).toEqual([{ to: hexOf(0xaa), amount: 300n }]);
+      expect(c.events).toEqual([{ type: 'ChannelClosed', channelId: s.id, refunded: 0n, claimed: 300n, by: 'payee', receiptHead: 33n }]);
+      expect(s.sim.channel(s.id).status).toBe(2);
+      await expect(s.sim.call('finalizeExit', {}, [s.id], NOW)).rejects.toThrow(/channel not exiting/);
+    });
+
+    it('a payout of 2^64 or more lands as a single send, with a remainder pending', async () => {
+      const s = await served(U64 + D0);
+      const c = await s.sim.call('closeByPayee', payeePs, await s.v(U64 + 1n, 44n), NOW);
+      expect(c.payouts).toEqual([{ to: hexOf(0xaa), amount: U64 + 1n }]);
+      expect(paid(await s.sim.call('finalizeExit', {}, [s.id], NOW), 0xbb)).toBe(D0 - 1n);
+    });
+
+    it('2^127 - 1 end to end: open, claim, close with a remainder, finalize, every unit accounted for', async () => {
+      const s = await served(I128_MAX);
+      const half = I128_MAX / 2n;
+      const c1 = await s.sim.call('claim', {}, await s.v(half, 1n), NOW);
+      const c2 = await s.sim.call('closeByPayee', payeePs, await s.v(half + U64, 2n), NOW);
+      const f = await s.sim.call('finalizeExit', {}, [s.id], NOW);
+      expect([paid(c1, 0xaa), paid(c2, 0xaa), paid(f, 0xbb)]).toEqual([half, U64, I128_MAX - half - U64]);
+      expect(paid(c1, 0xaa) + paid(c2, 0xaa) + paid(f, 0xbb)).toBe(I128_MAX);
+      expect(s.sim.channel(s.id)).toMatchObject({ claimed: half + U64, status: 2 });
+      expect(s.sim.balance).toBe(0n);
+    });
+
+    it('2^127 - 1 by exit: the whole deposit back to the funder after the deadline', async () => {
+      const s = await served(I128_MAX);
+      await s.sim.call('startExit', s.f, [s.id, deadline], NOW);
+      expect(paid(await s.sim.call('finalizeExit', {}, [s.id], Number(deadline) + 1), 0xbb)).toBe(I128_MAX);
     });
   });
 });

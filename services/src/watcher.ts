@@ -90,6 +90,8 @@ export interface ManagerOptions {
   readonly onCutoff?: (c: PeriodCutoff) => void;
   readonly onSettled?: (r: SettleResult & { reason: string }) => void;
   readonly onError?: (e: unknown, channelId: bigint, reason: string) => void;
+  /** An unshielded RefundPending remainder was paid (finalizeExit landed). */
+  readonly onRefunded?: (channelId: bigint) => void;
 }
 
 export class ChannelManager {
@@ -147,7 +149,8 @@ export class ChannelManager {
       let view;
       try { view = this.o.chain.channel(id); } catch (e) { this.o.onError?.(e, id, 'chain-state'); continue; } // one channel failing closed never stops the others
 
-      if (!view || view.status === 'Closed' || view.status === 'RefundPending') { this.pendingCuts.delete(id); continue; }
+      if (view?.status === 'RefundPending') { this.pendingCuts.delete(id); await this.refund(id); continue; }
+      if (!view || view.status === 'Closed') { this.pendingCuts.delete(id); continue; }
       const cuts = this.pendingCuts.get(id);
       if (cuts?.length) {
         // Period-end cut-off first; ordinary settlement waits so nothing past the boundary is claimed before it.
@@ -231,6 +234,9 @@ export class ChannelManager {
   /**
    * SR-12 / FR-08: an exit (event or ledger timer) is settled at once with closeByPayee and the latest voucher,
    * since claim is refused while Exiting. A manager that cannot close (a claim-only delegate) alerts the payee.
+   * The close pays the payee only; in unshielded mode the funder's remainder follows in a separate transaction
+   * (finalizeExit), retried by `refund` until it lands. Before contract revision v0.4.0 (option A) the refund was
+   * paid in the close itself, which a funder could block (SR-04c, docs/audit/unshielded-close-split.md).
    */
   async exitClose(id: bigint, reason: string): Promise<SettleResult | undefined> {
     if (this.closed.has(id)) return undefined;
@@ -259,6 +265,18 @@ export class ChannelManager {
       this.o.onSettled?.({ ...r, reason });
       return r;
     } catch (e) { this.o.onError?.(e, id, reason); return undefined; }
+    finally { this.inFlight.delete(id); }
+  }
+
+  /**
+   * Unshielded RefundPending (a close left a remainder): submit finalizeExit, which anyone may submit and which pays
+   * only the committed refund address. Retried on every tick until the channel is Closed. Shielded channels are left
+   * to the funder, whose refund key alone can withdraw.
+   */
+  async refund(id: bigint): Promise<void> {
+    if (!this.o.facilitator.finalize || !(this.o.facilitator.canFinalize?.() ?? false) || this.inFlight.has(id)) return;
+    this.inFlight.add(id);
+    try { await this.o.facilitator.finalize(id); this.o.onRefunded?.(id); } catch (e) { this.o.onError?.(e, id, 'refund'); }
     finally { this.inFlight.delete(id); }
   }
 

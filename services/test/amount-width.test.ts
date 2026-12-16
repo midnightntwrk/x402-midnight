@@ -19,6 +19,10 @@
  * the simulator. Deposits at 2^64 - 1, 2^64 and 2^128 - 1, paid in equal charges so the cumulative reaches the deposit
  * exactly; every payout, refund and counter is checked to the unit.
  *
+ * Contract revision v0.4.0, option A: closeByPayee pays only the payee and leaves any remainder RefundPending; the
+ * facilitator then submits finalizeExit in its own transaction. No call sends twice, so the Impact VM's 64-bit add
+ * (which used to cap a close with both a payout and a refund below 2^64, SR-04c) no longer applies.
+ *
  * The simulator runs the contract and the Compact runtime, not the ledger. Ledger 9 balances each transaction in
  * i128 (an unshielded value of 2^127 or more is a malformed transaction), so the 2^128 - 1 case shows the contract
  * and the services carry the full width, not that the ledger would accept those transfers. See
@@ -34,12 +38,6 @@ const U128_MAX = (1n << 128n) - 1n;
 /** Deposit and the number of equal charges that sum to it. */
 const CASES: Array<[string, bigint, bigint]> = [['2^64 - 1', U64_MAX, 3n], ['2^64', 1n << 64n, 4n], ['2^128 - 1', U128_MAX, 3n]];
 
-/**
- * Unshielded closeByPayee sends the payout and the refund in one call. The standard library adds the second amount to
- * the call's per-token output total with the Impact VM's `add`, which is 64-bit (checked u64 in ledger 9's onchain-vm),
- * so with both amounts non-zero each, and their sum, must be below 2^64.
- */
-const closeFitsVm = (payout: bigint, refund: bigint) => payout === 0n || refund === 0n || payout + refund < 1n << 64n;
 const paidTo = (w: World, addr: Uint8Array) => w.chain.payouts.filter((p) => p.to === hex(addr)).reduce((a, p) => a + p.amount, 0n);
 const pay = async (w: World, k: bigint) => { for (let i = 0n; i < k; i++) { const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req); } };
 
@@ -82,22 +80,14 @@ describe.each(BUILDS)('amount width, unshielded %s build', (build) => {
       expect(paidTo(w, REFUND_ADDR)).toBe(0n);
     });
 
-    it('open -> claim -> close with a remainder: the payee gets the cumulative, the funder exactly deposited - cumulative', async () => {
+    it('open -> claim -> close with a remainder: the payee gets the cumulative; finalizeExit, in its own transaction, the rest', async () => {
       const w = await world();
       await pay(w, 1n);
       await w.facilitator.settle(w.gate.latestVoucher(w.channelId)!);
       await pay(w, 1n);
-      const v = w.gate.latestVoucher(w.channelId)!;
-      if (closeFitsVm(P, D - 2n * P)) {
-        await w.facilitator.close(v);
-      } else {
-        // Payout P and refund D - 2P in one call overflow the VM's 64-bit add: the close fails and changes nothing.
-        await expect(w.facilitator.close(v)).rejects.toThrow(/u64|overflow/i);
-        expect(w.state.channel(w.channelId)).toMatchObject({ claimed: P, status: 'Open' });
-        // What works: claim up to the voucher first (one send), then close with nothing left to pay (one send: the refund).
-        await w.facilitator.settle(v);
-        await w.facilitator.close(v);
-      }
+      const r = await w.facilitator.close(w.gate.latestVoucher(w.channelId)!);
+      expect(r.refund).toMatchObject({ amount: D - 2n * P, txId: expect.any(String) });
+      expect(r.refund && 'txId' in r.refund ? r.refund.txId : '').not.toBe(r.txId);
       await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
       expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 2n * P, refunded: D - 2n * P, status: 'Closed' });
       expect(paidTo(w, PAYEE_ADDR)).toBe(2n * P);
@@ -120,29 +110,18 @@ describe.each(BUILDS)('amount width, unshielded %s build', (build) => {
       expect(paidTo(w, REFUND_ADDR)).toBe(D - P);
     });
 
-    it('open -> pay -> exit: the payee\'s exit settlement (closeByPayee) lands only when it fits the VM\'s 64-bit add', async () => {
+    it('open -> pay -> exit: the payee settles during the exit at any width (closeByPayee), and the funder gets the rest', async () => {
       const w = await world();
       await pay(w, 2n); // two charges signed and accepted, none claimed yet
       const v = w.gate.latestVoucher(w.channelId)!;
-      const deadline = w.deadline();
-      await w.funder.startExit(w.channelId, deadline);
+      await w.funder.startExit(w.channelId, w.deadline());
       await expect(w.facilitator.settle(v)).rejects.toThrow(/exiting|claim is refused|not open/i); // claim is refused while Exiting
-      if (closeFitsVm(2n * P, D - 2n * P)) {
-        await w.facilitator.close(v, { lane: 'exit' });
-        expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 2n * P, refunded: D - 2n * P, status: 'Closed' });
-        expect(paidTo(w, PAYEE_ADDR)).toBe(2n * P);
-      } else {
-        // deposited - claimed >= 2^64 with both parts non-zero: the close overflows the VM's add and the payee has no
-        // other way to settle during the exit. After the deadline the funder's finalizeExit refunds everything
-        // unclaimed, so the payee loses the 2P it served. No value is truncated or lost to the ledger: it goes to the
-        // funder. See docs/audit/amount-width.md.
-        await expect(w.facilitator.close(v, { lane: 'exit' })).rejects.toThrow(/u64|overflow/i);
-        w.chain.now = Number(deadline) + 1;
-        await w.anyone.finalizeExit(w.channelId);
-        expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 0n, refunded: D, status: 'Closed' });
-        expect(paidTo(w, PAYEE_ADDR)).toBe(0n);
-        expect(paidTo(w, REFUND_ADDR)).toBe(D);
-      }
+      const r = await w.facilitator.close(v, { lane: 'exit' });
+      expect(r.refund).toMatchObject({ amount: D - 2n * P });
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
+      expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 2n * P, refunded: D - 2n * P, status: 'Closed' });
+      expect(paidTo(w, PAYEE_ADDR)).toBe(2n * P);
+      expect(paidTo(w, REFUND_ADDR)).toBe(D - 2n * P);
     });
 
     it('open -> exit with nothing claimed: the funder gets the whole deposit back', async () => {

@@ -1,8 +1,10 @@
 # Unshielded close: the funder exploit of the 64-bit limit, and how to split the close
 
-Status: proposal, 2026-12-15. Nothing here is implemented, and the contracts are unchanged. Measured on branch
-`contract-v0.4.0` (Compact toolchain 0.37.0) with prototypes built in a scratch copy. Background:
-[amount-width.md](amount-width.md).
+Status: **option A implemented, 2026-12-15**, in `contracts/src/channel-core.compact` (the shielded contract is
+unchanged). The built contract matches the prototype's rows below exactly, and its keys are in
+[../verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md), *Option A*. Option B's bundling is reduced to a MAY,
+pending a devnet check that a failing `finalizeExit` cannot undo the close ([plan.md](plan.md), *Spec v0.5*).
+Options B and C below are the record of what was weighed. Background: [amount-width.md](amount-width.md).
 
 ## The exploit (confirmed in the simulator)
 

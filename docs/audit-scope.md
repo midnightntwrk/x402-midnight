@@ -20,17 +20,18 @@ pure `voucherDigest`.
 
 | Build | Files | Lines |
 |---|---|---|
-| Unshielded, Jubjub Schnorr vouchers | `verify-jubjub.compact` (12) + `channel-core.compact` (178) | 190 |
-| Unshielded, P-256 ECDSA vouchers | `verify-p256.compact` (25) + `channel-core.compact` (178) | 203 |
+| Unshielded, Jubjub Schnorr vouchers | `verify-jubjub.compact` (12) + `channel-core.compact` (179) | 191 |
+| Unshielded, P-256 ECDSA vouchers | `verify-p256.compact` (25) + `channel-core.compact` (179) | 204 |
 | Shielded, Jubjub Schnorr vouchers | `shielded/channel-shielded-jubjub.compact` (275) + `shielded/shielded-core.compact` (58) | 333 |
 | Shielded pure helpers (TypeScript checks openings with them; not deployed with the channel) | `shielded/shielded-pure.compact` (18) + `shielded-core.compact` | 18 own |
-| **Distinct channel contract code** | 6 files | **566** |
+| **Distinct channel contract code** | 6 files | **567** |
 | Test tokens (devnet and test-network fixtures, not part of the binding) | `test-token.compact` (5), `shielded/shielded-test-token.compact` (6) | 11 |
 
 **Per circuit.** "Own" counts the circuit's body only. The helpers it calls are counted once, under helpers. Rows
 and k are from the 0.37.0 build ([verifier-keys-v0.3.0.md](verifier-keys-v0.3.0.md), whose unshielded rows 0.37.0
-leaves unchanged; the shielded build: [verifier-keys-v0.4.0.md](verifier-keys-v0.4.0.md)); the fill is rows against
-2^k.
+leaves unchanged, except the unshielded `closeByPayee` and `finalizeExit`, which option A changed; those and the
+shielded build: [verifier-keys-v0.4.0.md](verifier-keys-v0.4.0.md)); the fill is rows against 2^k. The Compact line
+counts are from 2026-12-15. The TypeScript counts are from 2026-12-03, and the freeze recounts them.
 
 Unshielded core (`channel-core.compact`), shared by both unshielded builds:
 
@@ -39,9 +40,9 @@ Unshielded core (`channel-core.compact`), shared by both unshielded builds:
 | `open` | 31 | 16, 35,058 | 16, 36,432 |
 | `topUp` | 12 | 16, 34,733 | 16, 36,090 |
 | `claim` | 14 | 16, 50,034 | 17, 119,125 |
-| `closeByPayee` | 25 | 17, 67,051 | 18, 126,928 |
+| `closeByPayee` | 23 | 17, 66,965 | 18, 126,842 |
 | `startExit` | 12 | 15, 32,356 | 16, 33,713 |
-| `finalizeExit` | 14 | 16, 44,575 | 16, 45,932 |
+| `finalizeExit` | 17 | 16, 44,579 | 16, 45,936 |
 | `voucherDigest` (pure, per build) | 3 (Jubjub) / 9 (P-256) | — | — |
 | `verifyVoucher` (per build) | 3 / 3 | — | — |
 | Helpers: auth hashes, domain tags, `contractTagOf`, `channelIdOf`, event version, 5 event emitters | 49 | | |
@@ -75,7 +76,7 @@ Production code (`src/`), by package:
 | `packages/sdk`: payer, voucher verification, receipt chain, wire codec | 6 | 667 |
 | `packages/x402-midnight`: client, resource-server and facilitator schemes for `@x402/core` | 6 | 794 |
 | `services`: policy signer and its store, payee, facilitator, watcher, funder channels, drip funder, audit and audit viewer | 17 | 2,682 |
-| **Production total** (Compact channel code 566, test tokens 11, TypeScript 6,367) | 60 | **6,944** |
+| **Production total** (Compact channel code 567, test tokens 11, TypeScript 6,367) | 60 | **6,945** |
 
 Tests, harnesses and tooling, not production code:
 
@@ -98,11 +99,11 @@ Tests, harnesses and tooling, not production code:
   server's voucher checks, and the chain code they submit through.
 - **Tier 3:** everything else.
 
-### Tier 1: 1,009 lines
+### Tier 1: 1,010 lines
 
 | File | Lines | What |
 |---|---|---|
-| `contracts/src/channel-core.compact` | 178 | Unshielded channel: auth, ids, voucher check, payouts, exits, events |
+| `contracts/src/channel-core.compact` | 179 | Unshielded channel: auth, ids, voucher check, payouts, exits, events |
 | `contracts/src/verify-jubjub.compact` | 12 | Jubjub voucher message and verifier |
 | `contracts/src/verify-p256.compact` | 25 | P-256 voucher digest and verifier |
 | `contracts/src/shielded/channel-shielded-jubjub.compact` | 275 | Shielded channel: openings, coin custody, encrypted records, the in-circuit ephemeral scalar |
@@ -212,8 +213,11 @@ three limits are narrower:
 In scope:
 
 - whether any amount can be truncated rather than refused;
-- the exit-liveness consequence for unshielded channels with `deposited − claimed ≥ 2^64`, which the funder can
-  force (SR-04c), and the proposed fixes ([audit/unshielded-close-split.md](audit/unshielded-close-split.md));
+- the unshielded close split (option A, [audit/unshielded-close-split.md](audit/unshielded-close-split.md)). It fixes
+  the funder exploit of the 64-bit limit (SR-04c): `closeByPayee` pays only the payee, and `finalizeExit` pays the
+  remainder from RefundPending. Check that no unshielded call sends twice, that RefundPending admits only
+  `finalizeExit`, and that the refund goes only to the committed address, only once;
+- SR-12, weakened: the funder's refund now takes a separate transaction (threat model, SR-12);
 - whether the spec's maximum amount (spec v0.5, [audit/plan.md](audit/plan.md)) is enough without a contract change.
 
 ## 4. What an auditor would receive
@@ -249,10 +253,10 @@ All of it is in the repository at the audit-freeze tag (`audit-freeze-v0.4.0`, c
 
 | Part | Files | Lines |
 |---|---|---|
-| Compact: all three channel builds and the pure helpers | 6 | 566 |
+| Compact: all three channel builds and the pure helpers | 6 | 567 |
 | Tier 1 TypeScript | 6 | 443 |
 | Tier 2 TypeScript | 29 | 4,647 |
-| **Total** | **41** | **5,656** |
+| **Total** | **41** | **5,657** |
 
 Circuits: 18 exported channel circuits (6 per build), 3 `voucherDigest` and 5 shielded pure helpers. Two signature
 schemes (Jubjub Schnorr, P-256 ECDSA), both custody modes.

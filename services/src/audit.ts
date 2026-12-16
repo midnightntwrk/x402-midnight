@@ -136,7 +136,10 @@ export async function auditUnshielded(input: {
       let amount = 0n;
       if (e.type === 'ChannelOpened') amount = e.deposited;
       if (e.type === 'ToppedUp') amount = e.deposited - (prev?.deposited ?? 0n);
-      if (e.type === 'Claimed' || (e.type === 'ChannelClosed' && e.by === 'payee' && v.claimed > (prev?.claimed ?? 0n))) {
+      // A payee close anchors its final voucher: ChannelClosed(payee) with nothing to refund, or RefundPending with a
+      // remainder (contract revision v0.4.0, option A: the refund leaves later, through finalizeExit).
+      const payeeClose = (e.type === 'ChannelClosed' && e.by === 'payee') || e.type === 'RefundPending';
+      if (e.type === 'Claimed' || (payeeClose && v.claimed > (prev?.claimed ?? 0n))) {
         const delta = v.claimed - (prev?.claimed ?? 0n);
         claimDeltas += delta;
         if (e.type === 'Claimed') amount = delta;
@@ -146,6 +149,10 @@ export async function auditUnshielded(input: {
       if (e.type === 'ChannelClosed') {
         amount = e.refunded;
         if (e.refunded !== v.deposited - v.claimed) flag(id, 'refund = deposited - claimed', `${e.refunded} != ${v.deposited} - ${v.claimed}`);
+      }
+      if (e.type === 'RefundPending') {
+        amount = e.pending;
+        if (e.pending !== v.deposited - v.claimed) flag(id, 'pending refund = deposited - claimed', `${e.pending} != ${v.deposited} - ${v.claimed}`);
       }
       timeline.push({ eventId: o.id, transactionId: o.transactionId, action: e.type === 'ChannelClosed' ? `ChannelClosed(${e.by})` : e.type,
         deposited: v.deposited, claimed: v.claimed, amount, receiptHead: v.receiptHead, status: v.status });

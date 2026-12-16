@@ -45,6 +45,11 @@ export interface SettleResult extends TxOutcome {
   /** Why each retry happened: which named condition matched, and the error's class and sanitized message. */
   readonly retryReasons?: readonly string[];
   readonly contentionDelayMs: number;
+  /**
+   * Unshielded close with a remainder: the finalizeExit that paid the refund, in its own transaction after the close,
+   * or why it failed. The close stands either way; the channel manager retries a RefundPending finalize.
+   */
+  readonly refund?: { readonly txId: string; readonly amount: bigint } | { readonly error: string; readonly amount: bigint };
 }
 
 export interface ContentionRetry {
@@ -79,8 +84,16 @@ export interface Settlement {
   readonly custody: 'unshielded' | 'shielded';
   /** Settle the voucher (claim). */
   settle(v: Voucher): Promise<TxOutcome>;
-  /** Final settle + refund + close in one transaction (closeByPayee). Also the exit settlement (SR-12). */
+  /**
+   * Final settle and close (closeByPayee). Also the exit settlement (SR-12). It pays only the payee: any remainder is
+   * left RefundPending, in both custody modes (unshielded since contract revision v0.4.0; docs/audit/unshielded-close-split.md).
+   */
   close(v: Voucher): Promise<TxOutcome>;
+  /**
+   * Pays a RefundPending remainder to the channel's committed refund address, in its own transaction (unshielded
+   * finalizeExit, which anyone may submit). Absent in shielded mode, where only the refund key's holder can withdraw.
+   */
+  finalize?(channelId: bigint): Promise<TxOutcome>;
   /** Whether this settlement can closeByPayee the channel (it holds the payee secret). Default true. */
   canClose?(channelId: bigint): boolean;
   /** Claims on several channels of this contract in one transaction (when the backend can batch calls). */
@@ -105,6 +118,8 @@ export class UnshieldedSettlement implements Settlement {
     if (!this.payee) throw new Error('close needs the payee party (closeByPayee is payee-only)');
     return this.payee.closeByPayee(v);
   }
+  /** finalizeExit from RefundPending: permissionless, pays only the committed refund address, no deadline. */
+  finalize(channelId: bigint) { return this.anyone.finalizeExit(channelId); }
   canClose() { return this.payee !== undefined; }
 }
 
@@ -198,6 +213,10 @@ export interface SettlementPort {
   close(v: Voucher, opts?: { lane?: Lane }): Promise<SettleResult>;
   /** Whether close (closeByPayee, the exit settlement) is available for this channel. Default true. */
   canClose?(channelId: bigint): boolean;
+  /** Pays a RefundPending remainder (unshielded finalizeExit, permissionless), in its own transaction. */
+  finalize?(channelId: bigint): Promise<TxOutcome>;
+  /** Whether finalize is available (unshielded settlements; shielded refunds are the refund key holder's). */
+  canFinalize?(): boolean;
 }
 
 export interface QueueSample { readonly label: string; readonly depthAtEnqueue: number; readonly waitMs: number; readonly runMs: number; readonly ok: boolean }
@@ -336,8 +355,32 @@ export class Facilitator {
     const view = this.chain.channel(v.channelId);
     if (!view || view.status === 'Closed' || view.status === 'RefundPending') throw new Error('close refused: channel unknown or closed');
     const via = opts.lane === 'exit' && this.exitSettlement ? this.exitSettlement : this.settlement;
-    return this.inSlot(`close ${v.channelId}`, 'close', v, () => via.close(v), opts.lane);
+    const closed = await this.inSlot(`close ${v.channelId}`, 'close', v, () => via.close(v), opts.lane);
+    // Unshielded: the close paid only the payee; the remainder leaves in a separate transaction (finalizeExit). Never
+    // bundled with the close: whether a failing finalizeExit in the same transaction would undo the close is untested.
+    const pending = view.deposited - v.cumulative;
+    if (pending <= 0n || !via.finalize) return closed;
+    try {
+      const r = await this.inSlot(`finalize ${v.channelId}`, 'close', v, () => via.finalize!(v.channelId), opts.lane);
+      return { ...closed, refund: { txId: r.txId, amount: pending } };
+    } catch (e) {
+      return { ...closed, refund: { error: String((e as Error)?.message ?? e), amount: pending } };
+    }
   }
+
+  /**
+   * Pays a channel's RefundPending remainder (unshielded finalizeExit, permissionless) in its own transaction. Used
+   * by the channel manager to retry a refund whose first finalizeExit failed.
+   */
+  async finalize(channelId: bigint): Promise<TxOutcome> {
+    const view = this.chain.channel(channelId);
+    if (view?.status !== 'RefundPending') throw new Error(`finalize refused: channel ${channelId} is ${view?.status ?? 'unknown'}, not RefundPending`);
+    const via = this.exitSettlement?.finalize ? this.exitSettlement : this.settlement;
+    if (!via.finalize) throw new Error('finalize refused: this settlement cannot pay the refund (shielded: the refund key holder withdraws)');
+    return this.queue.run(`finalize ${channelId}`, () => via.finalize!(channelId), 'exit').then((x) => x.value);
+  }
+
+  canFinalize() { return typeof (this.exitSettlement?.finalize ?? this.settlement.finalize) === 'function'; }
 
   canClose(channelId: bigint) {
     const s = this.exitSettlement ?? this.settlement;
