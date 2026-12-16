@@ -1,0 +1,33 @@
+
+> compact
+> npm run compact:channel-jubjub && npm run compact:channel-p256 && npm run compact:test-token && npm run compact:channel-shielded-jubjub && npm run compact:shielded-test-token && npm run compact:shielded-pure
+
+
+> compact:channel-jubjub
+> compact compile +0.37.0 $COMPACT_FLAGS src/verify-jubjub.compact src/managed/channel-jubjub
+
+Compiling 6 circuits:
+
+> compact:channel-p256
+> compact compile +0.37.0 $COMPACT_FLAGS src/verify-p256.compact src/managed/channel-p256
+
+Compiling 6 circuits:
+
+> compact:test-token
+> compact compile +0.37.0 $COMPACT_FLAGS src/test-token.compact src/managed/test-token
+
+Compiling 1 circuits:
+
+> compact:channel-shielded-jubjub
+> compact compile +0.37.0 $COMPACT_FLAGS src/shielded/channel-shielded-jubjub.compact src/managed/channel-shielded-jubjub
+
+Compiling 6 circuits:
+
+> compact:shielded-test-token
+> compact compile +0.37.0 $COMPACT_FLAGS src/shielded/shielded-test-token.compact src/managed/shielded-test-token
+
+Compiling 1 circuits:
+
+> compact:shielded-pure
+> compact compile +0.37.0 $COMPACT_FLAGS src/shielded/shielded-pure.compact src/managed/shielded-pure
+
