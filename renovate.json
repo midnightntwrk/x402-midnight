@@ -11,6 +11,7 @@
         "@midnight-ntwrk/**",
         "ghcr.io/midnight-ntwrk/**"
       ],
+      "minimumReleaseAge": "7 days",
       "enabled": false
     },
     {
@@ -21,6 +22,7 @@
         "midnight-transient-crypto",
         "midnight-curves"
       ],
+      "minimumReleaseAge": "7 days",
       "enabled": false
     },
     {
@@ -28,6 +30,7 @@
       "matchPackageNames": [
         "@x402/**"
       ],
+      "minimumReleaseAge": "7 days",
       "enabled": false
     }
   ]
