@@ -12,6 +12,23 @@
         "ghcr.io/midnight-ntwrk/**"
       ],
       "enabled": false
+    },
+    {
+      "description": "Pinned to the Rust checker's midnight-ledger revision; the recorded checker runs depend on it.",
+      "matchPackageNames": [
+        "midnight-base-crypto",
+        "midnight-coin-structure",
+        "midnight-transient-crypto",
+        "midnight-curves"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The Preprod evidence names these versions; revisit after the audit freeze.",
+      "matchPackageNames": [
+        "@x402/**"
+      ],
+      "enabled": false
     }
   ]
 }
