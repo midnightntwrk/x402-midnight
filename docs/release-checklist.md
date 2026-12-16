@@ -51,7 +51,8 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
       links, internal names); 10 findings reported, removals done 2026-12-01: `docs/import-check.md`
       deleted; SOURCE.md, the chain package description, two code comments, the notes' import headers, the local
       evidence, the Preprod plan, the CAIP-2 drafts' author, and the verifier-key reproduction (now this repository's
-      `contracts/`, whose eight sources are byte-identical to `v0.2.0`'s) edited. The Keychain label stays.
+      `contracts/`, whose eight sources are byte-identical to `v0.2.0`'s; the organization's license headers were
+      added later and are comment-only, so the compiled `.zkir` is unchanged) edited. The Keychain label stays.
 - [x] Binding spec made compliant with x402's spec-authoring rules (no SDK names or versions, measurements or test
       results in the spec): moved to `docs/reference-implementation.md`; the upstream branch's copy is byte-identical.
 - [x] CI green on Node 22 and 24: ae4ad35 (run 46756036054), the last code change; the release commit adds only these
@@ -70,5 +71,8 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
       and the evidence.
 - [x] Upstream spec PR opened: x402-foundation/x402 PR 4751, from `mbs-midnight:midnight-batch-settlement`, rebased
       on upstream `main` (signed, with Signed-off-by); its spec and vectors are byte-identical to `binding-v0.4`'s.
-- [ ] Comment on x402-foundation/x402 issue 4041 linking PR 4751 (text in `release/out/issue-4041-comment.md`,
-      local).
+- [x] Comment on x402-foundation/x402 issue 4041 linking PR 4751 (text in `release/out/issue-4041-comment.md`,
+      local), posted 2026-12-15.
+- [x] Rust checker rerun on PR #9's `Cargo.lock` (2026-12-16): 115 passed on `main`, the same as the recorded
+      `run-rust-v0.3-2026-11-20.txt`; on `contract-v0.4.0`, which has the same `Cargo.lock`, 128 passed, the same as
+      the recorded `run-rust-v0.4-2026-12-03.txt`.
