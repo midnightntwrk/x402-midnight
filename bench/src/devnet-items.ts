@@ -43,7 +43,7 @@ import {
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
-  contractProviders, deriveAddresses, networkChannelOps, ledgerChannelRegistry, registryRevision, readDeployment, onSubmitted,
+  contractProviders, openWallet, setTxLimit, stopOnFailure, txSubmitted, StopAndReport, deriveAddresses, networkChannelOps, ledgerChannelRegistry, registryRevision, readDeployment, onSubmitted,
   unshieldedOutputsOf, asLedgerTx, unshieldedChainState, indexerEventSource, shieldedChainState, indexerShieldedAccess, shieldedRegistry,
   type ChainWallet, type ChannelOps, type TxOutcome,
   deployContractWith,
@@ -55,28 +55,47 @@ import { ContractRevisionError } from '../../contracts/src/verifier-keys.js';
 import { PayeeGate, Facilitator, ProvingQueue, UnshieldedSettlement, unshieldedFunderBackend } from '@mn-x402/services';
 import { NETWORK_IDS } from '@mn-x402/sdk';
 import { benchWallet, BENCH_SEEDS, dustOf } from './devnet-wallets.js';
+import { itemPolicy, redact } from './items-policy.js';
 
-if ((process.env.MN_NETWORK ?? 'local') !== 'local') throw new Error('devnet-items runs on the local devnet only');
 const [ITEM, ...ARGS] = process.argv.slice(2);
+// Where each item may run, and under which rules (items-policy.ts). Preprod: sealed env only, a transaction cap per
+// item, stop on the first unexpected failure, and the project_id filter on every byte written to stdout and stderr.
+const POLICY = itemPolicy(ITEM ?? '', ARGS, process.env);
+if (!POLICY.allowed) { console.error(POLICY.reason); process.exit(2); }
+const NETWORK = POLICY.network;
+const PREPROD = NETWORK === 'preprod';
+if (PREPROD) {
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream) as (chunk: any, ...rest: any[]) => boolean;
+    (stream as any).write = (chunk: any, ...rest: any[]) => write(typeof chunk === 'string' ? redact(chunk) : Buffer.isBuffer(chunk) ? redact(chunk.toString('utf8')) : chunk, ...rest);
+  }
+}
+setTxLimit(POLICY.txCap);
+const STOP = stopOnFailure(NETWORK);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
 const CONTRACTS = path.join(ROOT, 'contracts/src');
 const RUN = new Date().toISOString().replace(/[:.]/g, '-');
-const OUT = path.join(ROOT, 'bench/out', `items-${ITEM}-${RUN}`);
+const OUT = path.join(ROOT, 'bench/out', `items-${ITEM}-${NETWORK}-${RUN}`);
 mkdirSync(OUT, { recursive: true });
 const big = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
 const log = (rec: Record<string, unknown>) => {
-  const line = JSON.stringify({ t: new Date().toISOString(), item: ITEM, ...rec }, big);
+  const line = redact(JSON.stringify({ t: new Date().toISOString(), network: NETWORK, item: ITEM, ...rec }, big));
   appendFileSync(path.join(OUT, 'events.jsonl'), line + '\n');
   console.log(line.length > 900 ? line.slice(0, 900) + '…' : line);
 };
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const errMsg = (e: unknown) => String((e as any)?.message ?? e).replace(/\s+/g, ' ').slice(0, 700);
-const errCauses = (e: unknown) => ((e as any)?.causes ?? []).map((c: any) => `${c.class}: ${String(c.message).slice(0, 300)}`);
+/** The sanitized causes (TxFailedError) and the `cause` chain's messages, where the wallet puts the node's error code. */
+const errCauses = (e: unknown) => {
+  const out: string[] = ((e as any)?.causes ?? []).map((c: any) => `${c.class}: ${String(c.message).slice(0, 300)}`);
+  for (let c = (e as any)?.cause, i = 0; c && i < 8; c = c.cause, i++) out.push(`${c?.name ?? 'Error'}: ${String(c?.message ?? c).slice(0, 300)}`);
+  return out;
+};
 const P64 = 1n << 64n;
 const U64MAX = P64 - 1n;
-const WINDOW = 60n; // seconds; small on purpose (local devnet drills)
+const WINDOW = PREPROD ? 900n : 60n; // seconds: the conformant 900 on Preprod; small on the local devnet (drills)
 const HEAD = 4242n;
 
 let wallet: ChainWallet;
@@ -85,21 +104,26 @@ let color = '';
 let summary: Record<string, unknown> = {};
 
 /** Captures the id of the transaction a call submits (reported just before it goes to the node), even if it then fails. */
-async function tracked<T>(label: string, f: () => Promise<T>): Promise<{ ok: true; value: T; txIds: string[] } | { ok: false; error: string; causes: string[]; txIds: string[] }> {
+async function tracked<T>(label: string, f: () => Promise<T>, o: { expectFailure?: boolean } = {}): Promise<{ ok: true; value: T; txIds: string[] } | { ok: false; error: string; causes: string[]; txIds: string[] }> {
   const txIds: string[] = [];
   try {
     const value = await onSubmitted((id) => txIds.push(id), f);
     return { ok: true, value, txIds };
   } catch (e) {
-    log({ event: 'call-failed', label, error: errMsg(e), causes: errCauses(e), txIds });
+    log({ event: 'call-failed', label, expected: !!o.expectFailure, error: errMsg(e), causes: errCauses(e), txIds });
+    // Preprod: the first unexpected failure stops the run (as the other harnesses do).
+    if (STOP && !o.expectFailure) throw new StopAndReport(`${label}: ${errMsg(e)}`);
     return { ok: false, error: errMsg(e), causes: errCauses(e), txIds };
   }
 }
 
 async function setupToken(mints: number) {
-  // Its own devnet-only bench wallet (funded from genesis), so the items never compete with the lifecycle runs for DUST.
-  wallet = await benchWallet(BENCH_SEEDS.treasury, 4, (e) => log({ event: 'bench-wallet', ...e }));
+  // Local: its own devnet-only bench wallet (funded from genesis), so the items never compete with the lifecycle runs
+  // for DUST. Preprod: the treasury wallet from the sealed env (MN_SEED).
+  if (PREPROD) { wallet = await openWallet('preprod'); await wallet.ready(900_000); }
+  else wallet = await benchWallet(BENCH_SEEDS.treasury, 4, (e) => log({ event: 'bench-wallet', ...e }));
   pdp = indexerPublicDataProvider(wallet.config.indexerHttp, wallet.config.indexerWs);
+  if (mints === 0) { color = randomBytes(32).toString('hex'); log({ event: 'token', note: 'no token: a random color (the item moves no tokens)' }); return; }
   const token = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'items-token', stateDir: path.join(OUT, '.state-token') });
   const td: any = await deployContractWith(token.providers, { compiledContract: token.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   const tokenAddress = td.deployTxData.public.contractAddress;
@@ -449,6 +473,64 @@ async function cmaEmpty() {
   summary = { ...summary, deployed: true, authority: dep.authority, lifecycle: { claim: claim.txId, close: close.txId, finalize: fin.txId, final: end?.status }, maintenance: { removeVk: upd.ok ? 'LANDED' : upd.error, replaceAuthority: auth.ok ? 'LANDED' : auth.error, claimKeyStillDeployed: !!after?.verifierKeys.claim } };
 }
 
+/**
+ * The revision check's refusals without touching any circuit (allowed on Preprod): a pre-option-A deployment (its keys
+ * are the 0.36.1 build's) and a current one-key deployment, each checked by the payee gate (startup and registration),
+ * the facilitator and the funder (open and topUp) under MN_REQUIRE_FROZEN=1. Both deploy one-key on purpose; the
+ * refusals submit nothing.
+ */
+async function refusals(preASrc: string) {
+  const requireFrozen = process.env.MN_REQUIRE_FROZEN;
+  const tryCheck = async (label: string, f: () => Promise<unknown>) => {
+    try { await f(); log({ event: 'check', label, refused: false }); return { refused: false }; } catch (e) {
+      const r = { refused: true, revisionError: e instanceof ContractRevisionError || (e as any)?.name === 'ContractRevisionError', error: errMsg(e) };
+      log({ event: 'check', label, ...r }); return r;
+    }
+  };
+  const checks = async (s: Stack, tag: string) => {
+    const st = unshieldedChainState(s.address, indexerEventSource(pdp, s.address)); await st.ready();
+    const gate = new PayeeGate({ build: s.build, network: NETWORK_IDS[NETWORK], contractAddress: s.address, asset: color, payTo: hex(s.payeeAddr), payeeAuth: hex(payeeAuthOf(s.payeeSecret)), price: 10n, withdrawDelay: WINDOW, ...(PREPROD ? {} : { profile: 'non-conformant-drill' as const, maxTimeoutSeconds: 30 }), dataDir: path.join(OUT, `gate-${tag}`) }, st, s.registry);
+    const revision = registryRevision(s.registry, s.build === 'p256' ? 'channel-p256' : 'channel-jubjub', s.address);
+    const fac = new Facilitator(st, new UnshieldedSettlement(s.anyone, s.payee), new ProvingQueue(1), undefined, undefined, revision);
+    const fund = unshieldedFunderBackend(s.funder, st, { funderRefund: s.refundAddr, revision });
+    const before = txSubmitted();
+    const r = {
+      address: s.address, deployTx: s.deployTx, authority: (await readDeployment(pdp, s.address))?.authority,
+      gateStartup: await tryCheck(`${tag}: payee gate startup`, () => gate.verifyRevision()),
+      gateRegister: await tryCheck(`${tag}: payee gate registration`, () => gate.register(1n)),
+      facilitator: await tryCheck(`${tag}: facilitator`, () => fac.verifyRevision()),
+      funderOpen: await tryCheck(`${tag}: funder open`, () => fund.open({ vendor: { payee: hex(s.payeeAddr), payeeAuth: payeeAuthOf(s.payeeSecret), payeeAddress: s.payeeAddr }, voucherKey: s.voucherKey, amount: 10n, disputeWindow: WINDOW })),
+      funderTopUp: await tryCheck(`${tag}: funder topUp`, () => fund.topUp(1n, 10n)),
+      submittedDuringChecks: txSubmitted() - before,
+    };
+    st.stop?.();
+    return r;
+  };
+  const old = await deployStack('jubjub', preASrc, 'jubjub-preA', 'one-key');
+  const oneKey = await deployStack('jubjub', CONTRACTS, 'jubjub-one-key', 'one-key');
+  summary = { requireFrozen: requireFrozen ?? null, preOptionA: await checks(old, 'pre-option-A'), oneKey: await checks(oneKey, 'one-key') };
+  summary = JSON.parse(JSON.stringify(summary, big));
+}
+
+/** One maintenance attempt on a frozen channel contract (allowed on Preprod): the node must refuse it. */
+async function frozenMaintenance() {
+  const s = await deployStack('jubjub', CONTRACTS, 'jubjub-frozen', 'frozen');
+  const dep = await readDeployment(pdp, s.address);
+  // The deployer holds a key, but it is in no committee: the frozen authority has none.
+  await s.deployer.providers.privateStateProvider.setSigningKey(s.address, sampleSigningKey());
+  const upd = await tracked('maintenance on a frozen contract', () => submitRemoveVerifierKeyTx(s.deployer.providers, s.deployer.compiledContract, s.address, 'claim' as any), { expectFailure: true });
+  await sleep(15_000);
+  const after = await readDeployment(pdp, s.address);
+  const r = {
+    address: s.address, deployTx: s.deployTx, authority: dep?.authority,
+    maintenance: upd.ok ? { landed: true } : { landed: false, error: upd.error, causes: upd.causes, txIds: upd.txIds },
+    claimKeyStillDeployed: !!after?.verifierKeys.claim, authorityAfter: after?.authority,
+  };
+  log({ event: 'frozen-maintenance', ...r });
+  if (upd.ok) throw new StopAndReport('a maintenance update landed on a frozen contract');
+  summary = JSON.parse(JSON.stringify(r, big));
+}
+
 async function main() {
   const t0 = Date.now();
   if (ITEM === 'sr04c') { await setupToken(2); await sr04c((ARGS[0] ?? 'jubjub') as BuildName, ARGS[1] ? path.resolve(ARGS[1]) : CONTRACTS); }
@@ -457,8 +539,10 @@ async function main() {
   else if (ITEM === 'race') { await setupToken(1); await race(); }
   else if (ITEM === 'revision') { await setupToken(1); await revision(path.resolve(ARGS[0]), path.resolve(ARGS[1])); }
   else if (ITEM === 'cma-empty') { await setupToken(1); await cmaEmpty(); }
+  else if (ITEM === 'refusals') { await setupToken(0); await refusals(path.resolve(ARGS[0])); }
+  else if (ITEM === 'frozen-maintenance') { await setupToken(0); await frozenMaintenance(); }
   else throw new Error(`unknown item ${ITEM}`);
-  log({ event: 'summary', seconds: Math.round((Date.now() - t0) / 1000), summary });
+  log({ event: 'summary', seconds: Math.round((Date.now() - t0) / 1000), txSubmitted: txSubmitted(), txCap: POLICY.allowed ? POLICY.txCap : 0, summary });
   void dustOf;
   process.exit(0);
 }

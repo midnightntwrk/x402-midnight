@@ -439,10 +439,12 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
     });
     it('a call refused because it was built on stale state (node 104, "mismatch between expected") is rebuilt and resubmitted, within the cap', async () => {
       const real = new UnshieldedSettlement(w.anyone, w.payee);
-      const stale = (how: 'code' | 'message' | 'cause') => Object.assign(new Error(how === 'message'
+      const stale = (how: 'code' | 'message' | 'cause' | 'chain') => how === 'chain'
+        ? new Error('claim: submitTx rejected the transaction', { cause: new Error('SubmissionError (node: Custom error: 104)', { cause: new Error('RpcError: 1010: Invalid Transaction: Custom error: 104') }) })
+        : Object.assign(new Error(how === 'message'
         ? 'claim: guaranteed execution would fail: mismatch between expected (<[…]>)' : 'claim: submitTx rejected the transaction (circuit \'claim\')'),
         how === 'code' ? { nodeError: 104 } : how === 'cause' ? { causes: [{ class: 'SubmissionError', message: 'Transaction is invalid and was rejected by the node (node: Custom error: 104)' }] } : {});
-      for (const how of ['code', 'message', 'cause'] as const) {
+      for (const how of ['code', 'message', 'cause', 'chain'] as const) {
         let builds = 0;
         const s: Settlement = { custody: 'unshielded', settle: async (v) => { builds++; if (builds === 1) throw stale(how); return real.settle(v); }, close: (v) => real.close(v) };
         const fac = new Facilitator(w.state, s, new ProvingQueue(1), { attempts: 2, delayMs: 1 });

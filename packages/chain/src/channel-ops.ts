@@ -149,10 +149,21 @@ export function isDustContention(message: string, causes: readonly ProviderCause
     || DUST_CONTENTION_MESSAGE.test(message);
 }
 
+/** The node error code ("Custom error: N") anywhere on an error's `cause` chain. */
+export function causeChainCode(e: unknown): number | null {
+  for (let c = (e as any)?.cause, i = 0; c && i < 12; c = c.cause, i++) {
+    const n = nodeErrorCode(String(c?.message ?? c));
+    if (n !== null) return n;
+  }
+  return null;
+}
+
 /** A TxFailedError from a failed midnight-js submission: the outer message, the node error code, the sanitized cause. */
 export function txFailed(prefix: string, e: unknown): TxFailedError {
   const causes = providerCauses(e);
-  const code = nodeErrorCode(e) ?? nodeErrorCode(causes.map((c) => c.message).join(' '));
+  // The node's code is on the `cause` chain (the wallet's rethrown error and the RPC error under it), which neither the
+  // message nor JSON.stringify of an Error reaches (devnet, 2026-12-16: "RpcError: 1010: Invalid Transaction: Custom error: 134").
+  const code = nodeErrorCode(e) ?? nodeErrorCode(causes.map((c) => c.message).join(' ')) ?? causeChainCode(e);
   return new TxFailedError(`${prefix}: ${String((e as any)?.message ?? e).slice(0, 300)}`, code, causes);
 }
 

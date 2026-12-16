@@ -65,7 +65,8 @@ switch (cmd) {
         env[k] = v;
       }
     }
-    const r = spawnSync(argv[0], argv.slice(1), { stdio: 'inherit', env: { ...process.env, ...env } });
+    // MN_SEALED_ENV_FILES (the file names, never a value) lets a harness check that its secrets came from sealed files.
+    const r = spawnSync(argv[0], argv.slice(1), { stdio: 'inherit', env: { ...process.env, ...env, MN_SEALED_ENV_FILES: files.join(',') } });
     process.exitCode = r.status ?? 1;
     break;
   }

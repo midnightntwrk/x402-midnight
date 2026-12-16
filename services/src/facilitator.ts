@@ -84,6 +84,7 @@ const isSubmitTransport = (e: unknown) => /disconnected from wss?:\/\/|Transacti
 const STALE_STATE = /Custom error: 104\b|mismatch between expected/i;
 const isStaleState = (e: unknown) => (e as any)?.nodeError === 104
   || STALE_STATE.test(String((e as any)?.message ?? e))
+  || (() => { for (let c = (e as any)?.cause, i = 0; c && i < 12; c = c.cause, i++) if (STALE_STATE.test(String(c?.message ?? c))) return true; return false; })()
   || ((e as any)?.causes ?? []).some((c: any) => String(c?.code) === '104' || STALE_STATE.test(String(c?.message ?? '')));
 
 /** How a voucher reaches the chain. One implementation per custody mode. */

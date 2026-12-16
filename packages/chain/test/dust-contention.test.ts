@@ -62,3 +62,16 @@ describe('DUST contention behind a ProviderFailedError', () => {
     expect(txFailed('claim', raw).causes).toEqual([]);
   });
 });
+
+describe('the node error code on the cause chain', () => {
+  it('txFailed reads it from the cause chain, as a real submission delivers it (devnet, 2026-12-16)', async () => {
+    // The shape seen on the devnet: the outer error is redacted; the wallet's rethrown error and the RpcError carry the code.
+    const rpc = new Error('RpcError: 1010: Invalid Transaction: Custom error: 104');
+    const wallet = new Error('(FiberFailure) SubmissionError: Transaction submission error (node: Custom error: 104)', { cause: rpc });
+    const outer = new Error("submitTx rejected the transaction (circuit 'claim'). The provider's own failure is on `cause`", { cause: wallet });
+    const { causeChainCode } = await import('../src/channel-ops.js');
+    expect(causeChainCode(outer)).toBe(104);
+    expect(txFailed('claim', outer).nodeError).toBe(104);
+    expect(txFailed('claim', new Error('plain', { cause: new Error('no code here') })).nodeError).toBeNull();
+  });
+});
