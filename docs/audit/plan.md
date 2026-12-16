@@ -158,7 +158,10 @@ pays it. The spec v0.5 wording:
   submit `finalizeExit`, which pays only the committed refund destination."
 - *Lifecycle*, step 5: "The resource server submits `closeByPayee` with its latest voucher. The unused funds are
   refund-pending until `finalizeExit`. The funder SHOULD submit `finalizeExit` after a close that leaves a
-  remainder; the resource server MAY." (Revised 2026-12-16 after the review of 42eec3e: the refund is the funder's,
+  remainder; the resource server MAY. A resource server that does MAY submit it right after its close, without
+  waiting for the funder: if the funder's lands first, the resource server's is refused at submission and costs no
+  fee." (Devnet, 2026-12-16, item 5: the losing `finalizeExit` was rejected by the node, never included, and paid
+  0 DUST.) (Revised 2026-12-16 after the review of 42eec3e: the refund is the funder's,
   and a resource server that submits it pays for it.) No bundling (devnet, 2026-12-16; below): "`closeByPayee` and
   `finalizeExit` are separate transactions. A party MUST NOT submit `finalizeExit` in the same transaction as
   `closeByPayee`: a failing `finalizeExit` would undo the close."
@@ -186,8 +189,10 @@ Midnight.js 6 deploys every contract with a one-key authority the deployer holds
 - *Facilitator Interface* and *Resource server*: "Before serving or settling a deployment, and before depositing into
   it, a party MUST check that the contract's verifier keys are those of the binding revision it implements, and
   SHOULD check again periodically."
-- Reference implementation (not the spec text): the deployment stays on Midnight.js 6's one-key authority until
-  tooling can deploy without one; the revision check enforces the two rules above.
+- Reference implementation (not the spec text): a frozen deployment (empty committee, threshold 1) is a supported
+  mode for every contract (`MN_DEPLOY_AUTHORITY=frozen`, `packages/chain/src/deploy.ts`; devnet item 7), and the
+  one-key deployment stays the default for now. The revision check refuses threshold 0, reports the authority as
+  frozen, one-key (with a warning) or other, and refuses anything not frozen when `MN_REQUIRE_FROZEN=1`.
 
 **Extra protection, kept:** *Security and Trust*: "In unshielded mode, a resource server SHOULD claim while the
 channel is Open often enough that what it has served but not claimed stays within what it is prepared to lose."

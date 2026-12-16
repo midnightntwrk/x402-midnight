@@ -6,8 +6,9 @@ local devnet from `devnet/compose.yml` (its own Compose project, ports 19944/180
 
 **Layout.**
 - `logs/`: the console output of every run, including failed tries, kept under their own names.
-- `scans/`: the leak-scan and secret-scan outputs, and one summary per item, with every transaction id. The M3
-  report stays in its run folder: gitleaks reads its public `tokenType` fields as API keys.
+- `scans/`: the leak-scan and secret-scan outputs, the M3 report, and one summary per item, with every transaction
+  id. gitleaks reads the M3 report's public `tokenType` fields (the test token's color) as API keys. Those seven
+  findings are listed by exact fingerprint in the repository's `.gitleaksignore`, with no path or pattern exclusion.
 - The raw run folders (indexer dumps, private-state stores) are in `bench/out/` and `m3/out/` (git-ignored).
 - Every transaction id below is on this devnet only.
 
@@ -31,7 +32,7 @@ local devnet from `devnet/compose.yml` (its own Compose project, ports 19944/180
 | M2, unshielded, a, b, c, d, Jubjub and P-256 (`logs/m2.log`) | 1 | 1182 | 24 of 28 checks; 50 transactions. The 4 failures are 2 checks in lifecycle (a) per build, both a harness timing bug (below). The funder's refunds all landed |
 | M2 rerun, lifecycle (a), both builds, with the fix (`logs/m2-rerun-a.log`) | 0 | 426 | 12 of 12 checks; 16 transactions. The close paid only the payee. The funder's own `finalizeExit` refunded `deposited − claimed` in its own transaction: 5 transactions per channel |
 | M3, 200 paid calls per mode, stock `@x402/fetch` and `@x402/express` (`logs/m3.log`) | 1 | 498 | 30 of 31 checks. The failure is a stale harness check: "unshielded: at most 4 on-chain transactions" (below) |
-| M3 rerun with the check updated (`logs/m3-rerun.log`) | 0 | 490 | 31 of 31 checks; 21 transactions. 5 transactions per mode: unshielded 1.647 DUST, shielded 2.784 DUST. Paid round trip p95 14.0 ms (unshielded) and 14.1 ms (shielded). Public observer, shielded: 0 of 32 needles; unshielded positive control 36 hits. Auditor: both modes and the own-payee-secret channel reconstructed with zero discrepancies; all 200 payments per mode verify against the on-chain anchors (`scans/m3-leak-scan.json`) |
+| M3 rerun with the check updated (`logs/m3-rerun.log`) | 0 | 490 | 31 of 31 checks; 21 transactions. 5 transactions per mode: unshielded 1.647 DUST, shielded 2.784 DUST. Paid round trip p95 14.0 ms (unshielded) and 14.1 ms (shielded). Public observer, shielded: 0 of 32 needles; unshielded positive control 36 hits. Auditor: both modes and the own-payee-secret channel reconstructed with zero discrepancies; all 200 payments per mode verify against the on-chain anchors (`scans/m3-*.json`) |
 
 **Harness failures, both fixed in this commit.**
 - **m2 lifecycle (a).** The check read the funder's refund record as soon as the indexer showed the channel Closed. The refund's
@@ -135,7 +136,7 @@ Done in about 10 minutes of the 2-hour box.
 
 ## Filters
 
-`npx tsx bench/src/scan-evidence.ts docs/evidence/devnet-2026-12-16` checked 42 files, 282,022 bytes (and gitleaks found nothing), before
+`npx tsx bench/src/scan-evidence.ts docs/evidence/devnet-2026-12-16` checked 43 files, 319,787 bytes (and gitleaks, with the seven fingerprints in `.gitleaksignore`, found nothing), before
 committing.
 - **Secrets searched:** the harness master, the devnet genesis seed and the four bench seeds, in raw, hex and base64
   forms (SR-09's scanner).

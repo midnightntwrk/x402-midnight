@@ -43,13 +43,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as RT from '@midnight-ntwrk/compact-runtime';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, deriveAddresses, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource,
   ledgerChannelRegistry, registryRevision, ChannelKeyring, ChannelJournal, harnessMaster, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { jubjubScheme, p256Scheme, payeeAuthOf, MANAGED_DIR, type BuildName } from '../../contracts/src/channel.js';
 import { LocalP256Kms } from '../../contracts/src/signers.js';
@@ -125,7 +126,7 @@ async function main() {
 
   // ---- test token ------------------------------------------------------------------
   const token = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'test-token', stateDir: path.join(OUT, '.state-token') });
-  const td: any = await deployContract(token.providers, { compiledContract: token.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+  const td: any = await deployContractWith(token.providers, { compiledContract: token.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   const minted: any = await submitCallTx(token.providers, {
     compiledContract: token.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo',
     args: [2_000_000n * BigInt(BUILDS.length), { bytes: wallet.unshieldedAddress }],
@@ -139,7 +140,7 @@ async function main() {
   // ---- per-build stack -------------------------------------------------------------------
   async function stack(build: BuildName): Promise<Stack> {
     const dep = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, MANAGED_DIR[build]), name: `channel-${build}-deployer`, witnesses, stateDir: path.join(OUT, `.state-${build}-deployer`) });
-    const d: any = await deployContract(dep.providers, { compiledContract: dep.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'deployer', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
+    const d: any = await deployContractWith(dep.providers, { compiledContract: dep.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'deployer', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
     const address: string = d.deployTxData.public.contractAddress;
     log({ event: 'deployed', build, address, txId: d.deployTxData.public.txId });
 

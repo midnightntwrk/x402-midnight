@@ -1,0 +1,4 @@
+00a85dfc890b586da32e76e2c2b517d2410052f316e18108637510dd0b9fcdb5 {"committee":0,"threshold":1,"counter":"0"} frozen
+4e5ee1e010e810114d5c7e1e3fc2d9db3c860e0279b3fbdfa19eed8526d24be0 {"committee":0,"threshold":1,"counter":"0"} frozen
+03f29ec6f76c566f56a0e90354f596eb29cf645d40c7bc363b2a5213e3e1b3c8 {"committee":0,"threshold":1,"counter":"0"} frozen
+c612961c6879229c9a778b69003c7a61babb418f542e2301999d9f519c93e450 {"committee":0,"threshold":1,"counter":"0"} frozen

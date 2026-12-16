@@ -27,6 +27,9 @@ import { jubjubScheme, p256Scheme, payeeAuthOf, type BuildName, type VoucherSche
 import { LocalP256Kms } from '@mn-x402/contracts/signers';
 import { requestHash, type VoucherPayload } from '@mn-x402/sdk';
 import { PolicySigner, PayeeGate, Facilitator, ProvingQueue, UnshieldedSettlement, type AgentPolicy } from '../src/index.js';
+import { setRevisionWarningSink } from '@mn-x402/contracts/verifier-keys';
+// The simulated deployments report Midnight.js 6's one-key authority; its warning is tested in revision-check.test.ts.
+setRevisionWarningSink(() => undefined);
 
 export const secret = (n: number) => new Uint8Array(32).fill(n);
 export const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');

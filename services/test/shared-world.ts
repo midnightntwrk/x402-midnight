@@ -35,6 +35,9 @@ import {
   type FunderSettings, type VendorRef, type FunderBackend, type AgentPolicy, type PlannedSlot, type PayeeConfig,
 } from '../src/index.js';
 import { tmp, secret, hex } from './world.js';
+import { setRevisionWarningSink } from '@mn-x402/contracts/verifier-keys';
+// The simulated deployments report Midnight.js 6's one-key authority; its warning is tested in revision-check.test.ts.
+setRevisionWarningSink(() => undefined);
 
 export type Custody = 'unshielded' | 'shielded';
 export const PRICE = 10n;

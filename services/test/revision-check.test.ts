@@ -21,7 +21,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-  ContractRevisionError, authorityProblems, expectedVerifierKeys, manifestContractOf, verifierKeyMismatches, verifierManifest,
+  ContractRevisionError, authorityProblems, authorityStatus, checkRevision, expectedVerifierKeys, manifestContractOf, setRevisionWarningSink, verifierKeyMismatches, verifierManifest,
 } from '@mn-x402/contracts/verifier-keys';
 import type { SimShieldedChain } from '@mn-x402/chain';
 import { ChannelManager, Facilitator, ProvingQueue, UnshieldedSettlement } from '../src/index.js';
@@ -56,6 +56,16 @@ describe('the manifest', () => {
     ]);
     expect(verifierKeyMismatches(e, { ...e })).toEqual([]);
   });
+  it('reports the authority as frozen, one-key or other', () => {
+    expect(authorityStatus({ committee: 0, threshold: 1, counter: 0n })).toBe('frozen');
+    expect(authorityStatus({ committee: 2, threshold: 3, counter: 1n })).toBe('frozen'); // the threshold can never be reached
+    expect(authorityStatus({ committee: 1, threshold: 1, counter: 0n })).toBe('one-key');
+    expect(authorityStatus({ committee: 3, threshold: 2, counter: 0n })).toBe('other');
+    expect(authorityStatus({ committee: 0, threshold: 0, counter: 0n })).toBe('other'); // and refused below
+    expect(authorityProblems({ committee: 1, threshold: 1, counter: 0n }, true)).toEqual([expect.stringMatching(/is one-key .*requires a frozen deployment/)]);
+    expect(authorityProblems({ committee: 3, threshold: 2, counter: 0n }, true)).toEqual([expect.stringMatching(/is other .*requires a frozen deployment/)]);
+    expect(authorityProblems({ committee: 0, threshold: 1, counter: 0n }, true)).toEqual([]);
+  });
   it('refuses only a maintenance authority open to anyone (threshold 0); one key at threshold 1 is the deployer trust assumption', () => {
     expect(authorityProblems({ committee: 0, threshold: 0, counter: 0n })).toEqual([expect.stringMatching(/threshold 0 .*anyone can replace its verifier keys/)]);
     expect(authorityProblems({ committee: 3, threshold: 0, counter: 2n })).toHaveLength(1);
@@ -70,9 +80,37 @@ describe.each(['jubjub', 'p256'] as const)('revision check, unshielded (%s)', (b
   const mismatch = () => { w.chain.deployed = { verifierKeys: { ...expectedVerifierKeys(manifestContractOf(build)), ...BEFORE_OPTION_A[build] } }; };
 
   it('a contract with this build\'s keys passes at startup and at registration', async () => {
-    await expect(w.gate.verifyRevision()).resolves.toBeUndefined();
+    await expect(w.gate.verifyRevision()).resolves.toMatchObject({ status: 'one-key' });
     const id2 = await w.open(2n, 100n);
     await expect(w.gate.register(id2)).resolves.toBeUndefined();
+  });
+
+  it('the check reports the authority: one-key passes with one warning per contract, frozen passes without one', async () => {
+    const warnings: Array<Record<string, unknown>> = [];
+    setRevisionWarningSink((e) => warnings.push(e));
+    try {
+      await expect(w.gate.verifyRevision()).resolves.toMatchObject({ status: 'one-key', authority: { committee: 1, threshold: 1 } });
+      await w.gate.verifyRevision();
+      expect(warnings).toEqual([expect.objectContaining({ level: 'warning', event: 'contract-maintenance-authority', address: w.chain.contractAddress, status: 'one-key' })]);
+      w.chain.deployed = { authority: { committee: 0, threshold: 1, counter: 0n } };
+      await expect(w.facilitator.verifyRevision()).resolves.toMatchObject({ status: 'frozen' });
+      w.chain.deployed = { authority: { committee: 3, threshold: 2, counter: 0n } };
+      await expect(w.facilitator.verifyRevision()).resolves.toMatchObject({ status: 'other' });
+    } finally { setRevisionWarningSink(() => undefined); }
+  });
+
+  it('require frozen (the setting, or MN_REQUIRE_FROZEN=1) refuses a one-key contract and accepts a frozen one', async () => {
+    const strict = { ...w.chain.revision, requireFrozen: true };
+    await expect(checkRevision(strict)).rejects.toThrow(/maintenance authority is one-key \(committee 1, threshold 1\): this service requires a frozen deployment/);
+    await expect(checkRevision({ ...w.chain.revision, requireFrozen: false })).resolves.toMatchObject({ status: 'one-key' });
+    const prev = process.env.MN_REQUIRE_FROZEN;
+    process.env.MN_REQUIRE_FROZEN = '1';
+    try {
+      await expect(w.gate.verifyRevision()).rejects.toBeInstanceOf(ContractRevisionError); // the default follows the environment
+      w.chain.deployed = { authority: { committee: 0, threshold: 1, counter: 0n } };
+      await expect(w.gate.verifyRevision()).resolves.toMatchObject({ status: 'frozen' });
+      await expect(checkRevision(strict)).resolves.toMatchObject({ status: 'frozen' });
+    } finally { if (prev === undefined) delete process.env.MN_REQUIRE_FROZEN; else process.env.MN_REQUIRE_FROZEN = prev; }
   });
 
   it('a mismatched key (a deployment from before option A) is refused at startup and at registration, with a clear error', async () => {
@@ -105,7 +143,7 @@ describe.each(['jubjub', 'p256'] as const)('revision check, unshielded (%s)', (b
   });
 
   it('startup: the facilitator and the channel manager fail fast with ContractRevisionError; the manager does not start', async () => {
-    await expect(w.facilitator.verifyRevision()).resolves.toBeUndefined();
+    await expect(w.facilitator.verifyRevision()).resolves.toMatchObject({ status: 'one-key' });
     mismatch();
     await expect(w.facilitator.verifyRevision()).rejects.toBeInstanceOf(ContractRevisionError);
     const m = new ChannelManager({ chain: w.state, gate: w.gate, facilitator: w.facilitator, settleThreshold: 1n, settleIntervalMs: 0, idleCloseMs: 0, disputeWindow: () => WINDOW });
@@ -135,7 +173,7 @@ describe.each(['unshielded', 'shielded'] as const)('revision check, funder and s
   };
 
   it('the gate checks the deployed contract, shielded included, read the same way as unshielded', async () => {
-    await expect(w.vendors[0].gate.verifyRevision()).resolves.toBeUndefined();
+    await expect(w.vendors[0].gate.verifyRevision()).resolves.toMatchObject({ status: 'one-key' });
     breakKeys();
     await expect(w.vendors[0].gate.verifyRevision()).rejects.toThrow(/open: deployed .*expected/);
     if (custody === 'shielded') expect((w.chain as SimShieldedChain).revision.contract).toBe('channel-shielded-jubjub');

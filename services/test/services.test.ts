@@ -437,6 +437,34 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       expect(r.kind).toBe('close');
       expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 40n, status: 'RefundPending' }); // the funder's refund is its own (not from the reserve)
     });
+    it('a call refused because it was built on stale state (node 104, "mismatch between expected") is rebuilt and resubmitted, within the cap', async () => {
+      const real = new UnshieldedSettlement(w.anyone, w.payee);
+      const stale = (how: 'code' | 'message' | 'cause') => Object.assign(new Error(how === 'message'
+        ? 'claim: guaranteed execution would fail: mismatch between expected (<[…]>)' : 'claim: submitTx rejected the transaction (circuit \'claim\')'),
+        how === 'code' ? { nodeError: 104 } : how === 'cause' ? { causes: [{ class: 'SubmissionError', message: 'Transaction is invalid and was rejected by the node (node: Custom error: 104)' }] } : {});
+      for (const how of ['code', 'message', 'cause'] as const) {
+        let builds = 0;
+        const s: Settlement = { custody: 'unshielded', settle: async (v) => { builds++; if (builds === 1) throw stale(how); return real.settle(v); }, close: (v) => real.close(v) };
+        const fac = new Facilitator(w.state, s, new ProvingQueue(1), { attempts: 2, delayMs: 1 });
+        const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req);
+        const r = await fac.settle(w.gate.latestVoucher(w.channelId)!);
+        expect(builds, how).toBe(2); // rebuilt: settle runs again, so the call is built from the state the chain now holds
+        expect(r.contentionRetries, how).toBe(1);
+        expect(r.retryReasons?.[0], how).toMatch(/^stale-state: /);
+        await w.state.waitFor(w.channelId, (c) => c?.claimed === v.payload.cumulative, 5_000);
+      }
+      // Bounded: always stale gives up after the cap; another node error is not retried at all.
+      let n = 0;
+      const always: Settlement = { custody: 'unshielded', settle: async () => { n++; throw stale('code'); }, close: (v) => real.close(v) };
+      const v2 = await w.voucherFor(); await w.gate.accept(v2.payload, v2.req);
+      n = 0;
+      await expect(new Facilitator(w.state, always, new ProvingQueue(1), { attempts: 2, delayMs: 1 }).settle(w.gate.latestVoucher(w.channelId)!)).rejects.toThrow(/submitTx rejected/);
+      expect(n).toBe(3);
+      let m = 0;
+      const other: Settlement = { custody: 'unshielded', settle: async () => { m++; throw Object.assign(new Error('claim: rejected'), { nodeError: 170 }); }, close: (v) => real.close(v) };
+      await expect(new Facilitator(w.state, other, new ProvingQueue(1), { attempts: 2, delayMs: 1 }).settle(w.gate.latestVoucher(w.channelId)!)).rejects.toThrow(/rejected/);
+      expect(m).toBe(1);
+    });
     it('DUST contention as midnight-js delivers it (wallet failure only on the sanitized cause) is retried, bounded, and logged', async () => {
       // The form recorded on the local devnet, 2026-11-30 (one DUST coin, two settlements at once).
       const contention = () => txFailed('claim', new ProviderFailedError('balanceTx', 'claim',

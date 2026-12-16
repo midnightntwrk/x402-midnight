@@ -24,7 +24,7 @@
 | T14 | Secrets at rest or in logs: `.env`, private-state stores, record keys, logs | Both | Encrypted at rest, no secrets in logs, no `--verbose` proof server | SR-09 |
 | T15 | Auditor key compromise | Privacy of every channel, permanently | Key held only by the audit viewer; rotation out of scope in version 1 (R8) | Accepted for PoC |
 | T16 | Pre-release or compromised dependency | Both | Pinned lockfile, audited dependencies | SR-11 |
-| T17 | The contract's maintenance authority replaces its circuits after deployment (ledger 9 contract maintenance) | Both: every deposit | Trusted deployer (see *Trust assumption: the deployer* below); revision check refuses another revision's keys and an authority open to anyone | Trust assumption; revision check |
+| T17 | The contract's maintenance authority replaces its circuits after deployment (ledger 9 contract maintenance); a transaction proved for the replaced circuit lands before the services' next check (devnet, item 6(b)) | Both: every deposit | A frozen deployment (no usable authority) removes it; otherwise a trusted deployer (see *Trust assumption: the deployer* below). The revision check limits honest services' exposure (refuses another revision's keys, an authority open to anyone, and, when required, anything not frozen) but does not protect against the deployer | Trust assumption, or frozen deployment; revision check |
 
 ### Trust assumption: the deployer (contract maintenance authority; recorded 2026-12-16)
 
@@ -42,28 +42,59 @@ tokens, each with `signingKey: sampleSigningKey()`. Midnight.js 6 (with compact-
 one-key authority at threshold 1 (`DEFAULT_CMA_THRESHOLD = 1`) from that key, and stores the key in the deployer's
 private-state store (`setSigningKey`, the harness's `.state-*` directory under its ignored `out/` folder, encrypted
 with the private-state password). The holder is whoever ran the harness (the treasury wallet's operator). With that
-key the holder can replace every circuit of that contract. The repository never calls the maintenance functions
-(`submitReplaceVerifierKeyTx`, `submitInsertVerifierKeyTx`, `submitRemoveVerifierKeyTx`, `submitReplaceAuthorityTx`).
+key the holder can replace every circuit of that contract. The services never call the maintenance functions
+(`submitReplaceVerifierKeyTx`, `submitInsertVerifierKeyTx`, `submitRemoveVerifierKeyTx`, `submitReplaceAuthorityTx`);
+only the devnet evidence script does, to show what a key holder can do. Since 2026-12-16 every harness deployment can
+instead be frozen (`MN_DEPLOY_AUTHORITY=frozen`, `packages/chain/src/deploy.ts`; below). One-key stays the default
+for now.
 
-**Why the repository cannot deploy without a usable authority today.** The ledger itself allows it: a deployment is
-well formed whatever its committee (only the counter must be 0), and an authority whose threshold exceeds its
-committee size, for example an empty committee at threshold 1, can never sign an update. But Midnight.js 6 and
-compact-js 6.1.0 offer no option for it: `deployContract` always builds the one-key authority, and
-`submitReplaceAuthorityTx` replaces it only with another single key. Deploying with an empty committee would need a
-deployment built by hand from the ledger API, which no tested tooling does and which has not been tried on the
-devnet. So the deployment is unchanged, and the deployer is trusted (option b).
+**Frozen deployment (supported mode, 2026-12-16).** The ledger allows a contract no one can maintain: a deployment
+is well formed whatever its committee (only the counter must be 0), and an authority whose threshold exceeds its
+committee size, for example an empty committee at threshold 1, can never sign an update. Midnight.js 6 and
+compact-js 6.1.0 offer no option for it (`deployContract` always builds the one-key authority, and
+`submitReplaceAuthorityTx` replaces it only with another single key). So `deployContractWith` builds it by hand.
+- **How it is built:** Midnight.js's deploy-transaction builder makes the contract state. The helper decodes it as a
+  ledger `ContractState`, gives it the empty authority, and deploys it through a `ContractDeploy` built with the ledger
+  API. It then reads the authority back from the chain and fails unless it is committee 0, threshold 1.
+- **Devnet (item 7 of [the 2026-12-16 run](../evidence/devnet-2026-12-16/README.md)):** such a deployment ran open,
+  claim, close and `finalizeExit`, and the node refused both maintenance attempts as `Malformed(KeyNotInCommittee)`.
+- **In process:** `packages/chain/test/deploy.test.ts` checks the same ledger rules.
+
+It is a supported mode for every contract the harnesses deploy (`MN_DEPLOY_AUTHORITY=frozen`). The one-key deployment
+stays the default for now (option b, with frozen available).
 
 **What the services check.** The revision check reads the authority with the verifier keys, through the indexer, in
-both custody modes, and refuses threshold 0. The ledger's own test deploys with an empty committee at threshold 0,
-and then anyone can update the contract with no signature at all (`ledger/tests/maintenance.rs`, `schnorr_validity`).
-A one-key authority is accepted: that is the trust assumption, and the check cannot tell whether its key was
-destroyed. Because the keys are read again at every check (startup, every payee registration, before every funder
-deposit), a replacement made after deployment is refused from the next check on. It is not seen between checks: a
-replaced circuit can run in a transaction landed between two checks.
+both custody modes. It reports the authority's status and acts on it:
 
-**What a funder and a payee must trust.** That the deployer (the maintenance authority's key holder) does not
-replace the circuits, or that they deploy the contract themselves. A deployment for real value should be made by a
-party both sides trust, or with no usable authority once tooling supports it (spec v0.5 list, *audit/plan.md*).
+| Status | Meaning | The check |
+|---|---|---|
+| `frozen` | threshold above the committee size | passes |
+| `one-key` | one key at threshold 1 | passes, with one warning-level log per contract |
+| `other` | any other authority | passes |
+| (any status) | threshold 0 | refused: anyone can update the contract with no signature (the ledger's own test, `ledger/tests/maintenance.rs`, `schnorr_validity`) |
+
+A setting that requires frozen (`requireFrozen` on a revision source, `requireFrozenDeployment` on the payee gate, or
+`MN_REQUIRE_FROZEN=1`; off by default) refuses anything not frozen. The check cannot tell whether a one-key
+authority's key was destroyed. Because the keys are read again at every check (startup, every payee registration,
+before every funder deposit), a replacement made after deployment is refused from the next check on.
+
+**What the devnet showed (item 6(b), [evidence](../evidence/devnet-2026-12-16/README.md)).** The deployer replaced a
+live channel's `closeByPayee` key with the pre-option-A circuit's.
+- **Before the services' next check:** a close proved for the replaced circuit landed (`006f898e…907a71`). It ran the
+  old payout-plus-refund: one call paid 300 to the payee and 700 to the funder, and closed the channel.
+- **The services' own close:** Midnight.js 6 refused to prove it ("No ZK artifact bundle matches the deployed verifier
+  key"). Midnight.js 6 only refuses the honest party's own stale proofs. It does not stop anyone else's proof for the
+  circuit now deployed.
+- **The next check and the next registration:** both refused.
+
+So the revision check limits honest services' exposure: they stop serving, settling and depositing once they see the
+change. It does not protect against the deployer, whose replaced circuit governs the channel's funds from the moment
+it lands. A frozen deployment removes this risk, because no circuit can be replaced.
+
+**What a funder and a payee must trust.** For a one-key deployment: that the deployer (the maintenance authority's
+key holder) does not replace the circuits, or that they deploy the contract themselves. For a frozen deployment:
+nothing about the deployer, beyond the checked verifier keys. A deployment for real value should be frozen, and a
+party that requires it sets `MN_REQUIRE_FROZEN=1` (spec v0.5 list, *audit/plan.md*).
 
 ### Security requirements (M4)
 
@@ -80,7 +111,7 @@ party both sides trust, or with no usable authority once tooling supports it (sp
 | SR-09 | **Secrets at rest and in logs.** Record keys, channel secrets, funder and payee secrets and the auditor key are encrypted at rest (passphrase- or KMS-wrapped), private-state stores included. A log scan, like the leak scan, finds no known secret in any service or container log. |
 | SR-10 | **Static review.** Run Midnight Expert's Compact security review and verification over every contract build. Record each finding, its severity and the fix or the reason it stands. |
 | SR-11 | **Dependencies.** Lockfile pinned; `npm audit` report in `RESULTS.md`; list of every pre-release package with its pinned version. |
-| SR-12 | Exit-time claim authorization (review M-1, M4.5). claim is refused while a channel is Exiting, in both custody modes; during an exit the payee settles with closeByPayee, which already requires that channel's payee secret. The funder then has no transaction that touches the channel during an exit (claim refused, topUp and startExit need Open, finalizeExit waits for the deadline), so it cannot keep invalidating the payee's settlement. closeByPayee is valid while Open or Exiting, until finalizeExit. **Weakened in contract revision v0.4.0 (option A, 2026-12-15).** In unshielded mode, closeByPayee no longer refunds the funder in the same transaction. It pays only the payee and leaves the remainder RefundPending. finalizeExit then pays it to the committed refund address in a separate transaction, which anyone may submit and which has no deadline from RefundPending. Why: a close that sent both the payout and the refund in one call was capped by the Impact VM's 64-bit add, and the funder could exploit that cap (SR-04c, below). What is weaker is only the funder's side: its refund now needs one more transaction, and the funder is responsible for it: its channel manager (`FunderChannels`) submits `finalizeExit` from the funder's wallet when chain state shows RefundPending, with exponential backoff, an attempt cap and an alert-level log on giving up. The payee does not pay for it by default: a close's settlement covers only the close, and the payee side submits `finalizeExit` only with the opt-in `payeeRefunds`, never from the SR-06 exit reserve or on the exit lane, and never ahead of exit closes (review of 42eec3e, 2026-12-16). A channel can sit in RefundPending indefinitely without loss: RefundPending admits only `finalizeExit`, which anyone may submit and which pays only the committed refund address. Revision check: every service component (payee gate and server, facilitator, channel manager, funder before each deposit) refuses a contract whose verifier keys are not this build's (`contracts/verifier-keys.json`), in both custody modes, so services of this revision never serve a contract from before option A. The payee's guarantee is stronger: its close now lands at any amount up to the ledger's 2^127 − 1. Shielded mode already worked this way. Bundling the close and finalizeExit in one transaction is allowed (MAY) only if a devnet check shows that a failing finalizeExit cannot undo the close (*audit/plan.md*, *Spec v0.5*). No deadline extension (a payee could land stored vouchers one at a time and push the deadline out indefinitely). A payee-secret check inside claim was measured and rejected: it put the unshielded Jubjub claim at 94.1% of k=15. Tests: claim is refused while Exiting in every build and mode; the funder cannot settle during an exit; the payee and a close-grant delegate can, via closeByPayee; a claim-only delegate can claim before an exit but not settle during one; the M-1 griefing scenario fails; SR-06 exit scenarios still lose 0 with closeByPayee as the exit settlement. |
+| SR-12 | Exit-time claim authorization (review M-1, M4.5). claim is refused while a channel is Exiting, in both custody modes; during an exit the payee settles with closeByPayee, which already requires that channel's payee secret. The funder then has no transaction that touches the channel during an exit (claim refused, topUp and startExit need Open, finalizeExit waits for the deadline), so it cannot keep invalidating the payee's settlement. closeByPayee is valid while Open or Exiting, until finalizeExit. **Weakened in contract revision v0.4.0 (option A, 2026-12-15).** In unshielded mode, closeByPayee no longer refunds the funder in the same transaction. It pays only the payee and leaves the remainder RefundPending. finalizeExit then pays it to the committed refund address in a separate transaction, which anyone may submit and which has no deadline from RefundPending. Why: a close that sent both the payout and the refund in one call was capped by the Impact VM's 64-bit add, and the funder could exploit that cap (SR-04c, below). What is weaker is only the funder's side: its refund now needs one more transaction, and the funder is responsible for it: its channel manager (`FunderChannels`) submits `finalizeExit` from the funder's wallet when chain state shows RefundPending, with exponential backoff, an attempt cap and an alert-level log on giving up. The payee does not pay for it by default: a close's settlement covers only the close, and the payee side submits `finalizeExit` only with the opt-in `payeeRefunds`, never from the SR-06 exit reserve or on the exit lane, and never ahead of exit closes (review of 42eec3e, 2026-12-16). A channel can sit in RefundPending indefinitely without loss: RefundPending admits only `finalizeExit`, which anyone may submit and which pays only the committed refund address. Revision check: every service component (payee gate and server, facilitator, channel manager, funder before each deposit) refuses a contract whose verifier keys are not this build's (`contracts/verifier-keys.json`), in both custody modes, so services of this revision never serve a contract from before option A. The payee's guarantee is stronger: its close now lands at any amount up to the ledger's 2^127 − 1. Shielded mode already worked this way. Never bundle: the close and `finalizeExit` are separate transactions. On the devnet a bundle of the two whose `finalizeExit` failed was refused whole by the node ("guaranteed execution would fail"), and the close rolled back (item 4 of [the 2026-12-16 run](../evidence/devnet-2026-12-16/README.md); the circuits have no `kernel.checkpoint()`, so every call is guaranteed-only). The spec v0.5 list says the same (*audit/plan.md*). No deadline extension (a payee could land stored vouchers one at a time and push the deadline out indefinitely). A payee-secret check inside claim was measured and rejected: it put the unshielded Jubjub claim at 94.1% of k=15. Tests: claim is refused while Exiting in every build and mode; the funder cannot settle during an exit; the payee and a close-grant delegate can, via closeByPayee; a claim-only delegate can claim before an exit but not settle during one; the M-1 griefing scenario fails; SR-06 exit scenarios still lose 0 with closeByPayee as the exit settlement. |
 | SR-13 | Point validity (review S-1, M4.5). Reject the identity and small-order points for auditorKey in the constructor and for funderEnc and payeeEnc at open. Tests for each key and each bad point. |
 | SR-14 | Domain separation (review S-3, M4.5). Distinct domain tags on every Poseidon input that lacks one, including channelIdOf, recordBase and record-key derivation. Deployments are throwaway, so changed channel ids and record keys are acceptable. |
 | SR-15 | Refund-key privacy (review L-2, M4.5). Salt refundCommit with a funder-only value so channel-secret holders cannot test refund-key guesses. If finalizeExit cannot absorb it within rule 9, leave the contract as is and rely on the operational rule in rule 5 (a fresh refund key per channel, enforced by the SDK and tested). |

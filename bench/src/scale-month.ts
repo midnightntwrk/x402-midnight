@@ -43,13 +43,14 @@ import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   SimChain, contractProviders, deriveAddresses, networkChannelOps, unshieldedChainState, indexerEventSource, ledgerChannelRegistry,
   type ChainState, type ChannelOps, type ChannelRegistry, type ChainWallet, type TxOutcome,
   registryRevision,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { payeeAuthOf, MANAGED_DIR } from '../../contracts/src/channel.js';
 import { witnesses } from '../../contracts/src/witnesses.js';
@@ -170,7 +171,7 @@ async function devnetBackend(mode: string, wallets: { treasury: ChainWallet; ope
   const { treasury, operator } = wallets;
   const dir = path.join(OUT, mode);
   const T = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: `token-${mode}`, stateDir: path.join(dir, '.state-token') });
-  const td: any = await deployContract(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+  const td: any = await deployContractWith(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   let color = '';
   for (let i = 0; i < mintUtxos; i++) {
     const m: any = await submitCallTx(T.providers, { compiledContract: T.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [10n ** 13n, { bytes: treasury.unshieldedAddress }] } as any);
@@ -178,7 +179,7 @@ async function devnetBackend(mode: string, wallets: { treasury: ChainWallet; ope
   }
   for (let i = 0; i < 60 && !((await treasury.unshieldedBalances())[color] > 0n); i++) await sleep(5_000);
   const D = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: `deployer-${mode}`, witnesses, stateDir: path.join(dir, '.state-deployer') });
-  const d: any = await deployContract(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
+  const d: any = await deployContractWith(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
   const address: string = d.deployTxData.public.contractAddress;
   log({ event: 'deployed', mode, address, color });
   const pdp = indexerPublicDataProvider(treasury.config.indexerHttp, treasury.config.indexerWs);

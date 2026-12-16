@@ -38,7 +38,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as RT from '@midnight-ntwrk/compact-runtime';
 import {
-  deployContract, submitCallTx, withContractScopedTransaction, submitInsertVerifierKeyTx, submitRemoveVerifierKeyTx, submitReplaceAuthorityTx,
+  submitCallTx, withContractScopedTransaction, submitInsertVerifierKeyTx, submitRemoveVerifierKeyTx, submitReplaceAuthorityTx,
 } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
@@ -46,6 +46,7 @@ import {
   contractProviders, deriveAddresses, networkChannelOps, ledgerChannelRegistry, registryRevision, readDeployment, onSubmitted,
   unshieldedOutputsOf, asLedgerTx, unshieldedChainState, indexerEventSource, shieldedChainState, indexerShieldedAccess, shieldedRegistry,
   type ChainWallet, type ChannelOps, type TxOutcome,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { jubjubScheme, p256Scheme, payeeAuthOf, MANAGED_DIR, type BuildName, type VoucherScheme } from '../../contracts/src/channel.js';
 import { LocalP256Kms } from '../../contracts/src/signers.js';
@@ -100,7 +101,7 @@ async function setupToken(mints: number) {
   wallet = await benchWallet(BENCH_SEEDS.treasury, 4, (e) => log({ event: 'bench-wallet', ...e }));
   pdp = indexerPublicDataProvider(wallet.config.indexerHttp, wallet.config.indexerWs);
   const token = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'items-token', stateDir: path.join(OUT, '.state-token') });
-  const td: any = await deployContract(token.providers, { compiledContract: token.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+  const td: any = await deployContractWith(token.providers, { compiledContract: token.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   const tokenAddress = td.deployTxData.public.contractAddress;
   const txs: string[] = [];
   for (let i = 0; i < mints; i++) {
@@ -122,9 +123,9 @@ interface Stack {
   registry: ReturnType<typeof ledgerChannelRegistry>;
 }
 
-async function deployStack(build: BuildName, src = CONTRACTS, tag: string = build): Promise<Stack> {
+async function deployStack(build: BuildName, src = CONTRACTS, tag: string = build, authority?: 'one-key' | 'frozen'): Promise<Stack> {
   const deployer = await contractProviders({ wallet, managedDir: path.join(src, MANAGED_DIR[build]), name: `items-${tag}-deployer`, witnesses, stateDir: path.join(OUT, `.state-${tag}-deployer`) });
-  const d: any = await deployContract(deployer.providers, { compiledContract: deployer.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
+  const d: any = await deployContractWith(deployer.providers, { compiledContract: deployer.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any, authority);
   const address = d.deployTxData.public.contractAddress;
   const funderSecret = randomBytes(32), payeeSecret = randomBytes(32);
   const ops = (party: object, name: string) => networkChannelOps({ wallet, build, contractsSrc: src, contractAddress: address, party, partyName: `${tag}-${name}`, stateDir: path.join(OUT, `.state-${tag}-${name}`) });
@@ -333,7 +334,7 @@ async function revision(preASrc: string, shielded0361Managed: string) {
     }
   };
   // (a) unshielded: a pre-option-A deployment (its keys are the 0.36.1 build's; docs/verifier-keys-v0.4.0.md).
-  const old = await deployStack('jubjub', preASrc, 'jubjub-preA');
+  const old = await deployStack('jubjub', preASrc, 'jubjub-preA', 'one-key');
   const oldId = await openChannel(old, 1_000n);
   const st = unshieldedChainState(old.address, indexerEventSource(pdp, old.address)); await st.ready();
   const gate = new PayeeGate({ build: 'jubjub', network: NETWORK_IDS.local, contractAddress: old.address, asset: color, payTo: hex(old.payeeAddr), payeeAuth: hex(payeeAuthOf(old.payeeSecret)), price: 10n, withdrawDelay: WINDOW, profile: 'non-conformant-drill', maxTimeoutSeconds: 30, dataDir: path.join(OUT, 'gate-old') }, st, old.registry);
@@ -359,7 +360,7 @@ async function revision(preASrc: string, shielded0361Managed: string) {
   const { shieldedWitnesses, encKeypair } = await import('../../contracts/src/shielded.js') as any;
   const sdp = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, 'managed/channel-shielded-jubjub'), name: 'items-shielded', witnesses: shieldedWitnesses, stateDir: path.join(OUT, '.state-shielded') });
   const auditor = encKeypair();
-  const sd: any = await deployContract(sdp.providers, { compiledContract: sdp.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [randomBytes(32), auditor.pk] } as any);
+  const sd: any = await deployContractWith(sdp.providers, { compiledContract: sdp.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [randomBytes(32), auditor.pk] } as any, 'one-key');
   const saddr = sd.deployTxData.public.contractAddress;
   log({ event: 'deployed', build: 'channel-shielded-jubjub', address: saddr, txId: sd.deployTxData.public.txId });
   const access = indexerShieldedAccess(pdp, wallet.config.indexerHttp, saddr);
@@ -382,7 +383,7 @@ async function revision(preASrc: string, shielded0361Managed: string) {
   };
 
   // (b) a live option-A channel; the maintenance authority replaces closeByPayee's key with the pre-option-A one.
-  const live = await deployStack('jubjub', CONTRACTS, 'jubjub-live');
+  const live = await deployStack('jubjub', CONTRACTS, 'jubjub-live', 'one-key'); // the maintenance authority is exercised below
   const lid = await openChannel(live, 1_000n);
   const lst = unshieldedChainState(live.address, indexerEventSource(pdp, live.address)); await lst.ready();
   const lgate = new PayeeGate({ build: 'jubjub', network: NETWORK_IDS.local, contractAddress: live.address, asset: color, payTo: hex(live.payeeAddr), payeeAuth: hex(payeeAuthOf(live.payeeSecret)), price: 10n, withdrawDelay: WINDOW, profile: 'non-conformant-drill', maxTimeoutSeconds: 30, dataDir: path.join(OUT, 'gate-live') }, lst, live.registry);
@@ -414,31 +415,12 @@ async function revision(preASrc: string, shielded0361Managed: string) {
 }
 
 async function cmaEmpty() {
-  // A deployment whose maintenance authority has no committee and threshold 1: built with Midnight.js's deploy-tx
-  // builder, then the authority swapped before sealing. See the README for what happened.
-  const C = await import('@midnightntwrk/midnight-js-contracts') as any;
-  const L = await import('@midnightntwrk/ledger-v9') as any;
+  // A frozen deployment (empty committee, threshold 1) through the shared builder (packages/chain/src/deploy.ts).
   const cp = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: 'items-cma-empty', witnesses, stateDir: path.join(OUT, '.state-cma-empty') });
-  const unproven: any = await C.createUnprovenDeployTx(cp.providers, { compiledContract: cp.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] });
-  log({ event: 'cma-unproven', keys: Object.keys(unproven.public ?? {}), privateKeys: Object.keys(unproven.private ?? {}) });
-  const state = L.ContractState.deserialize(unproven.public.initialContractState.serialize());
-  log({ event: 'cma-original', committee: state.maintenanceAuthority.committee.length, threshold: state.maintenanceAuthority.threshold });
-  state.maintenanceAuthority = new L.ContractMaintenanceAuthority([], 1, 0n);
-  const deploy = new L.ContractDeploy(state);
-  const ttl = new Date(Date.now() + 10 * 60_000);
-  const intent = L.Intent.new(ttl).addDeploy(deploy);
-  const tx = L.Transaction.fromParts(wallet.config.networkId, undefined, undefined, intent);
-  const address = deploy.address;
-  log({ event: 'cma-built', address, authority: { committee: state.maintenanceAuthority.committee.length, threshold: state.maintenanceAuthority.threshold } });
-  const r = await tracked('cma-empty deploy', async () => {
-    const T = await import('@midnightntwrk/midnight-js-types') as any;
-    const proven = await cp.providers.proofProvider.proveTx(T.LedgerTransaction.seal('v9', 'Unproven', tx));
-    const balanced = await cp.providers.walletProvider.balanceTx(proven);
-    const txId = await cp.providers.midnightProvider.submitTx(balanced);
-    return { txId };
-  });
-  log({ event: 'cma-submit', ok: r.ok, ...(r.ok ? r.value : { error: r.error, causes: r.causes }) });
-  summary = { address, submit: r.ok ? r.value : { error: r.error } };
+  const r = await tracked('cma-empty deploy', () => deployContractWith(cp.providers, { compiledContract: cp.compiledContract, privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] }, 'frozen'));
+  const address = r.ok ? r.value.deployTxData.public.contractAddress : '';
+  log({ event: 'cma-submit', ok: r.ok, ...(r.ok ? { txId: r.value.deployTxData.public.txId, address, authority: r.value.onChain.authority } : { error: r.error, causes: r.causes }) });
+  summary = { address, submit: r.ok ? { txId: r.value.deployTxData.public.txId } : { error: r.error } };
   if (!r.ok) return;
   for (let i = 0; i < 30 && !(await readDeployment(pdp, address)); i++) await sleep(3_000);
   const dep = await readDeployment(pdp, address);
@@ -448,7 +430,7 @@ async function cmaEmpty() {
     const funderSecret = randomBytes(32), payeeSecret = randomBytes(32);
     const ops = (party: object, name: string) => networkChannelOps({ wallet, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: address, party, partyName: `cma-${name}`, stateDir: path.join(OUT, `.state-cma-${name}`) });
     const scheme = jubjubScheme(RT.sampleJubjubSchnorrSk());
-    return { build: 'jubjub' as BuildName, src: CONTRACTS, address, deployTx: (r as any).value.txId, deployer: cp, scheme, voucherKey: await scheme.voucherKey(), funder: await ops({ funderSecret }, 'funder'), payee: await ops({ payeeSecret }, 'payee'), anyone: await ops({}, 'anyone'), payeeSecret, funderSecret,
+    return { build: 'jubjub' as BuildName, src: CONTRACTS, address, deployTx: (r as any).value.deployTxData.public.txId, deployer: cp, scheme, voucherKey: await scheme.voucherKey(), funder: await ops({ funderSecret }, 'funder'), payee: await ops({ payeeSecret }, 'payee'), anyone: await ops({}, 'anyone'), payeeSecret, funderSecret,
       payeeAddr: deriveAddresses(randomBytes(32).toString('hex'), wallet.config.networkId).unshieldedAddress, refundAddr: deriveAddresses(randomBytes(32).toString('hex'), wallet.config.networkId).unshieldedAddress, registry: ledgerChannelRegistry(pdp, 'jubjub', address) };
   })()) };
   const id = await openChannel(s, 1_000n);

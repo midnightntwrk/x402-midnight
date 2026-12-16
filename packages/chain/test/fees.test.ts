@@ -78,6 +78,16 @@ describe('fee policy', () => {
     expect(seen.every((x) => x.startsWith('tx-'))).toBe(true);
   });
 
+  it('carries the node error code into the message of the error it rethrows (a 104 read only from the error chain)', async () => {
+    const deep = Object.assign(new Error('Transaction is invalid and was rejected by the node'), { data: { rpc: '1010: Invalid Transaction: Custom error: 104' } });
+    const core = retryingCore(live, [], async () => fake({}), async () => { throw deep; });
+    const e: any = await core.submitTx(await core.balanceTx(unbound())).catch((x) => x);
+    expect(e.message).toBe('Transaction is invalid and was rejected by the node (node: Custom error: 104)');
+    expect(e.cause).toBe(deep);
+    const plain = retryingCore(live, [], async () => fake({}), async () => { throw new Error('Custom error: 170'); });
+    await expect(plain.submitTx(await plain.balanceTx(unbound()))).rejects.toThrow(/^Custom error: 170$/); // already carried: unchanged
+  });
+
   it('does not retry other errors, and gives up after MAX_ATTEMPTS', async () => {
     const other = retryingCore(live, [], async () => fake({}), async () => { throw new Error('Custom error: 170'); });
     await expect(other.submitTx(await other.balanceTx(unbound()))).rejects.toThrow('170');

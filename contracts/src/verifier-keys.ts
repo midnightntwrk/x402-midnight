@@ -23,9 +23,12 @@
  * Maintenance authority (ledger 9): a contract's authority (a committee of signature keys and a threshold) can insert,
  * remove and replace verifier keys and replace itself, so it can change every circuit after deployment. Midnight.js 6
  * deploys every contract with a one-key authority at threshold 1, the key held by the deployer
- * (docs/audit/threat-model-and-coverage.md, *Trust assumption: the deployer*). The check reads the authority and
- * refuses threshold 0, which lets anyone update the contract with no signature at all. A one-key authority is the
- * trust assumption, not a mismatch; the keys are re-read at every check, so a replaced key is caught.
+ * (docs/audit/threat-model-and-coverage.md, *Trust assumption: the deployer*); the harnesses can instead deploy it
+ * frozen (`MN_DEPLOY_AUTHORITY=frozen`, packages/chain/src/deploy.ts): an empty committee at threshold 1, which no one
+ * can ever sign for. The check reads the authority and reports it as 'frozen' (threshold above the committee size),
+ * 'one-key' or 'other'. It refuses threshold 0, which lets anyone update the contract with no signature at all. A
+ * one-key authority passes with a warning (the trust assumption) unless the caller requires frozen
+ * (`requireFrozen`, or `MN_REQUIRE_FROZEN=1`). The keys are re-read at every check, so a replaced key is caught.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -68,12 +71,38 @@ export interface RevisionSource {
   readonly contract: ManifestContract;
   readonly address: string;
   deployment(): Promise<DeployedContract | undefined>;
+  /** Refuse anything but a frozen deployment (default: `MN_REQUIRE_FROZEN=1`, otherwise off). */
+  readonly requireFrozen?: boolean;
 }
 
-/** The authority problems the check refuses (threshold 0: anyone can update the contract with no signature). */
-export function authorityProblems(a: DeployedContract['authority']): string[] {
-  return a.threshold === 0 ? [`maintenance authority threshold 0 (committee of ${a.committee}): anyone can replace its verifier keys`] : [];
+/**
+ * The maintenance authority's status:
+ *   'frozen'   threshold above the committee size: no update can ever reach the threshold (no one can change a circuit);
+ *   'one-key'  one key at threshold 1 (Midnight.js 6's default): its holder can replace every circuit;
+ *   'other'    any other committee, including threshold 0 (which the check refuses).
+ */
+export type AuthorityStatus = 'frozen' | 'one-key' | 'other';
+export function authorityStatus(a: DeployedContract['authority']): AuthorityStatus {
+  if (a.threshold > a.committee) return 'frozen';
+  if (a.committee === 1 && a.threshold === 1) return 'one-key';
+  return 'other';
 }
+
+/** The authority problems the check refuses: threshold 0 (anyone can update the contract with no signature), and anything not frozen when frozen is required. */
+export function authorityProblems(a: DeployedContract['authority'], requireFrozen = false): string[] {
+  if (a.threshold === 0) return [`maintenance authority threshold 0 (committee of ${a.committee}): anyone can replace its verifier keys`];
+  const status = authorityStatus(a);
+  if (requireFrozen && status !== 'frozen') return [`maintenance authority is ${status} (committee ${a.committee}, threshold ${a.threshold}): this service requires a frozen deployment`];
+  return [];
+}
+
+/** Whether frozen deployments are required by default (`MN_REQUIRE_FROZEN=1`). */
+export const requireFrozenDefault = () => /^(1|true|yes)$/i.test(process.env.MN_REQUIRE_FROZEN ?? '');
+
+/** Where the revision check's warnings go (a one-key authority). Default: one JSON line on stderr per contract. */
+let warnSink: (e: Record<string, unknown>) => void = (e) => console.warn(JSON.stringify(e));
+const warned = new Set<string>();
+export function setRevisionWarningSink(f: (e: Record<string, unknown>) => void) { warnSink = f; warned.clear(); }
 
 /** Each circuit whose deployed key differs from the expected one, is missing, or is not expected. Empty: same revision. */
 export function verifierKeyMismatches(expected: VerifierKeyHashes, deployed: VerifierKeyHashes): string[] {
@@ -95,16 +124,31 @@ export class ContractRevisionError extends Error {
   }
 }
 
-/** Throws ContractRevisionError unless the deployed verifier keys are exactly this build's and the authority is not open to anyone. */
-export function assertContractRevision(contract: ManifestContract, contractAddress: string, deployed: DeployedContract) {
-  const m = [...verifierKeyMismatches(expectedVerifierKeys(contract), deployed.verifierKeys), ...authorityProblems(deployed.authority)];
+/**
+ * Throws ContractRevisionError unless the deployed verifier keys are exactly this build's and the authority is
+ * acceptable (never threshold 0; frozen when `requireFrozen`). Returns the authority's status.
+ */
+export function assertContractRevision(contract: ManifestContract, contractAddress: string, deployed: DeployedContract, requireFrozen = false): AuthorityStatus {
+  const m = [...verifierKeyMismatches(expectedVerifierKeys(contract), deployed.verifierKeys), ...authorityProblems(deployed.authority, requireFrozen)];
   if (m.length) throw new ContractRevisionError(contractAddress, contract, m);
+  return authorityStatus(deployed.authority);
 }
 
-/** Reads the deployment and checks it; a contract that cannot be found fails too. Fail fast at startup and before writes. */
-export async function checkRevision(src: RevisionSource): Promise<DeployedContract> {
+/** What a passed check found: the deployment and its authority's status (callers may require 'frozen'). */
+export interface RevisionResult extends DeployedContract { readonly status: AuthorityStatus }
+
+/**
+ * Reads the deployment and checks it; a contract that cannot be found fails too. Fail fast at startup and before
+ * writes. A one-key authority passes with a warning (once per contract): its holder can replace every circuit.
+ */
+export async function checkRevision(src: RevisionSource): Promise<RevisionResult> {
   const d = await src.deployment();
   if (!d) throw new ContractRevisionError(src.address, src.contract, ['contract not found: cannot read its verifier keys']);
-  assertContractRevision(src.contract, src.address, d);
-  return d;
+  const status = assertContractRevision(src.contract, src.address, d, src.requireFrozen ?? requireFrozenDefault());
+  if (status !== 'frozen' && !warned.has(src.address)) {
+    warned.add(src.address);
+    warnSink({ level: 'warning', event: 'contract-maintenance-authority', contract: src.contract, address: src.address, status, committee: d.authority.committee, threshold: d.authority.threshold,
+      note: 'the maintenance authority can replace this contract\'s circuits; deploy frozen (MN_DEPLOY_AUTHORITY=frozen) or require it (MN_REQUIRE_FROZEN=1)' });
+  }
+  return { ...d, status };
 }

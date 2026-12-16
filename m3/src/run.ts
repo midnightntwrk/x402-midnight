@@ -43,7 +43,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
@@ -56,6 +56,7 @@ import {
   openWallet, contractProviders, networkChannelOps, networkShieldedOps, unshieldedChainState, shieldedChainState, indexerEventSource,
   indexerShieldedAccess, ledgerChannelRegistry, registryRevision, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
   coinLookupMisses, shieldedReceivedBy, channelFunderSecret, ChannelKeyring, ChannelJournal, harnessMaster, type ChainWallet, type NetworkName, type CoinKey, type TxOutcome,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { jubjubScheme, payeeAuthOf, funderAuthOf, MANAGED_DIR } from '@mn-x402/contracts/channel';
 import { witnesses } from '@mn-x402/contracts/witnesses';
@@ -159,11 +160,11 @@ async function main() {
 
   // ---- treasury: test tokens and the two channel contracts ----
   const UT = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'utoken', stateDir: st('utoken') });
-  const utd: any = await retryDust(() => deployContract(UT.providers, { compiledContract: UT.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
+  const utd: any = await retryDust(() => deployContractWith(UT.providers, { compiledContract: UT.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
   const um: any = await retryDust(() => submitCallTx(UT.providers, { compiledContract: UT.compiledContract, contractAddress: utd.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [2n * DEPOSIT, { bytes: treasury.unshieldedAddress }] } as any));
   const colorU = hex(um.private.result);
   const ST = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/shielded-test-token'), name: 'stoken', stateDir: st('stoken') });
-  const std: any = await retryDust(() => deployContract(ST.providers, { compiledContract: ST.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
+  const std: any = await retryDust(() => deployContractWith(ST.providers, { compiledContract: ST.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
   const sm: any = await retryDust(() => submitCallTx(ST.providers, { compiledContract: ST.compiledContract, contractAddress: std.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [2n * DEPOSIT, randomBytes(32), { bytes: TREASURY_KEY.bytes }] } as any));
   const colorSBytes: Uint8Array = sm.private.result.color;
   const colorS = hex(colorSBytes);
@@ -176,9 +177,9 @@ async function main() {
 
   const auditor = encKeypair(); // the auditor's own keypair: only the public key goes into the deployment
   const UD = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: 'udeploy', witnesses, stateDir: st('udeploy') });
-  const ud: any = await retryDust(() => deployContract(UD.providers, { compiledContract: UD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(colorU, 'hex')] } as any));
+  const ud: any = await retryDust(() => deployContractWith(UD.providers, { compiledContract: UD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(colorU, 'hex')] } as any));
   const SD = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, SHIELDED_MANAGED_DIR), name: 'sdeploy', witnesses: shieldedWitnesses, stateDir: st('sdeploy') });
-  const sd: any = await retryDust(() => deployContract(SD.providers, { compiledContract: SD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorSBytes, auditor.pk] } as any));
+  const sd: any = await retryDust(() => deployContractWith(SD.providers, { compiledContract: SD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorSBytes, auditor.pk] } as any));
   const addr: Record<Custody, string> = { unshielded: ud.deployTxData.public.contractAddress, shielded: sd.deployTxData.public.contractAddress };
   log({ event: 'deployed', ...addr, colorU, colorS });
 

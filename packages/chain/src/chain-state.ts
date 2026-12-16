@@ -335,7 +335,7 @@ export async function readDeployment(publicDataProvider: any, contractAddress: s
 }
 
 /** A revision source over a registry (its `deployment`), for a component that serves `contract` at `address`. */
-export const registryRevision = (registry: ChannelRegistry, contract: ManifestContract, address: string): RevisionSource => ({ contract, address, deployment: () => registry.deployment() });
+export const registryRevision = (registry: ChannelRegistry, contract: ManifestContract, address: string, o: { requireFrozen?: boolean } = {}): RevisionSource => ({ contract, address, deployment: () => registry.deployment(), ...o });
 
 /** Registry over a contract's public ledger (one query per call). */
 export function ledgerChannelRegistry(publicDataProvider: any, build: BuildName, contractAddress: string): ChannelRegistry {

@@ -53,7 +53,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ChainState, ChannelRegistry } from '@mn-x402/chain';
 import type { BuildName } from '@mn-x402/contracts/channel';
-import { checkRevision, manifestContractOf, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
+import { checkRevision, manifestContractOf, type RevisionResult, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import {
   SCHEME, X402_VERSION, HEADER_PAYMENT, HEADER_PAYMENT_RESPONSE, HEADER_AGENT_ID, decodeEnvelope, decodePayload, requestHash, requestHashV2, requestHashServerId, bodyHash,
   nextReceiptHead, voucherVerifier, keyToWire, isAgentId, requestHashFromFacts, payToWire, payToHex, voucherSchemeOf, checkWithdrawDelay, keyToWireHex,
@@ -97,6 +97,8 @@ export interface PayeeConfig {
   readonly reorderWaitMs?: number;
   /** Largest response replayed to a retry from the cache (bytes; default 1 MiB). Larger ones may be re-served once. */
   readonly retryCacheBytes?: number;
+  /** Refuse a contract that is not frozen (maintenance authority that can never sign). Default: `MN_REQUIRE_FROZEN=1`, else off. */
+  readonly requireFrozenDeployment?: boolean;
   /** Receipt timestamps (default wall clock); the scale bench runs a simulated month. */
   readonly now?: () => number;
 }
@@ -254,17 +256,21 @@ export class PayeeGate {
 
   /** Where this gate's revision check reads the deployed contract (its registry). */
   get revisionSource(): RevisionSource {
-    return { contract: manifestContractOf(this.cfg.build, this.custody), address: this.cfg.contractAddress, deployment: () => this.registry.deployment() };
+    return {
+      contract: manifestContractOf(this.cfg.build, this.custody), address: this.cfg.contractAddress, deployment: () => this.registry.deployment(),
+      ...(this.cfg.requireFrozenDeployment !== undefined ? { requireFrozen: this.cfg.requireFrozenDeployment } : {}),
+    };
   }
 
   /**
    * Revision check, at service startup and at every registration, in both custody modes: the deployed contract's
    * verifier keys must be exactly this build's (contracts/verifier-keys.json), and its maintenance authority must not
-   * be open to anyone (threshold 0). A contract of another revision runs other circuits (before option A, a payee
-   * close also paid the refund), so its channels are refused with ContractRevisionError. Not cached: the maintenance
-   * authority can replace verifier keys after deployment.
+   * be open to anyone (threshold 0), nor anything but frozen when `requireFrozenDeployment` is set. A contract of
+   * another revision runs other circuits (before option A, a payee close also paid the refund), so its channels are
+   * refused with ContractRevisionError. Not cached: the maintenance authority can replace verifier keys after
+   * deployment. Returns the authority's status ('frozen', 'one-key' (logged as a warning) or 'other').
    */
-  async verifyRevision(): Promise<void> { await checkRevision(this.revisionSource); }
+  async verifyRevision(): Promise<RevisionResult> { return checkRevision(this.revisionSource); }
 
   get maxTimeoutSeconds() { return this.cfg.maxTimeoutSeconds ?? 300; }
   get custody() { return this.cfg.custody ?? 'unshielded'; }

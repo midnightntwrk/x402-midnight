@@ -161,7 +161,7 @@ export class ChannelManager {
   /** Service startup: the revision check of the contract this manager settles on (its gate's), then `start`. */
   async verifyAndStart(tickMs = 1_000) { await this.verifyRevision(); this.start(tickMs); }
   /** The revision check of this manager's contract (PayeeGate.verifyRevision); throws ContractRevisionError. */
-  verifyRevision(): Promise<void> { return this.o.gate.verifyRevision(); }
+  verifyRevision() { return this.o.gate.verifyRevision(); }
 
   stop() { this.unsub?.(); if (this.timer) clearInterval(this.timer); }
 

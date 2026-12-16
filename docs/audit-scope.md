@@ -220,12 +220,29 @@ harnesses (`bench/`, `m3/`) use it. It is Tier 3 as code, and its construction i
   before every open and top-up. Both custody modes: the shielded contract's keys are read through the indexer like
   the unshielded ones. A mismatch fails fast with `ContractRevisionError`. Check that the check is never cached and
   that a component without a revision source fails rather than passes.
-- **Trust assumption: the deployer (contract maintenance authority).** Every deployment (both unshielded builds, the
-  shielded build, the test tokens; devnet and Preprod) has a one-key, threshold-1 maintenance authority from
-  Midnight.js 6, whose key the deployer holds; that key can replace every circuit. Midnight.js 6 cannot deploy
-  without one. In scope: whether the trust assumption is stated correctly, whether the revision check's authority
-  rule (refuse threshold 0) is right, and the window between two checks
+- **Trust assumption: the deployer (contract maintenance authority).** A one-key deployment (Midnight.js 6's default,
+  still the harnesses' default) has a one-key, threshold-1 maintenance authority whose key the deployer holds. That key
+  can replace every circuit. On the devnet a close proved for a replaced circuit landed before the services' next check
+  (item 6(b) of [evidence/devnet-2026-12-16](evidence/devnet-2026-12-16/README.md)). In scope: whether the trust
+  assumption is stated correctly, the revision check's authority rules, and the window between two checks
   ([audit/threat-model-and-coverage.md](audit/threat-model-and-coverage.md), *Trust assumption: the deployer*).
+- **Frozen deployment (security-critical): `packages/chain/src/deploy.ts`, `deployContractWith`.** It hand-builds a
+  deployment that Midnight.js 6 cannot. Midnight.js's deploy-transaction builder makes the contract state. The helper
+  decodes it as a ledger `ContractState`, replaces the authority with an empty committee at threshold 1, and deploys
+  it through a `ContractDeploy`/`Intent`/`Transaction` built with `@midnightntwrk/ledger-v9`. The providers prove,
+  balance and submit it. It then reads the authority back from the chain and fails unless it is committee 0,
+  threshold 1. It applies to every contract the harnesses deploy, and `MN_DEPLOY_AUTHORITY` selects it (one-key by
+  default). Check:
+  - that the deployed state is exactly the constructor's apart from the authority (the same verifier keys, data and
+    balance; the address is derived from it);
+  - that no coin a constructor creates can be lost (the builder refuses constructors that create coins);
+  - that the private-state write matches `deployContract`'s;
+  - that the read-back check cannot pass for a usable authority;
+  - the revision check's status rules: `frozen` when threshold > committee, `one-key`, `other`; threshold 0 refused;
+    `requireFrozen` / `MN_REQUIRE_FROZEN`.
+
+  Tests: `packages/chain/test/deploy.test.ts` (the ledger refuses every maintenance update on a frozen contract), and
+  `services/test/revision-check.test.ts`. On the devnet: item 7 (`Malformed(KeyNotInCommittee)`).
 
 ### Amount width (explicit item)
 

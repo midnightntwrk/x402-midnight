@@ -147,6 +147,24 @@ export function deriveAddresses(seed: string, networkId: string) {
  * A rejection that proves the transaction did not land (the node refused it), as opposed to a lost connection, after
  * which it may still land. Only the first kind releases the wallet's reservation of the coins it spends.
  */
+/**
+ * The node's error code on the error a caller sees. The code is readable here (the submission error's own chain) but
+ * midnight-js re-wraps the error, so it is put into the message, which survives the wrapping: a caller then tells a
+ * transcript mismatch (104, a call built on stale state: retryable) from other refusals. Unchanged when the message
+ * already carries it.
+ */
+export function withNodeCode(e: unknown, code: number | null): unknown {
+  if (code === null) return e;
+  const m = String((e as any)?.message ?? e);
+  if (/Custom error: \d+/.test(m)) return e;
+  const w = new Error(`${m} (node: Custom error: ${code})`, { cause: e });
+  w.name = (e as any)?.name ?? 'Error';
+  return w;
+}
+
+/** Node error 104 (InvalidError::Transcript): "guaranteed execution would fail: mismatch between expected …". */
+export const TRANSCRIPT_MISMATCH = 104;
+
 export function definiteRejection(e: unknown): boolean {
   const msg = `${(e as any)?.message ?? ''} ${String(e)}`;
   if (/disconnected from|ECONNRESET|socket hang up|timed out|timeout|fetch failed/i.test(msg)) return false;
@@ -214,7 +232,7 @@ export function retryingCore(
         if (!info || code !== BALANCE_CHECK_OVERSPEND || info.attempt >= MAX_ATTEMPTS) {
           if (info) feeLog.push({ attempt: info.attempt, overheadSpeck: info.overheadSpeck, provenFeeSpeck: info.est.provenFeeSpeck, erasedFeeSpeck: info.est.erasedFeeSpeck, outcome: 'failed' });
           if (definiteRejection(e)) await release(current, `refused: ${String((e as any)?.message ?? e).slice(0, 80)}`);
-          throw e;
+          throw withNodeCode(e, code);
         }
         feeLog.push({ attempt: info.attempt, overheadSpeck: info.overheadSpeck, provenFeeSpeck: info.est.provenFeeSpeck, erasedFeeSpeck: info.est.erasedFeeSpeck, outcome: 'retry-138' });
         await release(current, 'replaced after 138');

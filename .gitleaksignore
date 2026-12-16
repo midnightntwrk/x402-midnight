@@ -1,0 +1,12 @@
+# gitleaks ignore list: exact finding fingerprints only (file:rule:line), never paths or patterns.
+#
+# docs/evidence/devnet-2026-12-16/scans/m3-report.json: the M3 report of the local devnet run of 2026-12-16. Rule
+# generic-api-key matches its "tokenType" fields, whose value is the unshielded test token's color: a public token
+# identifier on a disposable local devnet, also on chain in every transaction that moves the token. No secret.
+docs/evidence/devnet-2026-12-16/scans/m3-report.json:generic-api-key:197
+docs/evidence/devnet-2026-12-16/scans/m3-report.json:generic-api-key:222
+docs/evidence/devnet-2026-12-16/scans/m3-report.json:generic-api-key:247
+docs/evidence/devnet-2026-12-16/scans/m3-report.json:generic-api-key:293
+docs/evidence/devnet-2026-12-16/scans/m3-report.json:generic-api-key:317
+docs/evidence/devnet-2026-12-16/scans/m3-report.json:generic-api-key:343
+docs/evidence/devnet-2026-12-16/scans/m3-report.json:generic-api-key:369

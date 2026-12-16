@@ -33,7 +33,7 @@
 import type { ChainState, ChannelOps, TxOutcome, ShieldedOps, ShieldedChainState, CoinKey } from '@mn-x402/chain';
 import type { BuildName } from '@mn-x402/contracts/channel';
 import type { Voucher } from '@mn-x402/sdk';
-import { checkRevision, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
+import { checkRevision, type RevisionResult, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 export interface SettleResult extends TxOutcome {
   readonly kind: 'claim' | 'close';
@@ -74,6 +74,17 @@ const retryReason = (matched: string, e: unknown): string => {
  * and proves a fresh transaction, and if the first one landed the contract refuses the duplicate.
  */
 const isSubmitTransport = (e: unknown) => /disconnected from wss?:\/\/|Transaction submission (error|failed)|ECONNRESET|socket hang up/i.test(String((e as any)?.message ?? e));
+/**
+ * The node refused the call because it was built on stale state: its transcript expected contract state the chain no
+ * longer holds ("guaranteed execution would fail: mismatch between expected …", node error 104, InvalidError::Transcript).
+ * Seen on the devnet when the indexer was a block behind (docs/evidence/devnet-2026-12-16, item 3). Refused before
+ * inclusion, so it cost nothing; retried by rebuilding from fresh state. A call that is no longer valid then fails
+ * while being built and is not retried again.
+ */
+const STALE_STATE = /Custom error: 104\b|mismatch between expected/i;
+const isStaleState = (e: unknown) => (e as any)?.nodeError === 104
+  || STALE_STATE.test(String((e as any)?.message ?? e))
+  || ((e as any)?.causes ?? []).some((c: any) => String(c?.code) === '104' || STALE_STATE.test(String(c?.message ?? '')));
 
 /** How a voucher reaches the chain. One implementation per custody mode. */
 export interface Settlement {
@@ -306,12 +317,15 @@ export class Facilitator {
    * maintenance authority is not open to anyone. Throws ContractRevisionError; a facilitator built without a revision
    * source cannot be checked and fails too.
    */
-  async verifyRevision(): Promise<void> {
+  async verifyRevision(): Promise<RevisionResult> {
     if (!this.revision) throw new Error('facilitator has no revision source: pass one to check the contract it settles on');
-    await checkRevision(this.revision);
+    return checkRevision(this.revision);
   }
 
-  /** Runs one settlement in a queue slot, retrying on DUST contention or a dropped RPC connection while still holding the slot. */
+  /**
+   * Runs one settlement in a queue slot, retrying while still holding the slot on DUST contention, a dropped RPC
+   * connection, or a refusal of a call built on stale state (rebuilt from fresh state), within the same attempt cap and delay.
+   */
   private async inSlot(label: string, kind: 'claim' | 'close', v: Voucher, f: () => Promise<TxOutcome>, lane: Lane = 'normal'): Promise<SettleResult> {
     const { value, waitMs, depthAtEnqueue } = await this.queue.run(label, async () => {
       const t0 = performance.now();
@@ -321,9 +335,9 @@ export class Facilitator {
           const out = await f();
           return { out, retries: attempt, delayMs: attempt ? Math.round(performance.now() - t0) : 0, reasons };
         } catch (e) {
-          const contention = isDustContention(e);
-          if (!(contention || isSubmitTransport(e)) || attempt >= this.retry.attempts) throw e;
-          reasons.push(retryReason(contention ? 'dust-contention' : 'submit-transport', e));
+          const contention = isDustContention(e), stale = !contention && isStaleState(e);
+          if (!(contention || stale || isSubmitTransport(e)) || attempt >= this.retry.attempts) throw e;
+          reasons.push(retryReason(contention ? 'dust-contention' : stale ? 'stale-state' : 'submit-transport', e));
           await new Promise((r) => setTimeout(r, this.retry.delayMs));
         }
       }

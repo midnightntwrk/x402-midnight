@@ -2,8 +2,11 @@
 
 Status: **option A implemented, 2026-12-15**, in `contracts/src/channel-core.compact` (the shielded contract is
 unchanged). The built contract matches the prototype's rows below exactly, and its keys are in
-[../verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md), *Option A*. Option B's bundling is reduced to a MAY,
-pending a devnet check that a failing `finalizeExit` cannot undo the close ([plan.md](plan.md), *Spec v0.5*).
+[../verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md), *Option A*. Option B's bundling is rejected: never bundle. On the
+local devnet (item 4 of [the 2026-12-16 run](../evidence/devnet-2026-12-16/README.md)), a bundle whose `finalizeExit`
+failed was refused whole by the node ("guaranteed execution would fail"), and the close rolled back. The circuits
+have no `kernel.checkpoint()`, so every call is guaranteed-only. The spec v0.5 list says the close and `finalizeExit`
+are separate transactions ([plan.md](plan.md), *Spec v0.5*).
 Off-chain, revised 2026-12-16 after a review of 42eec3e: the funder submits its own refund (`FunderChannels`, with
 backoff and a cap); the payee side submits none unless it opts in (`payeeRefunds`), and then never from the SR-06
 reserve wallet or on the exit lane; a close's settlement reports only the close; and the payee gate refuses a
@@ -101,10 +104,10 @@ committed), and it passed 8 of 8 cases in both builds:
   to "in the same transaction or the next";
 - the services tests change to match.
 
-**Cost.** In unshielded mode, a cooperative close with a remainder takes two transactions instead of one, unless
-they are bundled (option B).
+**Cost.** In unshielded mode, a cooperative close with a remainder takes two transactions instead of one. Option B
+would have bundled them; it is rejected (never bundle, status above).
 
-### Option B (recommended): Option A's circuits, with `finalizeExit` submitted in the same transaction
+### Option B (rejected 2026-12-16: never bundle; see the status above): Option A's circuits, with `finalizeExit` submitted in the same transaction
 
 The circuits are option A's, with the same rows and the same four verifier keys. The only addition is a rule for
 whoever closes: submit `closeByPayee` and then `finalizeExit` as two calls in one transaction. Each call has its own
@@ -180,7 +183,7 @@ both modes. Unshielded adds: "Anyone may submit `finalizeExit`, which pays only 
 
 In *Lifecycle*, step 5: "The resource server submits `closeByPayee` with its latest voucher. The unused funds are
 refund-pending until `finalizeExit`." For option B, add: "The party that closes SHOULD submit `finalizeExit` in the
-same transaction."
+same transaction." (Not adopted: never bundle, per the devnet result above.)
 
 In *POST /settle*, `status` values: `refund_pending` applies after `close` in both modes (today "shielded, after
 `close`").
