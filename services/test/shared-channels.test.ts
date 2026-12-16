@@ -380,7 +380,7 @@ describe('shielded shared channel: the audit viewer (auditor key) attributes eve
     const gate = new PayeeGate({ build: 'jubjub', network: 'midnight:undeployed', contractAddress: c.contractAddress, asset: 'c5'.repeat(32), payTo: Buffer.from(payout.bytes).toString('hex'), payeeAuth: Buffer.from(payeeAuthOf(payeeSecret)).toString('hex'), price: PRICE, withdrawDelay: WINDOW, dataDir: tmp('ssp'), custody: 'shielded' }, pst, shieldedRegistry(c.access(), pst, payout));
     let n = 0;
     const funder = new FunderChannels({
-      signer, backends: { [c.contractAddress]: shieldedFunderBackend(c.ops({ funderSecret: new Uint8Array(32).fill(1) }), fst, { funderEnc: fe.pk, coin: (value) => ({ nonce: canonicalNonce(), color: COLOR, value }), channelSecret: randomField, refundKey: () => ({ key: { bytes: new Uint8Array(32).fill(++n) } }) }) },
+      signer, backends: { [c.contractAddress]: shieldedFunderBackend(c.ops({ funderSecret: new Uint8Array(32).fill(1) }), fst, { funderEnc: fe.pk, coin: (value) => ({ nonce: canonicalNonce(), color: COLOR, value }), channelSecret: randomField, refundKey: () => ({ key: { bytes: new Uint8Array(32).fill(++n) } }), revision: c.revision }) },
       vendors: { [Buffer.from(payout.bytes).toString('hex')]: { payee: Buffer.from(payout.bytes).toString('hex'), payeeAuth: payeeAuthOf(payeeSecret), payoutKey: payout, payeeEnc: pe.pk } },
       disputeWindow: WINDOW, deposit: () => 10_000n, exitDeadline: () => BigInt(c.now) + 900n,
       onOpened: async (x) => { await pst.waitFor(x.channelId, (v) => v?.status === 'Open', 5_000); await gate.register(x.channelId, { attribution: x.attribution }); },
@@ -604,7 +604,7 @@ describe('batched opens and top-ups (one funder wallet spends deposit tokens in 
     const { payeeAuthOf } = await import('@mn-x402/contracts/channel');
     const c = await SimChain.deploy('jubjub');
     const st = unshieldedChainState(c.contractAddress, c.eventSource()); await st.ready();
-    const backend = unshieldedFunderBackend(c.ops({ funderSecret: new Uint8Array(32).fill(1) }), st, { funderRefund: new Uint8Array(32).fill(0xbb) });
+    const backend = unshieldedFunderBackend(c.ops({ funderSecret: new Uint8Array(32).fill(1) }), st, { funderRefund: new Uint8Array(32).fill(0xbb), revision: c.revision });
     const agents = Array.from({ length: 6 }, () => randomBytes(16).toString('hex'));
     const payee = 'aa'.repeat(32);
     const signer = new PolicySigner({ build: 'jubjub', settings: { mode: 'per-agent' }, chain: { [c.contractAddress]: st }, dataDir: tmp('batch-open'), policies: agents.map((agentId) => ({ agentId, perCallMax: 10n, periodBudget: 10n ** 9n, periodMs: 86_400_000, vendors: [payee] })) });

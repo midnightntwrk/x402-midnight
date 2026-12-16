@@ -47,6 +47,7 @@ import { Mutex } from './store.js';
 import type { PolicySigner } from './policy-signer.js';
 import { attributionFor, modeOf, type FunderSettings, type PlannedSlot } from './channel-plan.js';
 import { RefundRetrier, type RefundPolicy } from './refunds.js';
+import { checkRevision, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 /** A vendor (payee) as the funder opens channels to it. */
 export interface VendorRef {
@@ -73,6 +74,12 @@ export interface FunderBackend {
   readonly custody: 'unshielded' | 'shielded';
   readonly contractAddress: string;
   readonly state: ChainState;
+  /**
+   * Revision check before every deposit (open, topUp and their batched forms): the contract runs this build's
+   * circuits (verifier keys) and its maintenance authority is not open to anyone; a mismatch is refused with
+   * ContractRevisionError before any tokens move. Read afresh each time: the authority can replace keys.
+   */
+  readonly revision: RevisionSource;
   open(a: { vendor: VendorRef; voucherKey: unknown; amount: bigint; disputeWindow: bigint }): Promise<OpenedChannel>;
   topUp(channelId: bigint, amount: bigint): Promise<TxOutcome>;
   startExit(channelId: bigint, deadline: bigint): Promise<TxOutcome>;
@@ -90,6 +97,8 @@ export interface FunderBackend {
  * throughput. Unshielded exits and finalizations spend no tokens and stay concurrent; shielded ones are serialized too.
  */
 const tokenLock = () => { const m = new Mutex(); return <T>(f: () => Promise<T>) => m.run(f); };
+/** Token spends run the revision check first, then hold the wallet's token lock. */
+const depositLock = (revision: RevisionSource, lock = tokenLock()) => <T>(f: () => Promise<T>) => lock(async () => { await checkRevision(revision); return f(); });
 
 let nonceSeq = BigInt(Date.now()) << 20n;
 const freshNonce = () => ++nonceSeq;
@@ -98,15 +107,15 @@ const freshNonce = () => ++nonceSeq;
  * `funderAuth`: the funder's auth hash (hex) for a channel, `funderAuthOf(funderSecret)`; given, every opened channel
  * reports its x402 facts (the auth hash and the open nonce), which FunderChannels registers with the policy signer.
  */
-export function unshieldedFunderBackend(ops: ChannelOps, state: ChainState, o: { funderRefund: Uint8Array; nonce?: () => bigint; funderAuth?: () => string }): FunderBackend {
-  const spend = tokenLock();
+export function unshieldedFunderBackend(ops: ChannelOps, state: ChainState, o: { funderRefund: Uint8Array; nonce?: () => bigint; funderAuth?: () => string; revision: RevisionSource }): FunderBackend {
+  const spend = depositLock(o.revision);
   const facts = (nonce: bigint) => (o.funderAuth ? { payer: o.funderAuth(), salt: nonce } : undefined);
   const args = (a: { vendor: VendorRef; voucherKey: unknown; amount: bigint; disputeWindow: bigint }) => {
     if (!a.vendor.payeeAddress) throw new Error('unshielded open needs the payee address');
     return { nonce: (o.nonce ?? freshNonce)(), voucherKey: a.voucherKey, payeeAuth: a.vendor.payeeAuth, payeeAddress: a.vendor.payeeAddress, funderRefund: o.funderRefund, amount: a.amount, disputeWindow: a.disputeWindow };
   };
   return {
-    custody: 'unshielded', contractAddress: ops.contractAddress, state,
+    custody: 'unshielded', contractAddress: ops.contractAddress, state, revision: o.revision,
     open: (a) => spend(async () => { const x = args(a); const r = await ops.open(x); return { channelId: r.channelId, txId: r.txId, totalMs: r.totalMs, facts: facts(x.nonce) }; }),
     topUp: (id, amount) => spend(() => ops.topUp(id, amount)),
     ...(ops.openMany ? { openMany: (as: ReadonlyArray<{ vendor: VendorRef; voucherKey: unknown; amount: bigint; disputeWindow: bigint }>) => spend(async () => {
@@ -130,13 +139,14 @@ export function shieldedFunderBackend(ops: ShieldedOps, state: ShieldedChainStat
   refundKey: (channelIdHint?: bigint) => { key: CoinKey; encPk?: string }; channelSecret: () => bigint; nonce?: () => bigint;
   /** The channel's funder auth hash (hex) from its channel secret: funderAuthOf(channelFunderSecret(master, secret)). */
   funderAuth?: (channelSecret: bigint) => string;
+  revision: RevisionSource;
 }): FunderBackend {
   const refundKeys = new Map<bigint, { key: CoinKey; encPk?: string }>();
   const opening = (id: bigint) => { const x = state.opening(id); if (!x) throw new Error(`no opening for channel ${id}`); return x; };
-  const spend = tokenLock();
+  const spend = tokenLock(), deposit = depositLock(o.revision, spend); // one lock: every shielded treasury transaction is serialized
   return {
-    custody: 'shielded', contractAddress: ops.contractAddress, state,
-    open: (a) => spend(async () => {
+    custody: 'shielded', contractAddress: ops.contractAddress, state, revision: o.revision,
+    open: (a) => deposit(async () => {
       if (!a.vendor.payoutKey || a.vendor.payeeEnc === undefined) throw new Error('shielded open needs the payout key and the payee record key');
       const refund = o.refundKey();
       const nonce = (o.nonce ?? freshNonce)(), channelSecret = o.channelSecret();
@@ -148,7 +158,7 @@ export function shieldedFunderBackend(ops: ShieldedOps, state: ShieldedChainStat
       await state.waitFor(r.channelId, (v) => v !== undefined, 300_000);
       return { channelId: r.channelId, txId: r.txId, totalMs: r.totalMs, ...(o.funderAuth ? { facts: { payer: o.funderAuth(channelSecret), salt: nonce } } : {}) };
     }),
-    topUp: (id, amount) => spend(() => ops.topUp(id, o.coin(amount), opening(id))),
+    topUp: (id, amount) => deposit(() => ops.topUp(id, o.coin(amount), opening(id))),
     // Shielded: every treasury transaction is serialized. An exit concurrent with an open from the same wallet was
     // refused on the devnet (the wallet's shielded balancing of the two collided), so a compromise runs exit, then open.
     startExit: (id, deadline) => spend(() => ops.startExit(id, deadline, opening(id))),
@@ -273,6 +283,9 @@ export class FunderChannels {
     }
     return r;
   }
+  /** Service startup: the revision check of every contract this funder deposits into (each backend's source). */
+  async verifyRevisions(): Promise<void> { for (const b of new Set(Object.values(this.o.backends))) await checkRevision(b.revision); }
+
   /** The funder's refund retrier for a contract (attempt state; tests and operators). */
   refunds(contract: string) { return this.retrier(contract); }
 

@@ -19,6 +19,13 @@
  * `node scripts/verifier-manifest.mjs`; the hashes are those in docs/verifier-keys-v0.4.0.md and v0.3.0.md). A
  * deployment whose keys differ runs other circuits (an older revision, e.g. before option A, where a payee close
  * paid the refund in the same transaction), and the services must not serve its channels.
+ *
+ * Maintenance authority (ledger 9): a contract's authority (a committee of signature keys and a threshold) can insert,
+ * remove and replace verifier keys and replace itself, so it can change every circuit after deployment. Midnight.js 6
+ * deploys every contract with a one-key authority at threshold 1, the key held by the deployer
+ * (docs/audit/threat-model-and-coverage.md, *Trust assumption: the deployer*). The check reads the authority and
+ * refuses threshold 0, which lets anyone update the contract with no signature at all. A one-key authority is the
+ * trust assumption, not a mismatch; the keys are re-read at every check, so a replaced key is caught.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -49,6 +56,25 @@ export function expectedVerifierKeys(contract: ManifestContract): VerifierKeyHas
 
 export const verifierKeyHash = (key: Uint8Array) => createHash('sha256').update(key).digest('hex');
 
+/** What the revision check reads from a deployed contract (its ContractState, through the indexer or the simulator). */
+export interface DeployedContract {
+  readonly verifierKeys: VerifierKeyHashes;
+  /** The maintenance authority: committee size, signature threshold and update counter. */
+  readonly authority: { readonly committee: number; readonly threshold: number; readonly counter: bigint };
+}
+
+/** Where a component reads the deployment it serves: its manifest entry, address, and a reader (one query per call). */
+export interface RevisionSource {
+  readonly contract: ManifestContract;
+  readonly address: string;
+  deployment(): Promise<DeployedContract | undefined>;
+}
+
+/** The authority problems the check refuses (threshold 0: anyone can update the contract with no signature). */
+export function authorityProblems(a: DeployedContract['authority']): string[] {
+  return a.threshold === 0 ? [`maintenance authority threshold 0 (committee of ${a.committee}): anyone can replace its verifier keys`] : [];
+}
+
 /** Each circuit whose deployed key differs from the expected one, is missing, or is not expected. Empty: same revision. */
 export function verifierKeyMismatches(expected: VerifierKeyHashes, deployed: VerifierKeyHashes): string[] {
   const out: string[] = [];
@@ -69,8 +95,16 @@ export class ContractRevisionError extends Error {
   }
 }
 
-/** Throws ContractRevisionError unless the deployed verifier keys are exactly this build's. */
-export function assertContractRevision(contract: ManifestContract, contractAddress: string, deployed: VerifierKeyHashes) {
-  const m = verifierKeyMismatches(expectedVerifierKeys(contract), deployed);
+/** Throws ContractRevisionError unless the deployed verifier keys are exactly this build's and the authority is not open to anyone. */
+export function assertContractRevision(contract: ManifestContract, contractAddress: string, deployed: DeployedContract) {
+  const m = [...verifierKeyMismatches(expectedVerifierKeys(contract), deployed.verifierKeys), ...authorityProblems(deployed.authority)];
   if (m.length) throw new ContractRevisionError(contractAddress, contract, m);
+}
+
+/** Reads the deployment and checks it; a contract that cannot be found fails too. Fail fast at startup and before writes. */
+export async function checkRevision(src: RevisionSource): Promise<DeployedContract> {
+  const d = await src.deployment();
+  if (!d) throw new ContractRevisionError(src.address, src.contract, ['contract not found: cannot read its verifier keys']);
+  assertContractRevision(src.contract, src.address, d);
+  return d;
 }

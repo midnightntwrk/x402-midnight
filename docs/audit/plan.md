@@ -175,6 +175,20 @@ pays it. The spec v0.5 wording:
 - *Version history*: contract revision `v0.4.0`'s unshielded builds split the close, because the one-call close could
   be blocked by the funder above 2^64 (SR-04c).
 
+**Contract maintenance authority (added 2026-12-16; threat model, *Trust assumption: the deployer*).** Ledger 9 lets
+a contract's maintenance authority replace its verifier keys, so it can change every circuit after deployment, and
+Midnight.js 6 deploys every contract with a one-key authority the deployer holds. Proposed wording for v0.5:
+
+- *Security and Trust*: "A deployment's maintenance authority can replace the contract's circuits. Funders and
+  resource servers trust the party that holds it, unless the contract was deployed with no usable authority (a
+  committee that can never reach its threshold). A deployment SHOULD have no usable authority; an authority with
+  threshold 0 MUST NOT be used, since anyone can update it."
+- *Facilitator Interface* and *Resource server*: "Before serving or settling a deployment, and before depositing into
+  it, a party MUST check that the contract's verifier keys are those of the binding revision it implements, and
+  SHOULD check again periodically."
+- Reference implementation (not the spec text): the deployment stays on Midnight.js 6's one-key authority until
+  tooling can deploy without one; the revision check enforces the two rules above.
+
 **Extra protection, kept:** *Security and Trust*: "In unshielded mode, a resource server SHOULD claim while the
 channel is Open often enough that what it has served but not claimed stays within what it is prepared to lose."
 This no longer has to keep `deposited − claimed` below 2^64. It stays because it limits every loss that depends on

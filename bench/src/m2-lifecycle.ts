@@ -49,7 +49,7 @@ import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-pu
 import {
   setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, deriveAddresses, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource,
-  ledgerChannelRegistry, ChannelKeyring, ChannelJournal, harnessMaster, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
+  ledgerChannelRegistry, registryRevision, ChannelKeyring, ChannelJournal, harnessMaster, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
 } from '@mn-x402/chain';
 import { jubjubScheme, p256Scheme, payeeAuthOf, MANAGED_DIR, type BuildName } from '../../contracts/src/channel.js';
 import { LocalP256Kms } from '../../contracts/src/signers.js';
@@ -165,7 +165,10 @@ async function main() {
       dataDir: path.join(OUT, build, 'payee'),
     }, state, registry);
     const queue = new ProvingQueue(slots);
-    const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), queue);
+    const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), queue, undefined, undefined, registryRevision(registry, build === 'p256' ? 'channel-p256' : 'channel-jubjub', address));
+    // Startup: the payee gate and the facilitator check the deployed contract's revision (ContractRevisionError fails fast).
+    await gate.verifyRevision();
+    await facilitator.verifyRevision();
     const s: Stack = {
       build, address, state, funder, anyone, signer, gate, facilitator, payeeHex: hex(payeeAddr), refundHex: hex(refundAddr), color, txs: [], servers: [], registry,
       signerUrl: '', apiUrl: '', manager: undefined as any,
@@ -180,7 +183,7 @@ async function main() {
       },
       onError: (e, id, reason) => log({ event: 'settle-error', build, channelId: id, reason, error: String((e as any)?.message ?? e).slice(0, 300), cause: (e as any)?.causes }),
     });
-    s.manager.start(5_000);
+    await s.manager.verifyAndStart(5_000);
     // Option A: a payee close with a remainder leaves the channel RefundPending; the funder submits its own refund
     // (finalizeExit from the funder's wallet), with backoff and a cap, as FunderChannels does.
     const refunds = new RefundRetrier({

@@ -33,7 +33,7 @@
  */
 import { decodeIndexerEvent, contractModule, type BuildName, type ChannelEvent } from '@mn-x402/contracts/channel';
 import { readContractState } from './providers.js';
-import { verifierKeyHash, type VerifierKeyHashes } from '@mn-x402/contracts/verifier-keys';
+import { verifierKeyHash, type DeployedContract, type ManifestContract, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 export type ChannelStatus = 'Open' | 'Exiting' | 'Closed' | 'RefundPending';
 
@@ -300,10 +300,10 @@ export interface ChannelRegistry {
   terms(channelId: bigint): Promise<ChannelTerms | undefined>;
   ledgerSnapshot(channelId: bigint): Promise<LedgerChannel | undefined>;
   /**
-   * The deployed contract's verifier keys (circuit -> sha256 hex), for the revision check (contracts/verifier-keys.ts).
-   * undefined when the contract is not found. Absent on registries that cannot read them (the shielded registry).
+   * The deployed contract's verifier keys (circuit -> sha256 hex) and maintenance authority, for the revision check
+   * (contracts/verifier-keys.ts). undefined when the contract is not found. One query per call: never cached.
    */
-  verifierKeys?(): Promise<VerifierKeyHashes | undefined>;
+  deployment(): Promise<DeployedContract | undefined>;
 }
 
 const STATUS: ChannelStatus[] = ['Open', 'Exiting', 'Closed', 'RefundPending']; // the contract's ChannelStatus encoding
@@ -318,6 +318,25 @@ export function channelFromLedger(id: bigint, ch: any): LedgerChannel {
   };
 }
 
+/** A deployed contract's verifier keys and maintenance authority, from its ContractState (revision check). */
+export function deploymentOf(cs: any): DeployedContract {
+  const name = (op: string | Uint8Array) => (typeof op === 'string' ? op : Buffer.from(op).toString('utf8'));
+  const a = cs.maintenanceAuthority;
+  return {
+    verifierKeys: Object.fromEntries((cs.operations() as Array<string | Uint8Array>).map((op) => [name(op), verifierKeyHash(cs.operation(op).verifierKey as Uint8Array)])),
+    authority: { committee: a.committee.length, threshold: Number(a.threshold), counter: BigInt(a.counter) },
+  };
+}
+
+/** Reads a deployed contract (unshielded or shielded) through the indexer for the revision check. */
+export async function readDeployment(publicDataProvider: any, contractAddress: string): Promise<DeployedContract | undefined> {
+  const cs: any = await readContractState(publicDataProvider, contractAddress);
+  return cs ? deploymentOf(cs) : undefined;
+}
+
+/** A revision source over a registry (its `deployment`), for a component that serves `contract` at `address`. */
+export const registryRevision = (registry: ChannelRegistry, contract: ManifestContract, address: string): RevisionSource => ({ contract, address, deployment: () => registry.deployment() });
+
 /** Registry over a contract's public ledger (one query per call). */
 export function ledgerChannelRegistry(publicDataProvider: any, build: BuildName, contractAddress: string): ChannelRegistry {
   const snapshot = async (id: bigint) => {
@@ -326,11 +345,5 @@ export function ledgerChannelRegistry(publicDataProvider: any, build: BuildName,
     const channels = contractModule(build).ledger(cs.data).channels;
     return channels.member(id) ? channelFromLedger(id, channels.lookup(id)) : undefined;
   };
-  const verifierKeys = async (): Promise<VerifierKeyHashes | undefined> => {
-    const cs: any = await readContractState(publicDataProvider, contractAddress);
-    if (!cs) return undefined;
-    const name = (op: string | Uint8Array) => (typeof op === 'string' ? op : Buffer.from(op).toString('utf8'));
-    return Object.fromEntries((cs.operations() as Array<string | Uint8Array>).map((op) => [name(op), verifierKeyHash(cs.operation(op).verifierKey as Uint8Array)]));
-  };
-  return { terms: snapshot, ledgerSnapshot: snapshot, verifierKeys };
+  return { terms: snapshot, ledgerSnapshot: snapshot, deployment: () => readDeployment(publicDataProvider, contractAddress) };
 }

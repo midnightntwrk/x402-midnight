@@ -49,6 +49,7 @@ import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-pu
 import {
   SimChain, contractProviders, deriveAddresses, networkChannelOps, unshieldedChainState, indexerEventSource, ledgerChannelRegistry,
   type ChainState, type ChannelOps, type ChannelRegistry, type ChainWallet, type TxOutcome,
+  registryRevision,
 } from '@mn-x402/chain';
 import { payeeAuthOf, MANAGED_DIR } from '../../contracts/src/channel.js';
 import { witnesses } from '../../contracts/src/witnesses.js';
@@ -238,7 +239,7 @@ async function month(mode: 'per-agent' | 'shared', b: Backend) {
   const slotDaily = (p: PlannedSlot) => p.agents.reduce((s, a) => s + expectedDaily(agentIds.indexOf(a), vIndex(p.payee)), 0n);
   const deposit = (p: PlannedSlot) => { const d = slotDaily(p) * 14n, floor = 200n * priceOf(vIndex(p.payee)); return d > floor ? d : floor; };
   const vendorsRef: Record<string, VendorRef> = Object.fromEntries(payees.map((p, v) => [p, { payee: p, payeeAuth: payeeAuthOf(vendorSecret(v)), payeeAddress: vendorAddr[v] }]));
-  const backend = unshieldedFunderBackend(b.funderOps, b.funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), 'undeployed').unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')) });
+  const backend = unshieldedFunderBackend(b.funderOps, b.funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), 'undeployed').unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')), revision: registryRevision(b.registry, 'channel-jubjub', b.contractAddress) });
   // One funder wallet spends deposit tokens in one transaction at a time, so top-ups due together share one.
   const topUp = batchedTopUp(backend, { maxBatch: 8, windowMs: 300, log: (e) => log({ ...e, mode }), onTx: (r) => { for (let i = 0; i < r.calls; i++) txs.push({ kind: 'topUp', txId: r.txId, totalMs: r.totalMs, simT: simNow }); log({ event: 'tx', mode, kind: 'topUp', calls: r.calls, txId: r.txId, totalMs: r.totalMs }); } });
   const funder = new FunderChannels({
@@ -398,7 +399,7 @@ async function throughput() {
     const settings: FunderSettings = cfg.mode === 'shared' ? { shards: { [payee]: cfg.k } } : { mode: 'per-agent' };
     const signer = new PolicySigner({ build: 'jubjub', settings, chain: { [c.contractAddress]: st }, dataDir: path.join(OUT, `tp-${cfg.mode}-${cfg.k}`, 'signer'), policies: agents.map((agentId) => ({ agentId, perCallMax: 100n, periodBudget: 10n ** 15n, periodMs: DAY, vendors: [payee] })) });
     const gate = new PayeeGate({ build: 'jubjub', network: NETWORK_IDS.local, contractAddress: c.contractAddress, asset: c.sim.colorHex, payTo: payee, payeeAuth: hex(payeeAuthOf(secret)), price: 10n, withdrawDelay: WINDOW, dataDir: path.join(OUT, `tp-${cfg.mode}-${cfg.k}`, 'payee'), reorderWaitMs: 5_000 }, st, c.registry());
-    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb) }) },
+    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb), revision: c.revision }) },
       vendors: { [payee]: { payee, payeeAuth: payeeAuthOf(secret), payeeAddress } }, settings, disputeWindow: WINDOW, deposit: () => 10n ** 12n, exitDeadline: () => BigInt(c.now) + 900n,
       onOpened: async (x) => gate.register(x.channelId, { attribution: x.attribution }) });
     await funder.ensure(planSlots(settings, c.contractAddress, agents, () => [payee]), 1);
@@ -426,7 +427,7 @@ async function throughput() {
     const settings: FunderSettings = { shards: { [payee]: k } };
     const dir = path.join(OUT, `tp-signer-${k}`);
     const signer = new PolicySigner({ build: 'jubjub', settings, chain: { [c.contractAddress]: st }, dataDir: dir, policies: agents.map((agentId) => ({ agentId, perCallMax: 100n, periodBudget: 10n ** 15n, periodMs: DAY, vendors: [payee] })) });
-    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb) }) },
+    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb), revision: c.revision }) },
       vendors: { [payee]: { payee, payeeAuth: payeeAuthOf(secret), payeeAddress: new Uint8Array(32).fill(0xaa) } }, settings, disputeWindow: WINDOW, deposit: () => 10n ** 12n, exitDeadline: () => BigInt(c.now) + 900n });
     const slots = await funder.ensure(planSlots(settings, c.contractAddress, agents, () => [payee]), 1);
     const seconds = 10, until = performance.now() + seconds * 1000;

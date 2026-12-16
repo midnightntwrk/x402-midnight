@@ -33,6 +33,7 @@
 import type { ChainState, ChannelOps, TxOutcome, ShieldedOps, ShieldedChainState, CoinKey } from '@mn-x402/chain';
 import type { BuildName } from '@mn-x402/contracts/channel';
 import type { Voucher } from '@mn-x402/sdk';
+import { checkRevision, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 export interface SettleResult extends TxOutcome {
   readonly kind: 'claim' | 'close';
@@ -296,7 +297,19 @@ export class Facilitator {
     readonly queue: ProvingQueue,
     readonly retry: ContentionRetry = { attempts: Number(process.env.MN_DUST_RETRY_ATTEMPTS ?? 8), delayMs: Number(process.env.MN_DUST_RETRY_DELAY_MS ?? 15_000) },
     private readonly exitSettlement?: Settlement,
+    /** Where the revision check reads the deployed contract this facilitator settles on (verifyRevision). */
+    readonly revision?: RevisionSource,
   ) {}
+
+  /**
+   * Revision check for service startup: the contract this facilitator settles on runs this build's circuits and its
+   * maintenance authority is not open to anyone. Throws ContractRevisionError; a facilitator built without a revision
+   * source cannot be checked and fails too.
+   */
+  async verifyRevision(): Promise<void> {
+    if (!this.revision) throw new Error('facilitator has no revision source: pass one to check the contract it settles on');
+    await checkRevision(this.revision);
+  }
 
   /** Runs one settlement in a queue slot, retrying on DUST contention or a dropped RPC connection while still holding the slot. */
   private async inSlot(label: string, kind: 'claim' | 'close', v: Voucher, f: () => Promise<TxOutcome>, lane: Lane = 'normal'): Promise<SettleResult> {

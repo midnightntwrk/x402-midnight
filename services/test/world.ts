@@ -96,7 +96,7 @@ export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perC
   };
   const signer = newSigner();
   const gate = await newGate();
-  const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), new ProvingQueue(opts.concurrency ?? 1));
+  const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), new ProvingQueue(opts.concurrency ?? 1), undefined, undefined, chain.revision);
   let n = 0;
   const w: World = {
     build, chain, state, funder, payee, anyone, scheme, channelId, policy, signerDir, payeeDir, signer, gate, facilitator,

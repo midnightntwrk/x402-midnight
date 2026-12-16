@@ -33,7 +33,7 @@ describe.each(['jubjub', 'p256'] as const)('funder refunds (%s)', (build) => {
 
   /** FunderChannels over the world's funder wallet, owning the world's channel; `fail` makes finalizeExit fail. */
   const funderWith = (o: { fail?: () => string | undefined; now?: () => number; policy?: Record<string, number> } = {}) => {
-    const base = unshieldedFunderBackend(w.funder, w.state, { funderRefund: new Uint8Array(32).fill(0xbb) });
+    const base = unshieldedFunderBackend(w.funder, w.state, { funderRefund: new Uint8Array(32).fill(0xbb), revision: w.chain.revision });
     const calls: bigint[] = [];
     const backend: FunderBackend = { ...base, finalizeExit: async (id) => { calls.push(id); const f = o.fail?.(); if (f) throw new Error(f); return base.finalizeExit(id); } };
     const logs: Array<Record<string, unknown>> = [], landed: Array<[bigint, TxOutcome]> = [];

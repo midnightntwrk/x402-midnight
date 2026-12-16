@@ -14,18 +14,27 @@
 // limitations under the License.
 
 /**
- * Revision check: at service startup and at channel registration, the payee compares the deployed contract's verifier
- * keys with this build's (contracts/verifier-keys.json) and refuses a channel on a contract of another revision.
+ * Revision check: every component that serves, settles or funds channels compares the deployed contract's verifier
+ * keys with this build's (contracts/verifier-keys.json) and refuses a contract of another revision, or one whose
+ * maintenance authority anyone can use (threshold 0). The payee gate at startup and at every registration, the
+ * facilitator and the channel manager at startup, the funder before every open and top-up; unshielded and shielded.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
-import { ContractRevisionError, expectedVerifierKeys, manifestContractOf, verifierKeyMismatches, verifierManifest } from '@mn-x402/contracts/verifier-keys';
-import { makeWorld, type World } from './world.js';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import {
+  ContractRevisionError, authorityProblems, expectedVerifierKeys, manifestContractOf, verifierKeyMismatches, verifierManifest,
+} from '@mn-x402/contracts/verifier-keys';
+import type { SimShieldedChain } from '@mn-x402/chain';
+import { ChannelManager, Facilitator, ProvingQueue, UnshieldedSettlement } from '../src/index.js';
+import { makeWorld, WINDOW, type World } from './world.js';
+import { sharedWorld, type SharedWorld } from './shared-world.js';
 
 /** closeByPayee and finalizeExit before option A (docs/verifier-keys-v0.4.0.md, "Option A"): a deployment of that revision. */
 const BEFORE_OPTION_A = {
   jubjub: { closeByPayee: 'd002b6c3da9abfd4adab838bd14e7862b6f2fe374cfd196cf7af6bd0380b12ff', finalizeExit: 'e348bab915927898cfd0239d2423b1a703ad5cd0b1d125c03a79f8e4e8c6e543' },
   p256: { closeByPayee: '83f76dddd5bf14428ec686ed0b7bf6f2b61bb4a63b12f6e041b70feaaef195e4', finalizeExit: '4ad43947f2af924cb3e0195a19938de227a00ed8377ba483edc8537ff5013e4a' },
 } as const;
+/** The shielded open's key under toolchain 0.36.1 (docs/verifier-keys-v0.4.0.md, "Toolchain 0.37.0"). */
+const SHIELDED_OPEN_0_36_1 = 'bfccd5da54a455f442b142c2b4fd881166b8c91e5448234f96361834e8f1a107';
 
 describe('the manifest', () => {
   it('names the option A keys of both unshielded builds', () => {
@@ -47,11 +56,18 @@ describe('the manifest', () => {
     ]);
     expect(verifierKeyMismatches(e, { ...e })).toEqual([]);
   });
+  it('refuses only a maintenance authority open to anyone (threshold 0); one key at threshold 1 is the deployer trust assumption', () => {
+    expect(authorityProblems({ committee: 0, threshold: 0, counter: 0n })).toEqual([expect.stringMatching(/threshold 0 .*anyone can replace its verifier keys/)]);
+    expect(authorityProblems({ committee: 3, threshold: 0, counter: 2n })).toHaveLength(1);
+    expect(authorityProblems({ committee: 1, threshold: 1, counter: 0n })).toEqual([]);
+    expect(authorityProblems({ committee: 0, threshold: 1, counter: 0n })).toEqual([]); // nobody can sign: immutable
+  });
 });
 
-describe.each(['jubjub', 'p256'] as const)('revision check (%s)', (build) => {
+describe.each(['jubjub', 'p256'] as const)('revision check, unshielded (%s)', (build) => {
   let w: World;
   beforeEach(async () => { w = await makeWorld(build); });
+  const mismatch = () => { w.chain.deployed = { verifierKeys: { ...expectedVerifierKeys(manifestContractOf(build)), ...BEFORE_OPTION_A[build] } }; };
 
   it('a contract with this build\'s keys passes at startup and at registration', async () => {
     await expect(w.gate.verifyRevision()).resolves.toBeUndefined();
@@ -60,7 +76,7 @@ describe.each(['jubjub', 'p256'] as const)('revision check (%s)', (build) => {
   });
 
   it('a mismatched key (a deployment from before option A) is refused at startup and at registration, with a clear error', async () => {
-    w.chain.deployedVerifierKeys = { ...expectedVerifierKeys(manifestContractOf(build)), ...BEFORE_OPTION_A[build] };
+    mismatch();
     const startup = await w.gate.verifyRevision().catch((e) => e);
     expect(startup).toBeInstanceOf(ContractRevisionError);
     expect(startup.message).toMatch(new RegExp(`contract ${w.chain.contractAddress} does not run this build's circuits \\(channel-${build}`));
@@ -73,13 +89,72 @@ describe.each(['jubjub', 'p256'] as const)('revision check (%s)', (build) => {
 
   it('a contract missing a circuit is refused', async () => {
     const { finalizeExit: _, ...rest } = expectedVerifierKeys(manifestContractOf(build));
-    w.chain.deployedVerifierKeys = rest;
+    w.chain.deployed = { verifierKeys: rest };
     await expect(w.gate.verifyRevision()).rejects.toThrow(/finalizeExit: not deployed/);
+  });
+
+  it('a maintenance authority at threshold 0 (anyone can replace the keys) is refused even with the right keys', async () => {
+    w.chain.deployed = { authority: { committee: 0, threshold: 0, counter: 0n } };
+    await expect(w.gate.verifyRevision()).rejects.toThrow(/threshold 0 .*anyone can replace its verifier keys/);
   });
 
   it('keys replaced after a registration are caught at the next one (the check is not cached)', async () => {
     await w.gate.verifyRevision();
-    w.chain.deployedVerifierKeys = { ...expectedVerifierKeys(manifestContractOf(build)), finalizeExit: 'ff'.repeat(32) };
+    w.chain.deployed = { verifierKeys: { ...expectedVerifierKeys(manifestContractOf(build)), finalizeExit: 'ff'.repeat(32) } };
     await expect(w.gate.register(await w.open(3n, 100n))).rejects.toThrow(/finalizeExit: deployed ffffffffffffffff…/);
+  });
+
+  it('startup: the facilitator and the channel manager fail fast with ContractRevisionError; the manager does not start', async () => {
+    await expect(w.facilitator.verifyRevision()).resolves.toBeUndefined();
+    mismatch();
+    await expect(w.facilitator.verifyRevision()).rejects.toBeInstanceOf(ContractRevisionError);
+    const m = new ChannelManager({ chain: w.state, gate: w.gate, facilitator: w.facilitator, settleThreshold: 1n, settleIntervalMs: 0, idleCloseMs: 0, disputeWindow: () => WINDOW });
+    let started = false;
+    m.start = () => { started = true; };
+    await expect(m.verifyAndStart(0)).rejects.toBeInstanceOf(ContractRevisionError);
+    expect(started).toBe(false);
+    // A facilitator with no revision source cannot be checked: it fails too, never passes silently.
+    const blind = new Facilitator(w.state, new UnshieldedSettlement(w.anyone, w.payee), new ProvingQueue(1));
+    await expect(blind.verifyRevision()).rejects.toThrow(/no revision source/);
+  });
+
+  it('a contract that cannot be found fails the check', async () => {
+    const gone = { ...w.chain.revision, deployment: async () => undefined };
+    const f = new Facilitator(w.state, new UnshieldedSettlement(w.anyone, w.payee), new ProvingQueue(1), undefined, undefined, gone);
+    await expect(f.verifyRevision()).rejects.toThrow(/contract not found/);
+  });
+});
+
+describe.each(['unshielded', 'shielded'] as const)('revision check, funder and shielded gates (%s)', (custody) => {
+  let w: SharedWorld;
+  beforeEach(async () => { w = await sharedWorld({ custody, vendors: 1, agents: 1 }); });
+  afterEach(async () => { await w.close(); });
+  const breakKeys = () => {
+    const c = custody === 'shielded' ? 'channel-shielded-jubjub' as const : manifestContractOf(w.build);
+    (w.chain as { deployed?: unknown }).deployed = { verifierKeys: { ...expectedVerifierKeys(c), open: custody === 'shielded' ? SHIELDED_OPEN_0_36_1 : 'ee'.repeat(32) } };
+  };
+
+  it('the gate checks the deployed contract, shielded included, read the same way as unshielded', async () => {
+    await expect(w.vendors[0].gate.verifyRevision()).resolves.toBeUndefined();
+    breakKeys();
+    await expect(w.vendors[0].gate.verifyRevision()).rejects.toThrow(/open: deployed .*expected/);
+    if (custody === 'shielded') expect((w.chain as SimShieldedChain).revision.contract).toBe('channel-shielded-jubjub');
+  });
+
+  it('the funder refuses open and topUp on a mismatched contract before any tokens move, and at startup', async () => {
+    await expect(w.funder.verifyRevisions()).resolves.toBeUndefined();
+    const ch = w.funder.all()[0];
+    const before = w.funderState.channel(ch.channelId)!.deposited;
+    const opened = w.funderState.channels().length;
+    breakKeys();
+    await expect(w.funder.verifyRevisions()).rejects.toBeInstanceOf(ContractRevisionError);
+    await expect(w.backend.topUp(ch.channelId, 50n)).rejects.toBeInstanceOf(ContractRevisionError);
+    await expect(w.backend.open({ vendor: w.vendors[0].ref, voucherKey: undefined, amount: 10n, disputeWindow: WINDOW })).rejects.toBeInstanceOf(ContractRevisionError);
+    expect(w.funderState.channel(ch.channelId)!.deposited).toBe(before);
+    expect(w.funderState.channels().length).toBe(opened);
+    // Restored: the same top-up goes through (the check is re-read each time).
+    (w.chain as { deployed?: unknown }).deployed = undefined;
+    await w.backend.topUp(ch.channelId, 50n);
+    await w.funderState.waitFor(ch.channelId, (c) => c?.deposited === before + 50n, 5_000);
   });
 });

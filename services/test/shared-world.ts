@@ -93,7 +93,7 @@ export async function sharedWorld(o: {
     chain = c;
     funderState = unshieldedChainState(c.contractAddress, c.eventSource());
     await funderState.ready();
-    backend = unshieldedFunderBackend(c.ops({ funderSecret: secret(1) }), funderState, { funderRefund: new Uint8Array(32).fill(0xbb) });
+    backend = unshieldedFunderBackend(c.ops({ funderSecret: secret(1) }), funderState, { funderRefund: new Uint8Array(32).fill(0xbb), revision: c.revision });
     for (let i = 0; i < nVendors; i++) {
       const payeeAddress = new Uint8Array(32).fill(0xa0 + i), payeeSecret = secret(20 + i);
       const state = unshieldedChainState(c.contractAddress, c.eventSource());
@@ -113,6 +113,7 @@ export async function sharedWorld(o: {
     backend = shieldedFunderBackend(c.ops({ funderSecret: secret(1) }), funderState as ShieldedChainState, {
       funderEnc: funderEnc.pk, coin: (value) => ({ nonce: canonicalNonce(), color: COLOR_S, value }), channelSecret: randomField,
       refundKey: () => ({ key: { bytes: new Uint8Array(32).fill(0xbb).map((b, j) => (j < 4 ? (++refundN >> (8 * j)) & 0xff : b)) } }),
+      revision: c.revision,
     });
     for (let i = 0; i < nVendors; i++) {
       const payoutKey: CoinKey = { bytes: new Uint8Array(32).fill(0xa0 + i) }, payeeEnc = encKeypair(), payeeSecret = secret(20 + i);

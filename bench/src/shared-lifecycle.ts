@@ -46,7 +46,7 @@ import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   openWallet, contractProviders, deriveAddresses, networkChannelOps, networkShieldedOps, unshieldedChainState, shieldedChainState, indexerEventSource,
-  indexerShieldedAccess, ledgerChannelRegistry, shieldedRegistry, indexerAuditSources, RecordKeyring, refundKeyFor,
+  indexerShieldedAccess, ledgerChannelRegistry, registryRevision, shieldedRegistry, indexerAuditSources, RecordKeyring, refundKeyFor,
   type ChainWallet, type ChainState, type ChannelOps, type ShieldedOps, type ShieldedChainState, type NetworkName, type CoinKey,
 } from '@mn-x402/chain';
 import { payeeAuthOf, MANAGED_DIR } from '../../contracts/src/channel.js';
@@ -154,7 +154,7 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
     await funderState.ready();
     const funderSecret = randomBytes(32);
     const fops = await Promise.all([0, 1].map((i) => networkChannelOps({ wallet: treasury, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: address, party: { funderSecret }, partyName: `funder-${i}`, stateDir: path.join(dir, `.state-funder-${i}`) })));
-    backend = unshieldedFunderBackend(pool<ChannelOps>(fops), funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), treasury.config.networkId).unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')) });
+    backend = unshieldedFunderBackend(pool<ChannelOps>(fops), funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), treasury.config.networkId).unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')), revision: registryRevision(ledgerChannelRegistry(pdp, 'jubjub', address), 'channel-jubjub', address) });
     const anyone = pool<ChannelOps>(await Promise.all([0, 1].map((i) => networkChannelOps({ wallet: operator, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: address, party: {}, partyName: `anyone-${i}`, stateDir: path.join(dir, `.state-anyone-${i}`) }))));
     const registry = ledgerChannelRegistry(pdp, 'jubjub', address);
     for (let v = 0; v < 2; v++) {
@@ -197,6 +197,7 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
       funderEnc: () => { const fe = encKeypair(); funderRing.add(fe.sk); return fe.pk; },
       coin: (value) => ({ nonce: canonicalNonce(), color: colorBytes, value }), channelSecret: randomField, nonce: randomField,
       refundKey: () => { const k = refundKeyFor(refundMaster, refundN++, treasury.config.networkId); return { key: k.key, encPk: k.encPk }; },
+      revision: { contract: 'channel-shielded-jubjub', address, deployment: () => access.deployment() },
     });
     const facOps = pool<ShieldedOps>(await Promise.all([0, 1].map((i) => networkShieldedOps({ wallet: operator, contractsSrc: CONTRACTS, contractAddress: address, party: {}, partyName: `sfac-${i}`, stateDir: path.join(dir, `.state-sfac-${i}`) }))));
     for (let v = 0; v < 2; v++) {

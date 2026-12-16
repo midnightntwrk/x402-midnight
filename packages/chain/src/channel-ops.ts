@@ -23,7 +23,7 @@ import path from 'node:path';
 import { submitCallTx, withContractScopedTransaction } from '@midnightntwrk/midnight-js-contracts';
 import { MANAGED_DIR, type BuildName } from '@mn-x402/contracts/channel';
 import { ChannelSimulator } from '@mn-x402/contracts/simulator';
-import { expectedVerifierKeys, manifestContractOf, type VerifierKeyHashes } from '@mn-x402/contracts/verifier-keys';
+import { expectedVerifierKeys, manifestContractOf, type DeployedContract, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import { witnesses, type ChannelPrivateState } from '@mn-x402/contracts/witnesses';
 import { PushEventSource, channelFromLedger, type EventSource, type ChannelRegistry } from './chain-state.js';
 import { contractProviders } from './providers.js';
@@ -276,11 +276,11 @@ export class SimChain {
   /** Fault injection for tests: runs before every call and may throw (e.g. a simulated WASM trap). */
   fault?: (circuit: string) => void;
   /**
-   * The verifier keys this simulated deployment reports (revision check). The simulator runs this build's compiled
-   * circuits and proves nothing, so by default it reports this build's expected keys; a test sets other keys to stand
-   * for a deployment of another revision.
+   * What this simulated deployment reports to the revision check. The simulator runs this build's compiled circuits
+   * and proves nothing, so by default it reports this build's expected keys and the authority Midnight.js 6 deploys
+   * with (one key, threshold 1); a test sets other values to stand for another deployment.
    */
-  deployedVerifierKeys?: VerifierKeyHashes;
+  deployed?: Partial<DeployedContract>;
   private tx = 0;
   /** One call at a time, like transactions ordered into blocks: the simulator holds one state. */
   private lane: Promise<unknown> = Promise.resolve();
@@ -297,7 +297,15 @@ export class SimChain {
 
   registry(): ChannelRegistry {
     const snap = async (id: bigint) => (this.sim.has(id) ? channelFromLedger(id, this.sim.channel(id)) : undefined);
-    return { terms: snap, ledgerSnapshot: snap, verifierKeys: async () => this.deployedVerifierKeys ?? expectedVerifierKeys(manifestContractOf(this.sim.build)) };
+    return { terms: snap, ledgerSnapshot: snap, deployment: () => this.deployment() };
+  }
+
+  /** This deployment as a revision source (revision check). */
+  get revision(): RevisionSource { return { contract: manifestContractOf(this.sim.build), address: this.contractAddress, deployment: () => this.deployment() }; }
+
+  /** The revision check's reading of this deployment (see `deployed`). */
+  async deployment(): Promise<DeployedContract> {
+    return { verifierKeys: expectedVerifierKeys(manifestContractOf(this.sim.build)), authority: { committee: 1, threshold: 1, counter: 0n }, ...this.deployed };
   }
 
   ops(party: ChannelPrivateState): ChannelOps {

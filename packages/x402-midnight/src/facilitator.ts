@@ -40,6 +40,7 @@ import {
   amountToWire, x402Error, WireError, type Voucher,
 } from '@mn-x402/sdk';
 import type { BuildName } from '@mn-x402/contracts/channel';
+import { checkRevision, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import { onSubmitted, type ChannelRegistry, type ChannelStatus } from '@mn-x402/chain';
 import type { Facilitator, SettlementPort, SettleResult } from '@mn-x402/services';
 import type { HTTPFacilitatorClient } from '@x402/core/server';
@@ -88,6 +89,8 @@ export interface FacilitatorSchemeOptions {
   readonly settleBudgetMs?: number;
   /** Where pending settlements are recorded (default: the core's in-memory store; a shared one for several replicas). */
   readonly pendingStore?: PendingSettlementStore;
+  /** Revision sources per contract address, for targets that are per-channel functions (a Facilitator brings its own). */
+  readonly revisions?: Readonly<Record<string, RevisionSource>>;
 }
 
 const invalid = (reason: string, message: string, payer?: string): VerifyResponse => ({ isValid: false, invalidReason: x402Error(reason), invalidMessage: message, ...(payer ? { payer } : {}) });
@@ -118,6 +121,20 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     this.pendingStore = opts.pendingStore ?? new InMemoryPendingSettlementStore();
     for (const [addr, f] of Object.entries(targets)) this.targets.set(addr, f);
     for (const [addr, r] of Object.entries(registries)) this.registries.set(addr, r);
+    this.revisions = opts.revisions ?? {};
+  }
+  private readonly revisions: Readonly<Record<string, RevisionSource>>;
+
+  /**
+   * Service startup: the revision check of every contract this facilitator settles (verifier keys and maintenance
+   * authority). Throws ContractRevisionError on a mismatch, and an error for a contract with no revision source.
+   */
+  async verifyRevisions(): Promise<void> {
+    for (const [addr, t] of this.targets) {
+      const src = this.revisions[addr] ?? (typeof t === 'function' ? undefined : t.revision);
+      if (!src) throw new Error(`no revision source for contract ${addr}: give the Facilitator one, or pass opts.revisions`);
+      await checkRevision(src);
+    }
   }
 
   add(contractAddress: string, f: SettleTarget, registry?: ChannelRegistry) { this.targets.set(contractAddress, f); if (registry) this.registries.set(contractAddress, registry); }
