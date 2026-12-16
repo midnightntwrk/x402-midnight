@@ -53,6 +53,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ChainState, ChannelRegistry } from '@mn-x402/chain';
 import type { BuildName } from '@mn-x402/contracts/channel';
+import { assertContractRevision, manifestContractOf } from '@mn-x402/contracts/verifier-keys';
 import {
   SCHEME, X402_VERSION, HEADER_PAYMENT, HEADER_PAYMENT_RESPONSE, HEADER_AGENT_ID, decodeEnvelope, decodePayload, requestHash, requestHashV2, requestHashServerId, bodyHash,
   nextReceiptHead, voucherVerifier, keyToWire, isAgentId, requestHashFromFacts, payToWire, payToHex, voucherSchemeOf, checkWithdrawDelay, keyToWireHex,
@@ -226,6 +227,7 @@ export class PayeeGate {
    * A shared channel's voucher key must not be any other served channel's (one key per channel).
    */
   async register(channelId: bigint, opts: string | { payeeAuth?: string; attribution?: Attribution } = {}) {
+    await this.verifyRevision();
     const o = typeof opts === 'string' ? { payeeAuth: opts } : opts;
     const payeeAuth = o.payeeAuth ?? this.cfg.payeeAuth;
     const attribution = o.attribution ?? 'any';
@@ -248,6 +250,20 @@ export class PayeeGate {
     // anchor: a corrective 402 then asks the client to resend only what was signed after the last claim.
     const view = this.chain.channel(channelId), l = this.last.get(channelId);
     if (view && (!l || l.cumulative < view.claimed)) this.last.set(channelId, { cumulative: view.claimed, head: view.receiptHead });
+  }
+
+  /**
+   * Revision check, at service startup and at every registration: the deployed contract's verifier keys must be
+   * exactly this build's (contracts/verifier-keys.json). A contract of another revision runs other circuits (before
+   * option A, a payee close also paid the refund), so its channels are refused with ContractRevisionError. Not
+   * cached: a contract's verifier keys can be replaced after deployment. Unshielded builds; the shielded registry
+   * cannot read the keys and is not checked here.
+   */
+  async verifyRevision(): Promise<void> {
+    if (this.custody === 'shielded' || !this.registry.verifierKeys) return;
+    const deployed = await this.registry.verifierKeys();
+    if (!deployed) throw new Error(`contract ${this.cfg.contractAddress} not found: cannot check its verifier keys`);
+    assertContractRevision(manifestContractOf(this.cfg.build), this.cfg.contractAddress, deployed);
   }
 
   get maxTimeoutSeconds() { return this.cfg.maxTimeoutSeconds ?? 300; }

@@ -34,12 +34,19 @@
  *                       headroom (deposited - legitimately signed); every other vendor's channel has its own key.
  *   endRelationship     retire and exit (the payee closes with the final voucher; the funder finalizes otherwise).
  *
+ * Refunds (unshielded, contract revision v0.4.0): a payee close that leaves a remainder puts the channel in
+ * RefundPending, and the funder is responsible for its own refund. Once `startRefunds` runs, every unshielded channel
+ * this funder opened (or adopted) that the chain state shows RefundPending gets finalizeExit from the funder's wallet,
+ * found by a timer over chain state as well as by the RefundPending event, with exponential backoff and an attempt
+ * cap (refunds.ts). Shielded refunds need the channel's refund key and stay with finalizeExit called by hand.
+ *
  * Chain writes go through a FunderBackend per custody mode (unshielded ChannelOps / shielded ShieldedOps).
  */
 import type { ChainState, ChannelOps, TxOutcome, ShieldedOps, ShieldedChainState, CoinKey } from '@mn-x402/chain';
 import { Mutex } from './store.js';
 import type { PolicySigner } from './policy-signer.js';
 import { attributionFor, modeOf, type FunderSettings, type PlannedSlot } from './channel-plan.js';
+import { RefundRetrier, type RefundPolicy } from './refunds.js';
 
 /** A vendor (payee) as the funder opens channels to it. */
 export interface VendorRef {
@@ -190,6 +197,11 @@ export interface FunderChannelsOptions {
   readonly log?: (e: Record<string, unknown>) => void;
   /** Retries of a rejected submission (default 3 attempts, 15 s apart). */
   readonly retry?: { readonly attempts: number; readonly delayMs: number };
+  /** Backoff and attempt cap for the funder's own refunds (finalizeExit after a payee close; refunds.ts defaults). */
+  readonly refundPolicy?: Partial<RefundPolicy>;
+  readonly now?: () => number;
+  /** A refund landed (finalizeExit from the funder's wallet). */
+  readonly onRefunded?: (contractAddress: string, channelId: bigint, r: TxOutcome) => void;
 }
 
 /**
@@ -236,8 +248,59 @@ export class FunderChannels {
   private readonly slots = new Map<string, SlotChannel>();
   private readonly plans = new Map<string, PlannedSlot>();
   readonly rotations: RotationReport[] = [];
+  /** Every unshielded channel this funder opened or adopted, until the chain shows it Closed (refunds). */
+  private readonly owned = new Map<string, { contract: string; channelId: bigint }>();
+  private readonly retriers = new Map<string, RefundRetrier>();
+  private refundTimer?: NodeJS.Timeout;
+  private readonly unsubs: Array<() => void> = [];
 
   constructor(private readonly o: FunderChannelsOptions) {}
+
+  private own(contract: string, channelId: bigint) {
+    if (this.backend(contract).custody === 'unshielded') this.owned.set(`${contract.toLowerCase()}:${channelId}`, { contract, channelId });
+  }
+  private retrier(contract: string): RefundRetrier {
+    const k = contract.toLowerCase();
+    let r = this.retriers.get(k);
+    if (!r) {
+      const b = this.backend(contract);
+      r = new RefundRetrier({
+        who: 'funder', submit: (id) => b.finalizeExit(id), status: (id) => b.state.channel(id)?.status,
+        policy: this.o.refundPolicy, now: this.o.now, log: this.o.log,
+        onRefunded: (id, x) => this.o.onRefunded?.(b.contractAddress, id, x),
+      });
+      this.retriers.set(k, r);
+    }
+    return r;
+  }
+  /** The funder's refund retrier for a contract (attempt state; tests and operators). */
+  refunds(contract: string) { return this.retrier(contract); }
+
+  /**
+   * One pass over the funder's unshielded channels: each the chain state shows RefundPending gets finalizeExit (not
+   * awaited; one attempt in flight per channel, backoff and cap in RefundRetrier); Closed channels are dropped.
+   */
+  refundTick() {
+    for (const [k, { contract, channelId }] of this.owned) {
+      let status: string | undefined;
+      try { status = this.backend(contract).state.channel(channelId)?.status; } catch (e) { this.o.log?.({ event: 'refund-state-error', channelId: String(channelId), error: String((e as Error)?.message ?? e).slice(0, 200) }); continue; }
+      if (status === 'Closed') { this.owned.delete(k); continue; }
+      if (status === 'RefundPending') void this.retrier(contract).poke(channelId);
+    }
+  }
+
+  /** Starts the funder's refunds: a RefundPending event acts at once, and a timer over chain state catches the rest. */
+  startRefunds(tickMs = 30_000) {
+    for (const b of new Set(Object.values(this.o.backends))) {
+      if (b.custody !== 'unshielded') continue;
+      this.unsubs.push(b.state.subscribe((e) => {
+        if (e.event.type === 'RefundPending' && this.owned.has(`${b.contractAddress.toLowerCase()}:${e.event.channelId}`)) void this.retrier(b.contractAddress).poke(e.event.channelId);
+      }));
+    }
+    this.refundTick();
+    if (tickMs > 0) this.refundTimer = setInterval(() => this.refundTick(), tickMs);
+  }
+  stopRefunds() { for (const u of this.unsubs.splice(0)) u(); if (this.refundTimer) clearInterval(this.refundTimer); this.refundTimer = undefined; }
 
   get mode() { return modeOf(this.o.settings); }
   channel(slot: string) { return this.slots.get(slot); }
@@ -264,6 +327,7 @@ export class FunderChannels {
     await b.state.waitFor(opened.channelId, (v) => v?.status === 'Open', 300_000);
     const attribution = attributionFor(modeOf(this.o.settings));
     const c: SlotChannel = { slot: p.slot, contractAddress: b.contractAddress, payee: p.payee, channelId: opened.channelId, openedTx: opened.txId, agents: p.agents };
+    this.own(b.contractAddress, opened.channelId);
     this.o.signer.bindChannel({ keyId, contractAddress: b.contractAddress, channelId: opened.channelId, payee: p.payee, slot: p.slot, activate: false, attribution, ...(opened.facts ? { facts: opened.facts } : {}) });
     await this.o.onOpened?.({ ...c, attribution, payeeAuth: Buffer.from(vendor.payeeAuth).toString('hex') });
     if (activate) this.o.signer.switchSlot(p.slot, b.contractAddress, opened.channelId);
@@ -298,6 +362,7 @@ export class FunderChannels {
           const channelId = r.channelIds[j];
           await b0.state.waitFor(channelId, (v) => v?.status === 'Open', 300_000);
           const c: SlotChannel = { slot: p.slot, contractAddress: b0.contractAddress, payee: p.payee, channelId, openedTx: r.txId, agents: p.agents };
+          this.own(b0.contractAddress, channelId);
           this.o.signer.bindChannel({ keyId: keys[j].keyId, contractAddress: b0.contractAddress, channelId, payee: p.payee, slot: p.slot, activate: false, attribution, ...(r.facts ? { facts: r.facts[j] } : {}) });
           await this.o.onOpened?.({ ...c, attribution, payeeAuth: Buffer.from(vendors[j].payeeAuth).toString('hex') });
           this.o.signer.switchSlot(p.slot, b0.contractAddress, channelId);
@@ -321,7 +386,7 @@ export class FunderChannels {
   }
 
   /** Records a channel opened elsewhere (recovery): binds nothing, just tracks it. */
-  adopt(c: SlotChannel, plan: PlannedSlot) { this.slots.set(c.slot, c); this.plans.set(c.slot, plan); }
+  adopt(c: SlotChannel, plan: PlannedSlot) { this.slots.set(c.slot, c); this.plans.set(c.slot, plan); this.own(c.contractAddress, c.channelId); }
 
   /** Planned key rotation: the new channel is open before the agents move, so they never pause. */
   async rotate(slot: string): Promise<RotationReport> {

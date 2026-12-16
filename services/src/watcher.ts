@@ -23,6 +23,8 @@
  *     reaches the threshold or the settle interval has passed, and closes with
  *     closeByPayee when the channel has been idle for idleCloseMs;
  *   - alerts when an exiting channel has less than 25% of its dispute window left.
+ *   - leaves an unshielded RefundPending channel to the funder, who submits its own refund (finalizeExit);
+ *     with the opt-in `payeeRefunds` it starts one too, outside the tick, with bounded backoff.
  * Every settlement goes through a facilitator port: the in-process Facilitator (and its
  * proving queue), or a remote shared facilitator over the x402 facilitator wire (M3).
  */
@@ -30,6 +32,7 @@ import type { ChainState, ChannelRegistry, ObservedEvent } from '@mn-x402/chain'
 import type { SettlementPort, SettleResult } from './facilitator.js';
 import type { PayeeGate } from './payee.js';
 import { AppendLog } from './store.js';
+import { RefundRetrier, type RefundPolicy } from './refunds.js';
 
 /**
  * A period-end cut-off (long-lived channels): the on-chain anchor that ends a period for one channel. `cumulative`
@@ -90,7 +93,16 @@ export interface ManagerOptions {
   readonly onCutoff?: (c: PeriodCutoff) => void;
   readonly onSettled?: (r: SettleResult & { reason: string }) => void;
   readonly onError?: (e: unknown, channelId: bigint, reason: string) => void;
-  /** An unshielded RefundPending remainder was paid (finalizeExit landed). */
+  /**
+   * Opt-in (off by default): the payee side also submits finalizeExit for an unshielded RefundPending channel. The
+   * refund is the funder's responsibility (FunderChannels submits it from the funder's wallet); a payee that turns this
+   * on pays the DUST. It runs through the facilitator's ordinary settlement wallet and 'normal' lane (never the SR-06
+   * reserve or the 'exit' lane), outside the tick (never awaited before exit handling), with bounded backoff.
+   */
+  readonly payeeRefunds?: boolean | Partial<RefundPolicy>;
+  /** Structured log for the opt-in refunds (failures with their reason; giving up at level 'alert'). */
+  readonly log?: (e: Record<string, unknown>) => void;
+  /** An unshielded RefundPending remainder was paid by this manager (opt-in payeeRefunds; finalizeExit landed). */
   readonly onRefunded?: (channelId: bigint) => void;
 }
 
@@ -119,8 +131,19 @@ export class ChannelManager {
   /** Every cut-off this manager recorded. */
   readonly cutoffRecords: PeriodCutoff[] = [];
 
+  /** Opt-in payee refunds (ManagerOptions.payeeRefunds); undefined when off. */
+  readonly refunds?: RefundRetrier;
+
   constructor(private readonly o: ManagerOptions) {
     this.now = o.now ?? Date.now;
+    const f = o.facilitator;
+    if (o.payeeRefunds && f.finalize && (f.canFinalize?.() ?? false)) {
+      this.refunds = new RefundRetrier({
+        who: 'payee', submit: (id) => f.finalize!(id), status: (id) => o.chain.channel(id)?.status,
+        policy: typeof o.payeeRefunds === 'object' ? o.payeeRefunds : undefined, log: o.log, now: this.now,
+        onRefunded: (id) => o.onRefunded?.(id),
+      });
+    }
     this.periodEnd = o.nextPeriodEnd?.(this.now());
     if (o.cutoffLog) this.cutoffs = new AppendLog(o.cutoffLog);
   }
@@ -149,7 +172,8 @@ export class ChannelManager {
       let view;
       try { view = this.o.chain.channel(id); } catch (e) { this.o.onError?.(e, id, 'chain-state'); continue; } // one channel failing closed never stops the others
 
-      if (view?.status === 'RefundPending') { this.pendingCuts.delete(id); await this.refund(id); continue; }
+      // RefundPending: the funder submits its own refund. With the opt-in, the payee side starts one too, never awaited.
+      if (view?.status === 'RefundPending') { this.pendingCuts.delete(id); void this.refunds?.poke(id); continue; }
       if (!view || view.status === 'Closed') { this.pendingCuts.delete(id); continue; }
       const cuts = this.pendingCuts.get(id);
       if (cuts?.length) {
@@ -234,9 +258,10 @@ export class ChannelManager {
   /**
    * SR-12 / FR-08: an exit (event or ledger timer) is settled at once with closeByPayee and the latest voucher,
    * since claim is refused while Exiting. A manager that cannot close (a claim-only delegate) alerts the payee.
-   * The close pays the payee only; in unshielded mode the funder's remainder follows in a separate transaction
-   * (finalizeExit), retried by `refund` until it lands. Before contract revision v0.4.0 (option A) the refund was
-   * paid in the close itself, which a funder could block (SR-04c, docs/audit/unshielded-close-split.md).
+   * The close pays the payee only; in unshielded mode the remainder waits RefundPending for the funder's own
+   * finalizeExit (the payee submits it only with the opt-in `payeeRefunds`). Before contract revision v0.4.0
+   * (option A) the refund was paid in the close itself, which a funder could block (SR-04c,
+   * docs/audit/unshielded-close-split.md).
    */
   async exitClose(id: bigint, reason: string): Promise<SettleResult | undefined> {
     if (this.closed.has(id)) return undefined;
@@ -265,18 +290,6 @@ export class ChannelManager {
       this.o.onSettled?.({ ...r, reason });
       return r;
     } catch (e) { this.o.onError?.(e, id, reason); return undefined; }
-    finally { this.inFlight.delete(id); }
-  }
-
-  /**
-   * Unshielded RefundPending (a close left a remainder): submit finalizeExit, which anyone may submit and which pays
-   * only the committed refund address. Retried on every tick until the channel is Closed. Shielded channels are left
-   * to the funder, whose refund key alone can withdraw.
-   */
-  async refund(id: bigint): Promise<void> {
-    if (!this.o.facilitator.finalize || !(this.o.facilitator.canFinalize?.() ?? false) || this.inFlight.has(id)) return;
-    this.inFlight.add(id);
-    try { await this.o.facilitator.finalize(id); this.o.onRefunded?.(id); } catch (e) { this.o.onError?.(e, id, 'refund'); }
     finally { this.inFlight.delete(id); }
   }
 

@@ -4,7 +4,11 @@ Status: **option A implemented, 2026-12-15**, in `contracts/src/channel-core.com
 unchanged). The built contract matches the prototype's rows below exactly, and its keys are in
 [../verifier-keys-v0.4.0.md](../verifier-keys-v0.4.0.md), *Option A*. Option B's bundling is reduced to a MAY,
 pending a devnet check that a failing `finalizeExit` cannot undo the close ([plan.md](plan.md), *Spec v0.5*).
-Options B and C below are the record of what was weighed. Background: [amount-width.md](amount-width.md).
+Off-chain, revised 2026-12-16 after a review of 42eec3e: the funder submits its own refund (`FunderChannels`, with
+backoff and a cap); the payee side submits none unless it opts in (`payeeRefunds`), and then never from the SR-06
+reserve wallet or on the exit lane; a close's settlement reports only the close; and the payee gate refuses a
+contract whose verifier keys are not this revision's ([threat-model-and-coverage.md](threat-model-and-coverage.md),
+SR-12). Options B and C below are the record of what was weighed. Background: [amount-width.md](amount-width.md).
 
 ## The exploit (confirmed in the simulator)
 

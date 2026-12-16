@@ -83,6 +83,9 @@ export class MidnightBatchServerScheme implements SchemeNetworkServer {
     for (const g of gates) g.requestIds ??= this.requestIds;
   }
 
+  /** Service startup: the revision check of every deployment this payee serves (PayeeGate.verifyRevision). */
+  async verifyRevisions(): Promise<void> { for (const g of this.gates.values()) await g.verifyRevision(); }
+
   /** The stock route option for one of this payee's deployments (one per custody mode). */
   option(gate: PayeeGate): PaymentOption {
     const r = gate.requirements();

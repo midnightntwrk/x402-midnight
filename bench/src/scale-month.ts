@@ -289,7 +289,8 @@ async function month(mode: 'per-agent' | 'shared', b: Backend) {
   const refused: Record<string, number> = {};
   let paid = 0, paidAmount = 0n;
   const capital: number[] = [];
-  const lockedNow = () => b.funderState.channels().filter((c) => c.status === 'Open' || c.status === 'Exiting').reduce((s, c) => s + (c.deposited - c.claimed), 0n);
+  // RefundPending: a payee close left a remainder that stays locked until finalizeExit pays it to the funder.
+  const lockedNow = () => b.funderState.channels().filter((c) => c.status === 'Open' || c.status === 'Exiting' || c.status === 'RefundPending').reduce((s, c) => s + (c.deposited - c.claimed), 0n);
   const rotations: Array<Record<string, unknown>> = [];
   const tMonth = performance.now();
   for (const [s, list] of steps.entries()) {

@@ -23,6 +23,7 @@ import path from 'node:path';
 import { submitCallTx, withContractScopedTransaction } from '@midnightntwrk/midnight-js-contracts';
 import { MANAGED_DIR, type BuildName } from '@mn-x402/contracts/channel';
 import { ChannelSimulator } from '@mn-x402/contracts/simulator';
+import { expectedVerifierKeys, manifestContractOf, type VerifierKeyHashes } from '@mn-x402/contracts/verifier-keys';
 import { witnesses, type ChannelPrivateState } from '@mn-x402/contracts/witnesses';
 import { PushEventSource, channelFromLedger, type EventSource, type ChannelRegistry } from './chain-state.js';
 import { contractProviders } from './providers.js';
@@ -274,6 +275,12 @@ export class SimChain {
   now = 1_800_000_000;
   /** Fault injection for tests: runs before every call and may throw (e.g. a simulated WASM trap). */
   fault?: (circuit: string) => void;
+  /**
+   * The verifier keys this simulated deployment reports (revision check). The simulator runs this build's compiled
+   * circuits and proves nothing, so by default it reports this build's expected keys; a test sets other keys to stand
+   * for a deployment of another revision.
+   */
+  deployedVerifierKeys?: VerifierKeyHashes;
   private tx = 0;
   /** One call at a time, like transactions ordered into blocks: the simulator holds one state. */
   private lane: Promise<unknown> = Promise.resolve();
@@ -290,7 +297,7 @@ export class SimChain {
 
   registry(): ChannelRegistry {
     const snap = async (id: bigint) => (this.sim.has(id) ? channelFromLedger(id, this.sim.channel(id)) : undefined);
-    return { terms: snap, ledgerSnapshot: snap };
+    return { terms: snap, ledgerSnapshot: snap, verifierKeys: async () => this.deployedVerifierKeys ?? expectedVerifierKeys(manifestContractOf(this.sim.build)) };
   }
 
   ops(party: ChannelPrivateState): ChannelOps {

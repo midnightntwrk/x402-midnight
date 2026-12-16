@@ -157,9 +157,11 @@ pays it. The spec v0.5 wording:
   modes: the remainder is left pending, and `finalizeExit` withdraws it with no deadline. Unshielded adds: "Anyone may
   submit `finalizeExit`, which pays only the committed refund destination."
 - *Lifecycle*, step 5: "The resource server submits `closeByPayee` with its latest voucher. The unused funds are
-  refund-pending until `finalizeExit`, which the closing party or the funder submits." Bundling, MAY only: "The
-  closing party MAY submit `finalizeExit` in the same transaction as `closeByPayee`, if the network guarantees that
-  a failing `finalizeExit` cannot undo the close."
+  refund-pending until `finalizeExit`. The funder SHOULD submit `finalizeExit` after a close that leaves a
+  remainder; the resource server MAY." (Revised 2026-12-16 after the review of 42eec3e: the refund is the funder's,
+  and a resource server that submits it pays for it.) Bundling, MAY only, unchanged: "The closing party MAY submit
+  `finalizeExit` in the same transaction as `closeByPayee`, if the network guarantees that a failing `finalizeExit`
+  cannot undo the close."
 - *POST /settle*: `status` is `refund_pending` after `close` in both modes (today "shielded, after `close`").
 - *Mapping to the base scheme*, the `close` row: "`closeByPayee` settles a final voucher and ends the channel's
   payments; the remainder leaves through `finalizeExit`."
@@ -167,7 +169,9 @@ pays it. The spec v0.5 wording:
   refund pending.
 - *Security and Trust*: the resource server's guarantee ("can redeem any voucher it holds … through `close` until
   `finalizeExit` lands") stays as written, and now holds at every amount. The funder's refund after a close takes a
-  separate transaction, which the funder can always submit itself.
+  separate transaction, which the funder SHOULD submit itself (the resource server MAY). A channel can stay
+  refund-pending indefinitely without loss: only `finalizeExit` is accepted, and it pays only the committed refund
+  destination.
 - *Version history*: contract revision `v0.4.0`'s unshielded builds split the close, because the one-call close could
   be blocked by the funder above 2^64 (SR-04c).
 
@@ -184,7 +188,14 @@ in its transcript). Does the failure roll back the close?
   removed, and the spec says the two are separate transactions.
 - If it does not, the MAY stands.
 
-The services already submit `finalizeExit` as a separate transaction and never bundle.
+The services never bundle. Since 2026-12-16 the funder submits `finalizeExit` itself (`FunderChannels`), and the
+payee side only with the opt-in `payeeRefunds`, each as a separate transaction.
+
+**Devnet item: a lost refund race.** Two parties submit `finalizeExit` for the same RefundPending channel (the funder
+and an opted-in payee, or two funder replicas). The second fails at the contract (`channel not exiting`). Does the
+losing transaction still cost DUST (fees paid by a transaction that fails in its fallible part), or is it refused
+before fees are taken? The answer decides whether an opted-in payee should wait before submitting, to give the
+funder's own refund time to land.
 
 Amount width and the close split are explicit items in the audit scope (section 3, *Amount width*).
 

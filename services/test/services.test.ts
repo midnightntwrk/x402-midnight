@@ -435,7 +435,7 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       await expect(fac.settle(w.gate.latestVoucher(w.channelId)!, { lane: 'exit' })).rejects.toThrow(/channel exiting: claim is refused/);
       const r = await fac.close(w.gate.latestVoucher(w.channelId)!, { lane: 'exit' });
       expect(r.kind).toBe('close');
-      expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 40n, status: 'Closed', refunded: 960n });
+      expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 40n, status: 'RefundPending' }); // the funder's refund is its own (not from the reserve)
     });
     it('DUST contention as midnight-js delivers it (wallet failure only on the sanitized cause) is retried, bounded, and logged', async () => {
       // The form recorded on the local devnet, 2026-11-30 (one DUST coin, two settlements at once).
@@ -537,17 +537,23 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req);
       await w.facilitator.settle(v.payload);
       await w.funder.startExit(w.channelId, w.deadline());
-      await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000); // the manager closes the exit at once (SR-12)
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000); // the manager closes the exit at once (SR-12)
+      await w.funder.finalizeExit(w.channelId); // the funder's own refund
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
       m.stop();
       expect([...new Set(m.seen.map((e) => e.event.type))].sort()).toEqual(['ChannelClosed', 'Claimed', 'ExitStarted', 'RefundPending', 'ToppedUp'].sort());
     });
-    it('FR-08 / SR-12: on ExitStarted closes at once with closeByPayee and the latest voucher; the funder gets exactly deposited - claimed in the next transaction (finalizeExit)', async () => {
+    it('FR-08 / SR-12: on ExitStarted closes at once with closeByPayee and the latest voucher; the funder gets exactly deposited - claimed in its own next transaction (finalizeExit)', async () => {
       const settled: Array<[string, string]> = [];
       const m = manager({ onSettled: (r: any) => settled.push([r.reason, r.kind]) }); m.start(0);
       for (let i = 0; i < 7; i++) { const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req); }
       await w.funder.startExit(w.channelId, w.deadline());
-      await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000);
       await expect.poll(() => settled).toEqual([['exit-started', 'close']]);
+      await m.tick(); // the payee side does not submit the refund by default
+      expect(w.chain.payouts.filter((p) => p.to === 'bb'.repeat(32))).toEqual([]);
+      await w.funder.finalizeExit(w.channelId); // the funder's own refund (FunderChannels does this automatically)
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
       m.stop();
       expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 70n, refunded: 930n });
       expect(w.chain.payouts.filter((p) => p.to === 'bb'.repeat(32)).map((p) => p.amount)).toEqual([1_000n - 70n]);
@@ -555,7 +561,7 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       const closeTx = w.chain.payouts.find((p) => p.to === 'aa'.repeat(32))!.txId, refundTx = w.chain.payouts.find((p) => p.to === 'bb'.repeat(32))!.txId;
       expect(refundTx).not.toBe(closeTx);
     });
-    it('option A: a close whose finalizeExit fails stays RefundPending; the manager retries finalizeExit until the refund lands', async () => {
+    it('option A, opt-in payeeRefunds: a failing finalizeExit leaves the channel RefundPending; the manager retries with backoff until the refund lands', async () => {
       let fails = 1;
       const real = new UnshieldedSettlement(w.anyone, w.payee);
       const flaky: Settlement = {
@@ -564,12 +570,16 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       };
       const fac = new Facilitator(w.state, flaky, new ProvingQueue(1), { attempts: 0, delayMs: 1 });
       for (let i = 0; i < 3; i++) { const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req); }
-      const r = await fac.close(w.gate.latestVoucher(w.channelId)!);
-      expect(r.refund).toMatchObject({ amount: 1_000n - 30n, error: expect.stringMatching(/DUST/) });
+      await fac.close(w.gate.latestVoucher(w.channelId)!);
       await w.state.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000);
-      const refunded: bigint[] = [];
-      const m = manager({ facilitator: fac, onRefunded: (id: bigint) => refunded.push(id) });
-      await m.tick();
+      const refunded: bigint[] = [], logs: any[] = [];
+      const m = manager({ facilitator: fac, onRefunded: (id: bigint) => refunded.push(id), payeeRefunds: { baseDelayMs: 1_000 }, log: (e: any) => logs.push(e) });
+      await m.tick(); await m.refunds!.idle();
+      expect(logs).toEqual([expect.objectContaining({ event: 'refund-failed', who: 'payee', attempt: 1, reason: expect.stringMatching(/DUST/) })]);
+      await m.tick(); await m.refunds!.idle(); // still backing off: no attempt
+      expect(m.refunds!.stateOf(w.channelId)).toMatchObject({ attempts: 1 });
+      w.chain.now += 1; // one second on the manager's clock: the backoff has elapsed
+      await m.tick(); await m.refunds!.idle();
       await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
       expect(refunded).toEqual([w.channelId]);
       expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 30n, refunded: 970n, status: 'Closed' });
@@ -612,7 +622,7 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
         await m.tick();
         expect(settled).toEqual(['exit-ledger']);
         expect(alerts[0]).toMatchObject({ source: 'ledger' });
-        await expect(w.chain.registry().ledgerSnapshot(w.channelId)).resolves.toMatchObject({ claimed: 60n, status: 'Closed' }); // closed by the payee (SR-12)
+        await expect(w.chain.registry().ledgerSnapshot(w.channelId)).resolves.toMatchObject({ claimed: 60n, status: 'RefundPending' }); // closed by the payee (SR-12); the refund is the funder's
         expect(w.chain.payouts.filter((p) => p.to === hex(PAYEE_ADDR)).reduce((a, p) => a + p.amount, 0n)).toBe(60n); // everything accepted was paid
       });
       it('ExitStarted delayed by half the dispute window: settled from the ledger first; the late event causes no second settle', async () => {
@@ -623,8 +633,8 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
         await w.funder.startExit(w.channelId, w.deadline());
         w.chain.now += Number(WINDOW) / 2;
         await m.tick();
-        release(); // ExitStarted, then the payee's own ChannelClosed
-        await st.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
+        release(); // ExitStarted, then the payee's own close (RefundPending)
+        await st.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000);
         await m.tick();
         m.stop();
         expect(settled).toEqual(['exit-ledger']);
@@ -654,7 +664,7 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       expect(w.state.channel(w.channelId)!.status).toBe('Open');
       nowMs += 60_000;
       await m.tick();
-      expect(w.state.channel(w.channelId)).toMatchObject({ status: 'Closed', claimed: 60n, refunded: 940n });
+      expect(w.state.channel(w.channelId)).toMatchObject({ status: 'RefundPending', claimed: 60n }); // the remainder waits for the funder's finalizeExit
       // Alert: a second channel in exit with < 25% of its window left.
       const id2 = await w.open(3n, 100n);
       await w.gate.register(id2);
@@ -759,6 +769,9 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       await w.facilitator.settle(w.gate.latestVoucher(w.channelId)!);
       for (let i = 0; i < 8; i++) { const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req); }
       await w.facilitator.close(w.gate.latestVoucher(w.channelId)!);
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000);
+      await w.funder.finalizeExit(w.channelId); // the funder's own refund
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
     };
     const exportsOf = () => ({ signer: w.signer.exportLog() as ExportRecord[], payee: w.gate.exportReceipts() as ExportRecord[] });
     it('rebuilds the channel, reconciles with on-chain state and verifies both exports: zero discrepancies', async () => {

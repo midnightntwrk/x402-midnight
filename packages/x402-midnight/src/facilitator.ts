@@ -308,7 +308,8 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     let markSubmitted!: () => void;
     const flight: Flight = { before, submitted: new Promise<void>((r) => { markSubmitted = r; }), done: undefined as unknown as Promise<Outcome> };
     for (const c of chans) this.busy.add(c);
-    flight.done = onSubmitted((txId) => { flight.txId = txId; markSubmitted(); }, async (): Promise<SettleResult[]> => {
+    // The settlement's own transaction is the first one submitted; a later one (none today) never replaces it.
+    flight.done = onSubmitted((txId) => { flight.txId ??= txId; markSubmitted(); }, async (): Promise<SettleResult[]> => {
       if (p.type === 'close') return [await f.close(vs[0], { lane })];
       if (vs.length === 1) return [await f.settle(vs[0], { lane })];
       const b = await f.settleBatch(vs);
@@ -431,7 +432,14 @@ export class RemoteSettlement implements SettlementPort {
     let r = await this.client.settle(body, req);
     // Only settlement_pending is retried, once, with the same payload: the facilitator waits on the same transaction.
     if (!r.success && r.errorReason === SETTLEMENT_PENDING && r.transaction) r = await this.client.settle(body, req);
-    if (!r.success) throw new RemoteSettleError(type, r, adoptChannelStates(r, req.network, [v.channelId]));
+    if (!r.success) {
+      const states = adoptChannelStates(r, req.network, [v.channelId]);
+      // A close still pending at the facilitator but already reflected in the channel state it returned (closed, or
+      // refund_pending after an unshielded close with a remainder) has landed: report the close, never throw.
+      const landed = type === 'close' && r.errorReason === SETTLEMENT_PENDING && !!r.transaction
+        && (states?.[0]?.status === 'closed' || states?.[0]?.status === 'refund_pending');
+      if (!landed) throw new RemoteSettleError(type, r, states);
+    }
     const x = (r.extra ?? {}) as Record<string, any>;
     return {
       txId: r.transaction, status: 'SucceedEntirely', proveMs: x.proveMs, totalMs: Math.round(performance.now() - t0),
@@ -444,8 +452,8 @@ export class RemoteSettlement implements SettlementPort {
   /** SR-12: exits settle with close; local close (the payee's own) or a remote close grant. */
   canClose(channelId: bigint) { return this.localClose ? (this.localClose.canClose?.(channelId) ?? true) : this.remoteCanClose; }
   /**
-   * Unshielded RefundPending retries (finalizeExit, permissionless) go through the local close settlement when there
-   * is one. A remote close is followed by finalizeExit on the shared facilitator's side (its Facilitator.close).
+   * Opt-in payee refunds (ChannelManager payeeRefunds; finalizeExit, permissionless) go through the local close
+   * settlement when there is one. A close, local or remote, never submits the refund: that is the funder's.
    */
   get finalize() { const l = this.localClose; return l?.finalize ? (id: bigint) => l.finalize!(id) : undefined; }
   canFinalize() { return this.localClose?.canFinalize?.() ?? false; }

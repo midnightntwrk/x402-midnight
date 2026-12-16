@@ -82,6 +82,12 @@ the shielded coin's Merkle index (`Uint<64>`, the ledger's `mt_index`), the shie
   at the ledger.
 - **Unshielded channels:** 2^127 and above is reachable only through several top-ups of a token with a supply that
   large, which takes about 2^63 mints.
+- **`deposited` is not capped below 2^127** (recorded 2026-12-16). The contract keeps it in a `Uint<128>` and accepts
+  top-ups up to 2^128 − 1; nothing in the contract or the services refuses a deposit of 2^127 or more. A single
+  payout of 2^127 or more (one claim, one close's payout, or one `finalizeExit` refund) is then a malformed
+  transaction at the ledger (`BalanceCheckConversionFailure`): the call fails and the channel is unchanged, never
+  truncated. Claims can stay below the limit by settling more often; a refund of 2^127 or more cannot be split.
+  Unreachable in practice: it needs a token with a supply of 2^127 or more, about 2^63 mints.
 
 ## Tests (added 2026-12-15)
 

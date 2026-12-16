@@ -340,11 +340,13 @@ async function main() {
     check((await waitBalance(payee, m, payeeBefore + total)) >= payeeBefore + total, `${m}: the payee wallet received ${total} (claims built and paid for by the shared facilitator's wallet)`);
     const c = await manager[m].close(cid, 'close');
     if (c) record(m, 'closeByPayee (payee)', 'payee', c);
-    // Unshielded: the facilitator's finalizeExit paid the remainder in its own transaction after the close (option A).
-    if (c?.refund && 'txId' in c.refund) record(m, 'finalizeExit (refund)', 'payee', { txId: c.refund.txId, status: 'SucceedEntirely', totalMs: 0 } as TxOutcome);
     const refund = DEPOSIT - total;
     let refundOut: TxOutcome | undefined;
     if (m === 'unshielded') {
+      // Option A: the close paid only the payee; the funder (treasury) submits its own refund, finalizeExit from
+      // RefundPending, in its own transaction. The payee side does not pay for it.
+      await payeeU.waitFor(cid, (v) => v?.status === 'RefundPending', 300_000);
+      record(m, 'finalizeExit (treasury refund)', 'treasury', await retryDust(() => treasuryOpsU.finalizeExit(cid)));
       await payeeU.waitFor(cid, (v) => v?.status === 'Closed', 300_000);
     } else {
       await funderS.waitFor(cid, (v) => v?.status === 'RefundPending', 300_000);
@@ -403,10 +405,10 @@ async function main() {
   const ownOps = await uops(payee, { payeeSecret: ownSecret }, 'payee-own');
   const closeP = await retryDust(() => ownOps.closeByPayee(ownLast!));
   log({ event: 'tx', mode: 'unshielded', label: 'closeByPayee (own payee secret)', party: 'payee', txId: closeP.txId, proveMs: closeP.proveMs, totalMs: closeP.totalMs });
-  // The close pays the payee only; the remainder leaves through finalizeExit, in its own transaction (option A).
+  // The close pays the payee only; the funder (treasury) submits its own refund, finalizeExit, in its own transaction (option A).
   await payeeU.waitFor(pid, (v) => v?.status === 'RefundPending', 300_000);
-  const finP = await retryDust(() => ownOps.finalizeExit(pid));
-  log({ event: 'tx', mode: 'unshielded', label: 'finalizeExit (own payee secret channel, refund)', party: 'payee', txId: finP.txId, proveMs: finP.proveMs, totalMs: finP.totalMs });
+  const finP = await retryDust(() => treasuryOpsU.finalizeExit(pid));
+  log({ event: 'tx', mode: 'unshielded', label: 'finalizeExit (own payee secret channel, treasury refund)', party: 'treasury', txId: finP.txId, proveMs: finP.proveMs, totalMs: finP.totalMs });
   const closedP = await payeeU.waitFor(pid, (v) => v?.status === 'Closed', 300_000);
   check(closedP?.claimed === 4n * PRICE, 'own payee secret: the payee closed the channel with its own secret and collected all 4 charges', { claimed: closedP?.claimed });
 

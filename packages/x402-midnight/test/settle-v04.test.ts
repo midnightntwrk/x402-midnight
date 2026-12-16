@@ -126,6 +126,10 @@ describe('POST /settle (spec v0.4)', () => {
     const scheme = new MidnightBatchFacilitatorScheme({ [w.chain.contractAddress]: w.facilitator });
     const req = claimReq(w), body = settlePayload('jubjub', 'close', v);
     expect(await call(scheme, req, body)).toMatchObject({ success: true });
+    // The close leaves the remainder RefundPending for the funder's own finalizeExit: already closed for the payee.
+    await w.state.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000);
+    expect(await call(scheme, req, body)).toMatchObject({ success: false, errorReason: x402Error('channel_closed'), extra: { channelStates: [{ status: 'refund_pending' }] } });
+    await w.funder.finalizeExit(w.channelId);
     await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
     expect(await call(scheme, req, body)).toMatchObject({ success: false, errorReason: x402Error('channel_closed'), extra: { channelStates: [{ status: 'closed' }] } });
     expect(await call(scheme, req, settlePayload('jubjub', 'claim', v))).toMatchObject({ success: false, errorReason: x402Error('channel_closed') });

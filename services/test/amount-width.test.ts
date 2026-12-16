@@ -80,14 +80,16 @@ describe.each(BUILDS)('amount width, unshielded %s build', (build) => {
       expect(paidTo(w, REFUND_ADDR)).toBe(0n);
     });
 
-    it('open -> claim -> close with a remainder: the payee gets the cumulative; finalizeExit, in its own transaction, the rest', async () => {
+    it('open -> claim -> close with a remainder: the payee gets the cumulative; the funder\'s finalizeExit, in its own transaction, the rest', async () => {
       const w = await world();
       await pay(w, 1n);
       await w.facilitator.settle(w.gate.latestVoucher(w.channelId)!);
       await pay(w, 1n);
       const r = await w.facilitator.close(w.gate.latestVoucher(w.channelId)!);
-      expect(r.refund).toMatchObject({ amount: D - 2n * P, txId: expect.any(String) });
-      expect(r.refund && 'txId' in r.refund ? r.refund.txId : '').not.toBe(r.txId);
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000);
+      expect(paidTo(w, REFUND_ADDR)).toBe(0n); // the close paid only the payee
+      const fin = await w.funder.finalizeExit(w.channelId); // the funder submits its own refund
+      expect(fin.txId).not.toBe(r.txId);
       await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
       expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 2n * P, refunded: D - 2n * P, status: 'Closed' });
       expect(paidTo(w, PAYEE_ADDR)).toBe(2n * P);
@@ -116,8 +118,9 @@ describe.each(BUILDS)('amount width, unshielded %s build', (build) => {
       const v = w.gate.latestVoucher(w.channelId)!;
       await w.funder.startExit(w.channelId, w.deadline());
       await expect(w.facilitator.settle(v)).rejects.toThrow(/exiting|claim is refused|not open/i); // claim is refused while Exiting
-      const r = await w.facilitator.close(v, { lane: 'exit' });
-      expect(r.refund).toMatchObject({ amount: D - 2n * P });
+      await w.facilitator.close(v, { lane: 'exit' });
+      await w.state.waitFor(w.channelId, (c) => c?.status === 'RefundPending', 5_000);
+      await w.funder.finalizeExit(w.channelId);
       await w.state.waitFor(w.channelId, (c) => c?.status === 'Closed', 5_000);
       expect(w.state.channel(w.channelId)).toMatchObject({ claimed: 2n * P, refunded: D - 2n * P, status: 'Closed' });
       expect(paidTo(w, PAYEE_ADDR)).toBe(2n * P);

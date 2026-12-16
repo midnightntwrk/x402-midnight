@@ -29,6 +29,7 @@
     "./witnesses": "./src/witnesses.ts",
     "./signers": "./src/signers.ts",
     "./shielded": "./src/shielded.ts",
-    "./shielded-simulator": "./src/shielded-simulator.ts"
+    "./shielded-simulator": "./src/shielded-simulator.ts",
+    "./verifier-keys": "./src/verifier-keys.ts"
   }
 }
