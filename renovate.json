@@ -2,5 +2,16 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "local>midnightntwrk/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "The Midnight stack is upgraded by hand: every bump changes the compiled circuits or the verifier keys, so it is checked and recompiled together.",
+      "matchPackageNames": [
+        "@midnightntwrk/**",
+        "@midnight-ntwrk/**",
+        "ghcr.io/midnight-ntwrk/**"
+      ],
+      "enabled": false
+    }
   ]
 }
