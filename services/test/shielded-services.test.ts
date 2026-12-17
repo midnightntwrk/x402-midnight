@@ -506,14 +506,13 @@ describe('M2s shielded services', () => {
 
 /**
  * Amount width, shielded build, end to end (policy signer, wire format, payee gate, facilitator, the contract and the
- * Compact runtime's Zswap handling in the simulator). Deposits at 2^64 - 1, 2^64 and 2^128 - 1, paid in equal charges.
+ * Compact runtime's Zswap handling in the simulator). Deposits at 2^64 - 1, 2^64 and 2^127 - 2, paid in equal charges.
  * The shielded contract has no 64-bit VM arithmetic: every amount moves as a coin value (Uint<128>). The simulator
- * does not run the ledger's Zswap balancing, which works in i128 (a coin of 2^127 or more cannot balance), so the
- * 2^128 - 1 case shows the contract and the services carry the full width only. See docs/audit/amount-width.md.
+ * does not run the ledger's Zswap balancing, which works in i128 (a coin of 2^127 or more cannot balance). Spec v0.5
+ * caps wire amounts at 2^127 - 1, so the top case is just below that cap. See docs/audit/amount-width.md.
  */
 describe('amount width, shielded build', () => {
-  const U128_MAX = (1n << 128n) - 1n;
-  const CASES: Array<[string, bigint, bigint]> = [['2^64 - 1', (1n << 64n) - 1n, 3n], ['2^64', 1n << 64n, 4n], ['2^128 - 1', U128_MAX, 3n]];
+  const CASES: Array<[string, bigint, bigint]> = [['2^64 - 1', (1n << 64n) - 1n, 3n], ['2^64', 1n << 64n, 4n], ['2^127 - 2', (1n << 127n) - 2n, 3n]];
   describe.each(CASES)('deposit %s', (_name, D, n) => {
     const P = D / n;
     const world = () => shieldedWorld(D, P, P, 2n * D);

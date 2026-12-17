@@ -82,7 +82,11 @@ circuit moves to a larger k.
 - **Docs.** README versions, `reference-implementation.md`, `audit-scope.md` counts, the threat model and the
   review findings (L-1 closed by the revision).
 
-### Spec v0.5: what else it aligns (listed 2026-12-15, not started)
+### Spec v0.5: what else it aligns (listed 2026-12-15; written 2026-12-16)
+
+**Status (2026-12-16):** every item below is in the spec file
+(`docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md`, v0.5). The reference
+implementation does not yet emit the three new error codes; see *Spec and code* at the end of this list.
 
 Spec v0.5 carries the L-1 change above. It also aligns with three upstream changes merged since `binding-v0.4`
 was written, all to the EVM binding or the core spec: x402-foundation/x402 PR 4571 (pending withdrawals, unclaimable
@@ -245,6 +249,50 @@ Amount width and the close split are explicit items in the audit scope (section 
    ones (for example `channel_closed` in *POST /verify*, and the prefix-plus-suffix rows of *Error Codes*). Use the
    full names everywhere: in *Error Codes*, one row per full code with its meaning (the new codes above included),
    as EVM's binding does, and the full name wherever the text names a code.
+
+**Privacy: the public auth hashes (added 2026-12-16).** In shielded mode `funderAuth` and `payeeAuth` are public
+channel state, but *Privacy Considerations* listed only the voucher key, dispute window, exit deadline and record keys
+as fresh per channel.
+
+- *What stays public* adds `funderAuth`, with the rule: in shielded mode a funder MUST use a fresh funder secret for
+  every channel. RECOMMENDED: derive it from a master secret with a domain-separated hash, as `channelFunderSecret`
+  does (review M-2). A reused secret gives every channel the same public `funderAuth`, so anyone can link a buyer's
+  channels across sellers.
+- *What stays public* adds `payeeAuth`: by default a server's `receiverAuthorizer` is shared across its channels, so
+  anyone can group a seller's channels. Acceptable for a seller that doesn't need unlinkability; a server that does
+  SHOULD use a per-channel payee secret (the MAY under *Client: Payment Construction*).
+- *Periodic line rotation* unlinks only with a fresh funder secret as well as a fresh salt, plus a per-channel payee
+  secret where the pair's relationship is itself sensitive.
+- The MUST is scoped to shielded mode. Unshielded channels publish the refund address as well, so a fresh funder
+  secret alone does not unlink them; *Unshielded mode* says that `funderAuth` and the refund address link a funder's
+  channels unless both are fresh.
+
+**Reference implementation check (2026-12-16).** Shielded: every open derives the channel's funder secret from the
+treasury's master and the channel's fresh secret (`channelFunderSecret`, `packages/chain/src/shielded.ts`, used by
+both the network and the simulator ops), so the treasury, M2s, M3's shielded mode and the shared-channel harness all
+open with a fresh `funderAuth`. `services/test/funder-auth-fresh.test.ts` opens two channels from one shielded
+treasury and checks that their `funderAuth` differ. Unshielded reuses one funder secret per treasury, by design:
+`unshieldedFunderBackend` holds one `ChannelOps`, so every channel a treasury opens shares its `funderAuth` (and its
+refund address). The same holds in M2 (one secret per build, the same across runs), M3's unshielded mode (one per
+mode, the same across runs), the shared-channel harness and the month-scale run (one per run). The SR-04c and
+revision items draw a fresh secret per channel. Not changed: the unshielded spec makes no unlinkability claim, and
+per-channel unshielded secrets would change `ChannelOps` after the reference evidence.
+
+**Spec and code (2026-12-16).** Where the v0.5 text and the reference implementation differ:
+
+- `invalid_batch_settlement_midnight_withdrawal_pending`: the payee gate and the facilitator still answer an Exiting
+  channel with `channel_closed`, without `channelState.status`.
+- `invalid_batch_settlement_midnight_facilitator_insufficient_balance`: a fee shortfall surfaces as
+  `transaction_failed`.
+- `invalid_batch_settlement_midnight_delegated_settle_unauthenticated`: the reference facilitator has no caller
+  authentication; it serves one resource server.
+- Codes the spec lists that the reference never emits (unchanged from v0.4): `scheme` and `network_mismatch` (no check in
+  the reference emits them), `custody_mismatch`, `voucher_scheme_mismatch` and
+  `withdraw_delay_out_of_range` (a mismatched `extra` is `extra`), `receipt_head_mismatch` (a chain mismatch is the
+  corrective 402), and `claim_transaction` and `close_transaction` (the facilitator answers `transaction_failed`).
+- `amountFromWire` now refuses amounts above 2^127 − 1 (it refused only 2^128 and above), and the services' width
+  tests top out at 2^127 − 2. The spec's rule that a funder deposits at most 2^127 − 1 into one channel is not enforced
+  by the contract (it accepts top-ups up to 2^128 − 1; [amount-width.md](amount-width.md)), which v0.4.0 leaves as is.
 
 **Reference evidence (2026-12-16).** [Preprod, 2026-12-16](../evidence/preprod-2026-12-16/README.md) is the
 reference evidence for `v0.4.0` and spec v0.5. It ran at `67e4377` and `f58762e`, which differ from `1ea261d` only in

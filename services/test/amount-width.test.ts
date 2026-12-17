@@ -16,7 +16,7 @@
 /**
  * Amount width, unshielded builds (Jubjub and P-256), end to end through the services: policy signer (SQLite TEXT
  * counters), the wire format (decimal strings), the payee gate (receipt chain), the facilitator and the contract in
- * the simulator. Deposits at 2^64 - 1, 2^64 and 2^128 - 1, paid in equal charges so the cumulative reaches the deposit
+ * the simulator. Deposits at 2^64 - 1, 2^64 and 2^127 - 2, paid in equal charges so the cumulative reaches the deposit
  * exactly; every payout, refund and counter is checked to the unit.
  *
  * Contract revision v0.4.0, option A: closeByPayee pays only the payee and leaves any remainder RefundPending; the
@@ -24,27 +24,31 @@
  * (which used to cap a close with both a payout and a refund below 2^64, SR-04c) no longer applies.
  *
  * The simulator runs the contract and the Compact runtime, not the ledger. Ledger 9 balances each transaction in
- * i128 (an unshielded value of 2^127 or more is a malformed transaction), so the 2^128 - 1 case shows the contract
- * and the services carry the full width, not that the ledger would accept those transfers. See
+ * i128 (an unshielded value of 2^127 or more is a malformed transaction). Spec v0.5 caps wire amounts at 2^127 - 1, so
+ * the top case is just below that cap; the contract alone is exercised at 2^128 - 1 in contracts/test/security.test.ts. See
  * docs/audit/amount-width.md.
  */
 import { describe, it, expect } from 'vitest';
 import { BUILDS } from '@mn-x402/contracts/channel';
-import { amountFromWire, amountToWire, nextReceiptHead, voucherVerifier } from '@mn-x402/sdk';
+import { amountFromWire, amountToWire, nextReceiptHead, voucherVerifier, MAX_AMOUNT } from '@mn-x402/sdk';
 import { makeWorld, hex, PAYEE_ADDR, REFUND_ADDR, type World } from './world.js';
 
 const U64_MAX = (1n << 64n) - 1n;
 const U128_MAX = (1n << 128n) - 1n;
+const U127_MAX = (1n << 127n) - 1n;
 /** Deposit and the number of equal charges that sum to it. */
-const CASES: Array<[string, bigint, bigint]> = [['2^64 - 1', U64_MAX, 3n], ['2^64', 1n << 64n, 4n], ['2^128 - 1', U128_MAX, 3n]];
+// The top case is the wire format's largest amount (spec v0.5): every voucher crosses the wire. The contract alone is
+// exercised at 2^128 - 1 in contracts/test/security.test.ts (SR-04b).
+const CASES: Array<[string, bigint, bigint]> = [['2^64 - 1', U64_MAX, 3n], ['2^64', 1n << 64n, 4n], ['2^127 - 2', U127_MAX - 1n, 3n]]; // 2^127 - 1 is prime: the largest deposit below it that 3 equal charges reach
 
 const paidTo = (w: World, addr: Uint8Array) => w.chain.payouts.filter((p) => p.to === hex(addr)).reduce((a, p) => a + p.amount, 0n);
 const pay = async (w: World, k: bigint) => { for (let i = 0n; i < k; i++) { const v = await w.voucherFor(); await w.gate.accept(v.payload, v.req); } };
 
 describe('amount width: the wire format and the receipt chain carry 128 bits', () => {
-  it('decimal amounts round-trip at 2^64 - 1, 2^64 and 2^128 - 1; 2^128 is refused', () => {
-    for (const x of [U64_MAX, 1n << 64n, U128_MAX]) expect(amountFromWire(amountToWire(x), 'x')).toBe(x);
-    expect(() => amountFromWire((1n << 128n).toString(), 'x')).toThrow(/exceeds 128 bits/);
+  it('decimal amounts round-trip at 2^64 - 1, 2^64 and 2^127 - 1; 2^127 and 2^128 - 1 are refused (spec v0.5, Encoding)', () => {
+    for (const x of [U64_MAX, 1n << 64n, U127_MAX]) expect(amountFromWire(amountToWire(x), 'x')).toBe(x);
+    expect(U127_MAX).toBe(MAX_AMOUNT);
+    for (const x of [1n << 127n, U128_MAX, 1n << 128n]) expect(() => amountFromWire(x.toString(), 'x')).toThrow(/exceeds 2\^127 - 1/);
   });
   it('a receipt step over a 2^128 - 1 charge differs from one over 2^64 - 1 (no truncation in the hash input)', () => {
     expect(nextReceiptHead(0n, 5n, U128_MAX)).not.toBe(nextReceiptHead(0n, 5n, U64_MAX));

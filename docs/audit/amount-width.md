@@ -67,11 +67,12 @@ the shielded coin's Merkle index (`Uint<64>`, the ledger's `mt_index`), the shie
 | Shielded contract (`channel-shielded-jubjub.compact`, `shielded-core.compact`) | `ChannelState.deposited` and `claimed`, the coin value, `cumulative`, payout and refund; the audit and party records (as Fields) | `Uint<128>`; `topUp`'s sum cast refuses a total past 2^128 − 1 (SR-04) |
 | Voucher message | Jubjub: `cumulative as Field`. P-256: SHA-256 of a struct whose `cumulative` is `Uint<128>` | Full |
 | Receipt chain | `transientHash([tag, head, requestHash, charge])`, with `charge` as a Field | Full |
-| SDK (`packages/sdk`) | `bigint` throughout; the wire format's decimal strings are parsed by `amountFromWire`, which refuses 2^128 and above | 128 bits |
+| SDK (`packages/sdk`) | `bigint` throughout; the wire format's decimal strings are parsed by `amountFromWire`, which refuses amounts above 2^127 − 1 (since 2026-12-16, spec v0.5; it refused only 2^128 and above before) | 2^127 − 1 on the wire |
 | Policy signer (`services/src/policy-signer.ts`, `signer-store.ts`) | `bigint`; SQLite columns `last`, `cumulative` and `period_spent` are `TEXT`; it refuses `cumulative > deposited` | Full |
 | Payee gate, facilitator, watcher, audit | `bigint`; event and record decoders read all 16 bytes or the whole Field | Full |
 | x402 layer (`packages/x402-midnight`) | `amount` is an atomic-unit string `{ asset, amount }` (money prices are refused); the stock `@x402/core` parses amounts with `BigInt` | Full |
 | Spec v0.4, *Encoding* | "Amounts are atomic-unit integers, written as decimal strings, of at most 128 bits" | 128 bits, which is more than the ledger accepts in one transfer (2^127 − 1) |
+| Spec v0.5, *Encoding* | Amounts from 0 to 2^127 − 1; a funder MUST NOT deposit more than 2^127 − 1 into one channel in total (not enforced by the contract) | 2^127 − 1 |
 
 ## Reachability
 

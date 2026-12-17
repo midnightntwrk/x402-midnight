@@ -29,7 +29,7 @@ python3 -I docs/upstream/x402/independent-check/verify_jubjub_vectors.py \
     same `check` circuit byte for byte (2026-11-20);
   - the stdlib's body is compiled into compactc and is not in the Rust sources.
 
-**What it checks** (`run-v0.4-2026-12-03.txt`: 170 passed, 0 failed, on contract revision v0.4.0, whose records derive
+**What it checks** (`run-v0.5-2026-12-16.txt`: the same 170 passed on 2026-12-16, for spec v0.5, whose vectors are unchanged; `run-v0.4-2026-12-03.txt`: 170 passed, 0 failed, on contract revision v0.4.0, whose records derive
 the ephemeral scalar in-circuit; `run-v0.3-2026-11-20.txt`: 157 on contract revision v0.3.0; `run-v0.3.txt`, the same 157 on 2026-10-21; `run-v0.2.txt`, 148, is the v0.2 file's run). The binding's own formulas come from the
 specification:
 
@@ -82,7 +82,7 @@ verifies with `openssl pkeyutl -verify` over the digest as given (no prehash, li
 ```bash
 python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py \
   docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
-# expected: "== 8 passed, 0 failed" (run-openssl-v0.4-2026-12-03.txt and run-openssl-v0.3-2026-11-20.txt, OpenSSL 4.1.0)
+# expected: "== 8 passed, 0 failed" (run-openssl-v0.5-2026-12-16.txt, run-openssl-v0.4-2026-12-03.txt and run-openssl-v0.3-2026-11-20.txt, OpenSSL 4.1.0)
 ```
 
 ## In the contract's own claim circuit
@@ -90,7 +90,7 @@ python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py \
 `bench/src/x402-vectors.ts --check <vectors>` regenerates every value from the current build and runtime, reuses
 the file's Jubjub signatures (each only for the digest it was committed with), claims every voucher in the real
 `claim` circuit, refuses both invalid cases there, and exits 1 unless the output equals the file
-(`run-circuit-v0.4-2026-12-03.txt`: identical, on contract revision v0.4.0; `run-circuit-v0.3-2026-11-20.txt`: identical,
+(`run-circuit-v0.5-2026-12-16.txt`: identical, on contract revision v0.4.0 with option A, compactc 0.37.0; `run-circuit-v0.4-2026-12-03.txt`: identical, on contract revision v0.4.0; `run-circuit-v0.3-2026-11-20.txt`: identical,
 on contract revision v0.3.0). The v0.4 file's records section was regenerated with `--records`, which rewrites only
 that section; every other section is the v0.3 file's, unchanged.
 
@@ -105,7 +105,7 @@ signature check. It never reimplements a primitive.
 # Rust 1.95 (rust/rust-toolchain.toml pins it); the first build fetches midnight-ledger at the pinned revision
 cd docs/upstream/x402/independent-check/rust
 cargo run --release -- ../../specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
-# expected: "== 128 passed, 0 failed", exit status 0 (run-rust-v0.4-2026-12-03.txt, contract revision v0.4.0; 115 on the
+# expected: "== 128 passed, 0 failed", exit status 0 (run-rust-v0.5-2026-12-16.txt and run-rust-v0.4-2026-12-03.txt, contract revision v0.4.0; 115 on the
 # v0.3 file: run-rust-v0.3-2026-11-20.txt at ledger-9.1.0.2; run-rust-v0.3.txt
 # at the earlier revision; 110 for the v0.2 file, run-rust-v0.2.txt)
 ```

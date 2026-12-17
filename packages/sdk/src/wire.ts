@@ -50,10 +50,13 @@ export function fieldFromWire(s: unknown, what: string): bigint {
   return x;
 }
 export const amountToWire = (x: bigint): string => x.toString();
+/** The largest amount on the wire (spec v0.5, Encoding): 2^127 - 1. */
+export const MAX_AMOUNT = (1n << 127n) - 1n;
 export function amountFromWire(s: unknown, what: string): bigint {
   if (typeof s !== 'string' || !/^(0|[1-9][0-9]{0,38})$/.test(s)) throw new WireError(`${what} must be a decimal amount`);
   const x = BigInt(s);
-  if (x >= 1n << 128n) throw new WireError(`${what} exceeds 128 bits`);
+  // Ledger 9 balances in i128: no transfer or coin exceeds 2^127 - 1, and the spec (v0.5, Encoding) caps wire amounts there.
+  if (x > MAX_AMOUNT) throw new WireError(`${what} exceeds 2^127 - 1`);
   return x;
 }
 export function bytesFromWire(s: unknown, n: number, what: string): string {
