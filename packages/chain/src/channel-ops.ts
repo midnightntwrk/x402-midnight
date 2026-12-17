@@ -23,6 +23,7 @@ import path from 'node:path';
 import { submitCallTx, withContractScopedTransaction } from '@midnightntwrk/midnight-js-contracts';
 import { MANAGED_DIR, type BuildName } from '@mn-x402/contracts/channel';
 import { ChannelSimulator } from '@mn-x402/contracts/simulator';
+import { expectedVerifierKeys, manifestContractOf, type DeployedContract, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import { witnesses, type ChannelPrivateState } from '@mn-x402/contracts/witnesses';
 import { PushEventSource, channelFromLedger, type EventSource, type ChannelRegistry } from './chain-state.js';
 import { contractProviders } from './providers.js';
@@ -30,6 +31,7 @@ import { asLedgerTx } from './wallet.js';
 import { nodeErrorCode } from './fees.js';
 import type { ChainWallet } from './wallet.js';
 import { trapOutside } from './traps.js';
+import { checkChannelTotal } from './deposit-limit.js';
 
 export interface OpenArgs {
   readonly nonce: bigint;
@@ -148,10 +150,21 @@ export function isDustContention(message: string, causes: readonly ProviderCause
     || DUST_CONTENTION_MESSAGE.test(message);
 }
 
+/** The node error code ("Custom error: N") anywhere on an error's `cause` chain. */
+export function causeChainCode(e: unknown): number | null {
+  for (let c = (e as any)?.cause, i = 0; c && i < 12; c = c.cause, i++) {
+    const n = nodeErrorCode(String(c?.message ?? c));
+    if (n !== null) return n;
+  }
+  return null;
+}
+
 /** A TxFailedError from a failed midnight-js submission: the outer message, the node error code, the sanitized cause. */
 export function txFailed(prefix: string, e: unknown): TxFailedError {
   const causes = providerCauses(e);
-  const code = nodeErrorCode(e) ?? nodeErrorCode(causes.map((c) => c.message).join(' '));
+  // The node's code is on the `cause` chain (the wallet's rethrown error and the RPC error under it), which neither the
+  // message nor JSON.stringify of an Error reaches (devnet, 2026-12-16: "RpcError: 1010: Invalid Transaction: Custom error: 134").
+  const code = nodeErrorCode(e) ?? nodeErrorCode(causes.map((c) => c.message).join(' ')) ?? causeChainCode(e);
   return new TxFailedError(`${prefix}: ${String((e as any)?.message ?? e).slice(0, 300)}`, code, causes);
 }
 
@@ -171,6 +184,7 @@ function opsFrom(contractAddress: string, call: Call, callMany?: CallMany): Chan
   return {
     contractAddress,
     async open(a) {
+      checkChannelTotal(0n, a.amount); // spec v0.5: a channel's total is at most 2^127 - 1 (top-ups: the treasury, which reads the deposit)
       const { r, out } = await run('open', [a.nonce, a.voucherKey, a.payeeAuth, { bytes: a.payeeAddress }, { bytes: a.funderRefund }, a.amount, a.disputeWindow]);
       return { ...out, channelId: r.result as bigint };
     },
@@ -190,6 +204,7 @@ function opsFrom(contractAddress: string, call: Call, callMany?: CallMany): Chan
       },
       async openMany(as: readonly OpenArgs[]) {
         if (!as.length) throw new Error('openMany: nothing to open');
+        for (const a of as) checkChannelTotal(0n, a.amount);
         const t = performance.now();
         const r = await callMany('open', as.map((a) => [a.nonce, a.voucherKey, a.payeeAuth, { bytes: a.payeeAddress }, { bytes: a.funderRefund }, a.amount, a.disputeWindow])).catch((e) => { throw trapOutside(e, 'open', undefined); });
         if (r.status !== 'SucceedEntirely') throw new TxFailedError(`open x${as.length}: ${r.status}`, null);
@@ -274,6 +289,12 @@ export class SimChain {
   now = 1_800_000_000;
   /** Fault injection for tests: runs before every call and may throw (e.g. a simulated WASM trap). */
   fault?: (circuit: string) => void;
+  /**
+   * What this simulated deployment reports to the revision check. The simulator runs this build's compiled circuits
+   * and proves nothing, so by default it reports this build's expected keys and the authority Midnight.js 6 deploys
+   * with (one key, threshold 1); a test sets other values to stand for another deployment.
+   */
+  deployed?: Partial<DeployedContract>;
   private tx = 0;
   /** One call at a time, like transactions ordered into blocks: the simulator holds one state. */
   private lane: Promise<unknown> = Promise.resolve();
@@ -290,7 +311,15 @@ export class SimChain {
 
   registry(): ChannelRegistry {
     const snap = async (id: bigint) => (this.sim.has(id) ? channelFromLedger(id, this.sim.channel(id)) : undefined);
-    return { terms: snap, ledgerSnapshot: snap };
+    return { terms: snap, ledgerSnapshot: snap, deployment: () => this.deployment() };
+  }
+
+  /** This deployment as a revision source (revision check). */
+  get revision(): RevisionSource { return { contract: manifestContractOf(this.sim.build), address: this.contractAddress, deployment: () => this.deployment() }; }
+
+  /** The revision check's reading of this deployment (see `deployed`). */
+  async deployment(): Promise<DeployedContract> {
+    return { verifierKeys: expectedVerifierKeys(manifestContractOf(this.sim.build)), authority: { committee: 1, threshold: 1, counter: 0n }, ...this.deployed };
   }
 
   ops(party: ChannelPrivateState): ChannelOps {

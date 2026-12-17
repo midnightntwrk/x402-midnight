@@ -1,0 +1,48 @@
+{
+ "before (2026-12-16 ~22:30 UTC)": [
+  {
+   "role": "treasury",
+   "address": "a794a9f1\u2026",
+   "night": "5000000000",
+   "dust": 25000,
+   "dustCoins": 6
+  },
+  {
+   "role": "payee",
+   "address": "844fc309\u2026",
+   "night": "5000000000",
+   "dust": 25000,
+   "dustCoins": 6
+  },
+  {
+   "role": "facilitator",
+   "address": "5a8fa3e5\u2026",
+   "night": "5000000000",
+   "dust": 25000,
+   "dustCoins": 1
+  }
+ ],
+ "after (2026-12-17 ~00:35 UTC)": [
+  {
+   "role": "treasury",
+   "address": "a794a9f1\u2026",
+   "night": "5000000000",
+   "dust": 24886.607930364808,
+   "dustCoins": 6
+  },
+  {
+   "role": "payee",
+   "address": "844fc309\u2026",
+   "night": "5000000000",
+   "dust": 25000,
+   "dustCoins": 6
+  },
+  {
+   "role": "facilitator",
+   "address": "5a8fa3e5\u2026",
+   "night": "5000000000",
+   "dust": 25000,
+   "dustCoins": 1
+  }
+ ]
+}

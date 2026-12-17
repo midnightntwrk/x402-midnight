@@ -18,6 +18,7 @@ export * from './policy-signer.js';
 export * from './payee.js';
 export * from './facilitator.js';
 export * from './watcher.js';
+export * from './refunds.js';
 export * from './drip-funder.js';
 export * from './audit.js';
 export * from './http.js';

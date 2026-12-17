@@ -19,7 +19,7 @@
  * raw Misc events as the indexer would serve them (hex name, hex payload).
  */
 import * as RT from '@midnight-ntwrk/compact-runtime';
-import { shieldedModule as SJ, shieldedWitnesses, recordKeyOf, recordBase, decryptRecord, type ShieldedPrivateState } from './shielded.js';
+import { shieldedModule as SJ, shieldedWitnesses, recordKeyOf, recordBase, decryptRecord, randomField, type ShieldedPrivateState } from './shielded.js';
 
 export const SHIELDED_SIM_COIN = '0'.repeat(64);
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -31,12 +31,12 @@ export interface ShieldedSimOut {
   raw: Array<{ name: string; payload: string }>;
 }
 
-/** Simulator only: a fixed ephemeral scalar instead of a fresh one per call (to test r = 0, 1, ...). */
-export type ShieldedSimPrivateState = ShieldedPrivateState & { readonly fixedEphemeral?: bigint };
+/** Simulator only: fixed entropy for the records' ephemeral scalar instead of fresh entropy per call (vectors, tests). */
+export type ShieldedSimPrivateState = ShieldedPrivateState & { readonly fixedEntropy?: bigint };
 const simWitnesses = {
   ...shieldedWitnesses,
-  ephemeralScalar: (ctx: { privateState: ShieldedSimPrivateState }): [ShieldedSimPrivateState, bigint] =>
-    [ctx.privateState, ctx.privateState.fixedEphemeral ?? RT.jubjubSampleScalar()],
+  ephemeralEntropy: (ctx: { privateState: ShieldedSimPrivateState }): [ShieldedSimPrivateState, bigint] =>
+    [ctx.privateState, ctx.privateState.fixedEntropy ?? randomField()],
 };
 
 export class ShieldedChannelSimulator {

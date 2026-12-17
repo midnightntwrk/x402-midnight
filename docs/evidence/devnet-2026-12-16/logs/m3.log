@@ -1,0 +1,63 @@
+2026-12-16 12:36:13        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:13        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:14        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:15        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+2026-12-16 12:36:15        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from ws://localhost:19944/: 1000:: Normal Closure
+{"t":"2026-12-16T18:36:15.564Z","network":"local","event":"wallets","backends":{"treasury":"facade","payee":"facade","facilitator":"facade"}}
+{"t":"2026-12-16T18:37:25.866Z","network":"local","event":"check-ok","what":"treasury holds both test tokens"}
+{"t":"2026-12-16T18:38:02.098Z","network":"local","event":"deployed","unshielded":"c85476cffa1d81e11e72fb10b2767d32a7c1a6052e5ea670fdb9ea458bb846c2","shielded":"d9763f1c73ebc02761b4e9fec4e63207bdd5c418f8deaf9ce255f53b46bfb5ea","colorU":"e198554abfe8ab27e2bdb27982484f35a727a9cd43171ca5a5a363ed515b1635","colorS":"63ef79b8d94769d834e4992df366d6ed453889c996ea901fd5a724c6e92f7677"}
+{"t":"2026-12-16T18:38:26.060Z","network":"local","event":"tx","mode":"unshielded","label":"open","party":"treasury","txId":"00f4d145bbd58469d4a922734efb345d8aedcee50ae6fc7a9fcfcd6b67bd515c61","proveMs":4794,"totalMs":23901}
+{"t":"2026-12-16T18:38:56.800Z","network":"local","event":"tx","mode":"shielded","label":"open","party":"treasury","txId":"00585b93e70ca5e243234b9315191264dcf37395555117206d638496e2422c1ed0","proveMs":9758,"totalMs":30724}
+{"t":"2026-12-16T18:38:56.961Z","network":"local","event":"check-ok","what":"the stock middleware answers 402 with one batch-settlement option per custody mode"}
+{"t":"2026-12-16T18:38:56.961Z","network":"local","event":"check-ok","what":"x402 v0.2 terms: withdrawDelay 900 s, payTo in Bech32m, voucherScheme jubjub-schnorr"}
+{"t":"2026-12-16T18:38:56.962Z","network":"local","event":"check-ok","what":"the shielded option declares enforced-audit with the deployment's auditor key"}
+{"t":"2026-12-16T18:38:56.962Z","network":"local","event":"check-ok","what":"the 402 carries a fresh request id in both options and in PAYMENT-REQUEST-ID (server-id binding)"}
+{"t":"2026-12-16T18:38:56.984Z","network":"local","event":"delegated","grant":"claim","channelId":"22952328453479217719819815218881620126473806395206737959496825395467514861723","warning":"channel 22952328453479217719819815218881620126473806395206737959496825395467514861723: claim-only grant. This facilitator cannot settle during an exit (claim is refused while Exiting, SR-12); the payee must run its own exit watcher (closeByPayee on ExitStarted) or add the close grant."}
+{"t":"2026-12-16T18:38:56.984Z","network":"local","event":"check-ok","what":"payee delegated its shielded channel to the shared facilitator (claim-only grant)"}
+{"t":"2026-12-16T18:38:56.984Z","network":"local","event":"check-ok","what":"SR-12: the claim-only delegation warns that the payee needs its own exit watcher or the close grant"}
+{"t":"2026-12-16T18:39:20.862Z","network":"local","event":"tx","mode":"unshielded","label":"claim (shared facilitator)","party":"facilitator","txId":"0002521a0dd03c0e9180865f1745ae9e4bbb0e83392bea4bb315bfea598087906f","proveMs":3758,"totalMs":22660}
+{"t":"2026-12-16T18:39:44.938Z","network":"local","event":"tx","mode":"unshielded","label":"claim (shared facilitator)","party":"facilitator","txId":"00ef8bec8f26fcdf9a9ad019b4eaa41ccc883eb37ba65738c70aba37334de68529","proveMs":2935,"totalMs":22925}
+{"t":"2026-12-16T18:39:44.939Z","network":"local","event":"check-ok","what":"unshielded: 200 paid calls through the stock x402 client, settled in 2 claims by the shared facilitator"}
+{"t":"2026-12-16T18:39:44.940Z","network":"local","event":"check-ok","what":"unshielded: the payee wallet received 3817748600 (claims built and paid for by the shared facilitator's wallet)"}
+{"t":"2026-12-16T18:40:14.368Z","network":"local","event":"tx","mode":"unshielded","label":"closeByPayee (payee)","party":"payee","txId":"00dadae4dbc5dd5bba685c3ad9942fb843e8c197353a219abacf1a62177dd934d9","proveMs":9585,"totalMs":29428}
+{"t":"2026-12-16T18:40:38.461Z","network":"local","event":"tx","mode":"unshielded","label":"finalizeExit (treasury refund)","party":"treasury","txId":"00e2ed0b2b91211251a8fef47f7ecb317b40da5696f3ef5925cedde5bab69f1e95","proveMs":3658,"totalMs":24092}
+{"t":"2026-12-16T18:40:38.462Z","network":"local","event":"check-ok","what":"unshielded: the treasury got the remainder back (34359737411)"}
+{"t":"2026-12-16T18:40:38.462Z","network":"local","event":"mode-done","mode":"unshielded","calls":200,"callsPerS":85.4,"wallS":25,"rttP50":11.22,"rttP95":13.05}
+{"t":"2026-12-16T18:41:02.578Z","network":"local","event":"tx","mode":"shielded","label":"claim (shared facilitator)","party":"facilitator","txId":"0006fea575b4569fa35977462ca45199eba9f961060963c8a5b4ccbd43b10e5240","proveMs":5447,"totalMs":22953}
+{"t":"2026-12-16T18:41:26.693Z","network":"local","event":"tx","mode":"shielded","label":"claim (shared facilitator)","party":"facilitator","txId":"0068cb377ad1156a27054f2aed603eccdd6a4dd75f327ddab38f5b432472f4dc50","proveMs":4247,"totalMs":22939}
+{"t":"2026-12-16T18:41:26.694Z","network":"local","event":"check-ok","what":"shielded: 200 paid calls through the stock x402 client, settled in 2 claims by the shared facilitator"}
+{"t":"2026-12-16T18:41:26.695Z","network":"local","event":"check-ok","what":"shielded: the payee wallet received 3817748600 (claims built and paid for by the shared facilitator's wallet)"}
+{"t":"2026-12-16T18:41:50.762Z","network":"local","event":"tx","mode":"shielded","label":"closeByPayee (payee)","party":"payee","txId":"008757ffe941e4089810b7bd57719c7b4a9fff56c4dc726c9b1d12f364ca48cb89","proveMs":4962,"totalMs":24067}
+{"t":"2026-12-16T18:42:14.852Z","network":"local","event":"tx","mode":"shielded","label":"finalizeExit (treasury refund)","party":"treasury","txId":"00b2707b20fd37d6a5187df40eaaa5b345413bcf962bb3c3ccf9d2abb3dcf2cce1","proveMs":4971,"totalMs":24087}
+{"t":"2026-12-16T18:42:14.865Z","network":"local","event":"check-ok","what":"shielded: the treasury got the remainder back (34359737411) at the channel's fresh refund key (decrypted from the landed transaction)"}
+{"t":"2026-12-16T18:42:14.865Z","network":"local","event":"mode-done","mode":"shielded","calls":200,"callsPerS":85.6,"wallS":25.3,"rttP50":11.21,"rttP95":12.96}
+{"t":"2026-12-16T18:42:38.953Z","network":"local","event":"tx","mode":"unshielded","label":"open (own payee secret)","party":"treasury","txId":"00b1558690200a995f9b1c00f616e087f4b5905b034d7f113f3d7e2b89600e70db","proveMs":4299,"totalMs":24073}
+{"t":"2026-12-16T18:42:38.988Z","network":"local","event":"check-ok","what":"own payee secret, negative control: without the signer's receiverAuthorizer the stock client is refused (receiver_authorizer_mismatch)"}
+{"t":"2026-12-16T18:42:41.065Z","network":"local","event":"check-ok","what":"own payee secret: 3 paid calls through the stock client on a channel with its own payee secret; the refused voucher resent (paid, not served)"}
+{"t":"2026-12-16T18:43:08.369Z","network":"local","event":"tx","mode":"unshielded","label":"closeByPayee (own payee secret)","party":"payee","txId":"000fc38b22ce3472bf87cab74f54d6512dba97aa5dc88e212dcb9caadfb6f69bd4","proveMs":9563,"totalMs":27249}
+{"t":"2026-12-16T18:43:32.495Z","network":"local","event":"tx","mode":"unshielded","label":"finalizeExit (own payee secret channel, treasury refund)","party":"treasury","txId":"00080e5c6424a61981901243aa002223db3cf90b0586b97637a4bd1fdf307d808f","proveMs":3334,"totalMs":24125}
+{"t":"2026-12-16T18:43:32.495Z","network":"local","event":"check-ok","what":"own payee secret: the payee closed the channel with its own secret and collected all 4 charges"}
+{"t":"2026-12-16T18:44:07.584Z","network":"local","event":"direct-transfers","unshielded":"0060acad87c7b2fa71efbd6b82b7618c34baada721bae4cafe9c28f5af4412c8b7","shielded":"005ade7b59fe58379cbd6fc6bcb7fb50398be1a7eb66c2944114467b7d20717c48"}
+{"t":"2026-12-16T18:44:27.894Z","network":"local","event":"check-ok","what":"baseline, unshielded: one direct transfer measured (0.192881 DUST; x200 = 38.576)"}
+{"t":"2026-12-16T18:44:27.895Z","network":"local","event":"check-ok","what":"baseline, shielded: one direct transfer measured (0.334809 DUST; x200 = 66.962)"}
+{"t":"2026-12-16T18:44:27.895Z","network":"local","event":"CHECK-FAILED","what":"unshielded: 5 on-chain txs for 200 payments (SPEC: at most 4)"}
+{"t":"2026-12-16T18:44:27.895Z","network":"local","event":"check-ok","what":"shielded: 5 on-chain txs for 200 payments (open, 2 claims, closeByPayee, treasury withdrawal)"}
+{"t":"2026-12-16T18:44:27.896Z","network":"local","event":"check-ok","what":"every claim was paid for from the shared facilitator's own wallet (4 claims across both modes)"}
+{"t":"2026-12-16T18:44:27.929Z","network":"local","event":"check-ok","what":"public observer, shielded: no amount, payout key or refund key in any tx, state or event (32 needles)"}
+{"t":"2026-12-16T18:44:27.929Z","network":"local","event":"check-ok","what":"public observer, unshielded: the same scan finds the amounts and the payee (36 hits; positive control)"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"auditor, unshielded: 2 channels reconstructed, zero discrepancies"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"auditor, unshielded: the timeline matches what happened"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"auditor, unshielded: all 200 payments in the signer and payee exports verify against the on-chain receiptHead anchors"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"auditor, shielded: channel reconstructed, zero discrepancies"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"auditor, shielded: the timeline matches what happened"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"auditor, shielded: all 200 payments in the signer and payee exports verify against the on-chain receiptHead anchors"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"auditor, own payee secret: the channel's 4 payee records (1 paid, not served) verify against its on-chain anchor"}
+{"t":"2026-12-16T18:44:29.352Z","network":"local","event":"check-ok","what":"no WASM trap outside the mt_index candidate search"}
+{"t":"2026-12-16T18:44:29.367Z","network":"local","event":"summary","failures":["unshielded: 5 on-chain txs for 200 payments (SPEC: at most 4)"],"ok":false,"txSubmitted":21,"txLimit":9007199254740991,"comparison":{"unshielded":{"onChainTxs":5,"dust":1.504581,"dustByParty":{"treasury":0.717818,"facilitator":0.555989,"payee":0.230774},"rttP95":13.05},"shielded":{"onChainTxs":5,"dust":2.62109,"dustByParty":{"treasury":1.550924,"facilitator":0.812475,"payee":0.257691},"rttP95":12.96}},"out":"/Users/maheshsashital/Midnight/x402-midnight/m3/out/m3-local-2026-12-16T18-36-13-780Z"}

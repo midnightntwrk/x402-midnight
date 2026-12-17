@@ -1,0 +1,9 @@
+{
+ "node": "2.1.300-94333da9 (system_version over Blockfrost RPC)",
+ "indexer": "Blockfrost-hosted; version not exposed (matrix: 4.4.101)",
+ "proofServer": "9.0.2 (local container, /version)",
+ "matrix": "https://docs.midnight.network/relnotes/support-matrix#preprod-support-matrix: node 2.1.300, indexer 4.4.101, proof server 9.0.2, Compact 0.37.0",
+ "blockfrostIdSha256Prefix": "73cabaac (matched by the maintainer against the hash printed at rotation)",
+ "compile": "Compact 0.37.0, full keys; verifier-manifest --check OK; sizes OK",
+ "facilitatorWallet": "1 DUST coin; not split: M3 proves one transaction at a time (concurrency 1)"
+}

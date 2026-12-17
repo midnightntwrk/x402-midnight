@@ -29,7 +29,8 @@ python3 -I docs/upstream/x402/independent-check/verify_jubjub_vectors.py \
     same `check` circuit byte for byte (2026-11-20);
   - the stdlib's body is compiled into compactc and is not in the Rust sources.
 
-**What it checks** (`run-v0.3-2026-11-20.txt`: 157 passed, 0 failed, on contract revision v0.3.0; `run-v0.3.txt`, the same 157 on 2026-10-21; `run-v0.2.txt`, 148, is the v0.2 file's run). The binding's own formulas come from the
+**What it checks** (`run-v0.5-2026-12-16.txt`: the same 170 passed on 2026-12-16, for spec v0.5, whose vectors are unchanged; `run-v0.4-2026-12-03.txt`: 170 passed, 0 failed, on contract revision v0.4.0, whose records derive
+the ephemeral scalar in-circuit; `run-v0.3-2026-11-20.txt`: 157 on contract revision v0.3.0; `run-v0.3.txt`, the same 157 on 2026-10-21; `run-v0.2.txt`, 148, is the v0.2 file's run). The binding's own formulas come from the
 specification:
 
 - **Jubjub:**
@@ -44,7 +45,11 @@ specification:
   from the previous head.
 - **Records:**
   - each public key from its secret;
-  - each ephemeral point from its scalar;
+  - each ephemeral scalar, derived as the circuit derives it (v0.4.0, review L-1): `transientHash` of the step's
+    tag, its specified secret (the funder secret for `open`, `topUp` and `startExit`; the channel secret for `claim`
+    and `closeByPayee`; the refund salt for `finalizeExit`), the channel id, the sequence number and the step's
+    entropy, reduced mod r. The secret per circuit comes from the specification, not from the file's label;
+  - each ephemeral point from the derived scalar;
   - every record base and slot;
   - the decryption of all 14 records, equal to the plaintext, whose first word is the action code.
 - **P-256:**
@@ -56,6 +61,9 @@ specification:
 **Negative control.** A copy of the file with seven values changed (a signature, a contract tag, the receipt
 domain, a v2 hash, one record ciphertext word, an ephemeral scalar and a P-256 signature) fails exactly those
 checks. A copy with a rid hash and the rid receipt step's head changed fails exactly those two, in both checks.
+On the v0.4 file (2026-12-03), a copy with one step's entropy, another step's ephemeral scalar and one record
+ciphertext word changed fails exactly 4 checks in both checkers (the entropy: the derived scalar and its point; the
+scalar: the scalar; the word: that record's decryption), and nothing else.
 
 **Limits.**
 
@@ -74,7 +82,7 @@ verifies with `openssl pkeyutl -verify` over the digest as given (no prehash, li
 ```bash
 python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py \
   docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
-# expected: "== 8 passed, 0 failed" (run-openssl-v0.3-2026-11-20.txt, OpenSSL 4.1.0)
+# expected: "== 8 passed, 0 failed" (run-openssl-v0.5-2026-12-16.txt, run-openssl-v0.4-2026-12-03.txt and run-openssl-v0.3-2026-11-20.txt, OpenSSL 4.1.0)
 ```
 
 ## In the contract's own claim circuit
@@ -82,7 +90,9 @@ python3 -I docs/upstream/x402/independent-check/openssl/check_p256.py \
 `bench/src/x402-vectors.ts --check <vectors>` regenerates every value from the current build and runtime, reuses
 the file's Jubjub signatures (each only for the digest it was committed with), claims every voucher in the real
 `claim` circuit, refuses both invalid cases there, and exits 1 unless the output equals the file
-(`run-circuit-v0.3-2026-11-20.txt`: identical, on contract revision v0.3.0).
+(`run-circuit-v0.5-2026-12-16.txt`: identical, on contract revision v0.4.0 with option A, compactc 0.37.0; `run-circuit-v0.4-2026-12-03.txt`: identical, on contract revision v0.4.0; `run-circuit-v0.3-2026-11-20.txt`: identical,
+on contract revision v0.3.0). The v0.4 file's records section was regenerated with `--records`, which rewrites only
+that section; every other section is the v0.3 file's, unchanged.
 
 ## Against Midnight's own Rust implementation (the check a Midnight engineer runs)
 
@@ -95,7 +105,8 @@ signature check. It never reimplements a primitive.
 # Rust 1.95 (rust/rust-toolchain.toml pins it); the first build fetches midnight-ledger at the pinned revision
 cd docs/upstream/x402/independent-check/rust
 cargo run --release -- ../../specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json
-# expected: "== 115 passed, 0 failed", exit status 0 (run-rust-v0.3-2026-11-20.txt at ledger-9.1.0.2; run-rust-v0.3.txt
+# expected: "== 128 passed, 0 failed", exit status 0 (run-rust-v0.5-2026-12-16.txt and run-rust-v0.4-2026-12-03.txt, contract revision v0.4.0; 115 on the
+# v0.3 file: run-rust-v0.3-2026-11-20.txt at ledger-9.1.0.2; run-rust-v0.3.txt
 # at the earlier revision; 110 for the v0.2 file, run-rust-v0.2.txt)
 ```
 
@@ -107,7 +118,7 @@ What it computes with Midnight's code:
 | The receipt chain and the five-Field voucher message | the same |
 | The rid receipt step (v0.3) | the same; its rid hashes with SHA-256 (`sha2`) |
 | Jubjub voucher signatures (valid and invalid) | `transient_crypto::schnorr::verify`, plus the compiled `jubjubSchnorrVerify<5>` equation rebuilt from `EmbeddedGroupAffine` / `EmbeddedFr` under both ZKIR 3.1 and ZKIR 2 scalar conversion; all three must agree |
-| Encrypted records | `EmbeddedGroupAffine` for `r·G` and `s·R`, `transient_hash` for the record base, slot, key and keystream; every record decrypts to its plaintext |
+| Encrypted records | `transient_hash` and the wide reduction to `EmbeddedFr` for the derived ephemeral scalar (v0.4.0); `EmbeddedGroupAffine` for `r·G` and `s·R`; `transient_hash` for the record base, slot, key and keystream; every record decrypts to its plaintext |
 
 **Which revision.** `midnight-ledger` tag `ledger-9.1.0.2` (`055e413`, 2026-11-16), the source of
 `@midnightntwrk/ledger-v9` 1.0.2: transient-crypto 3.1.0, base-crypto 1.1.1 and coin-structure 3.0.1, with

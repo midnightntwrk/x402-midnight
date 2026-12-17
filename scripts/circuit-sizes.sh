@@ -15,7 +15,7 @@
 # limitations under the License.
 
 # Prints k, rows, fill and key sizes for every compiled circuit, using the zkir-v3
-# binary that ships with the pinned toolchain (COMPACT_TOOLCHAIN, default 0.36.1; compactc does not print them).
+# binary that ships with the pinned toolchain (COMPACT_TOOLCHAIN, default 0.37.0; compactc does not print them).
 # Fails (SPEC build rule 9) if any circuit is within 15% of its k ceiling, i.e.
 # rows > 0.85 * 2^k, unless scripts/size-waivers.txt caps it for this toolchain; a waived
 # circuit fails if it exceeds its capped row count. A waiver recorded for another toolchain
@@ -25,7 +25,7 @@
 # k and rows as for the .bzkir. Waivers name the .bzkir path.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-tc="${COMPACT_TOOLCHAIN:-0.36.1}"
+tc="${COMPACT_TOOLCHAIN:-0.37.0}"
 zkir="$HOME/.compact/versions/$tc/$(ls "$HOME/.compact/versions/$tc" | head -1)/zkir-v3"
 waivers="$root/scripts/size-waivers.txt"
 fail=0 n=0

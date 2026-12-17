@@ -1,0 +1,11 @@
+# devnet setup, 2026-12-17T15:33:37Z
+branch contract-v0.4.0 at 35dbb5c plus the uncommitted gap fixes
+x402-midnight-devnet-indexer-1 ghcr.io/midnight-ntwrk/indexer-standalone:4.4.101 Up 22 hours (healthy)
+x402-midnight-devnet-node-1 ghcr.io/midnight-ntwrk/midnight-node:2.1.300 Up 22 hours (healthy)
+x402-midnight-devnet-proof-server-1 midnightntwrk/proof-server:9.0.2 Up 22 hours
+node image digest: sha256:8f26d6342c89573a03013a30b449257bc79159ef67d2ac7f1a85dee1a98900e9
+indexer image digest: sha256:32882cec96c90a2e7cd80ccb985f01b725fefe1ff397b7282e505db81f0bc89c
+proof-server image digest: sha256:e626d1316e26694f05862fc9b3f59e55686d059ab057757decf9ca941137207d
+node system_version: 2.1.300-7de85eaf
+proof server /version: 9.0.2
+indexer block: {"data":{"block":{"height":12988,"timestamp":1797521604005}}}

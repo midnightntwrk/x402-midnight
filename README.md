@@ -11,8 +11,10 @@ transaction. One contract design supports two custody modes:
 - **shielded:** the ledger holds only commitments, and every state change writes a record encrypted to a designated
   auditor, inside the circuit.
 
-This repository is the reference implementation for the binding's specification, release `binding-v0.4` (contract
-revision `v0.3.0`).
+This repository is the reference implementation for the binding's specification v0.5, at contract revision `v0.4.0`:
+the revision planned for the external audit, whose shielded build derives its records' ephemeral scalar in-circuit
+(review finding L-1; [docs/audit/plan.md](docs/audit/plan.md)). The previous revision, `v0.3.0`, is release
+`binding-v0.4` (spec v0.4).
 
 ## Status
 
@@ -35,15 +37,20 @@ build are published, so anyone can check a deployment against them.
 
 | Document | What |
 |---|---|
-| [Binding spec, v0.4](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md) | `batch-settlement` on Midnight: wire format, contract, facilitator interface, security, test vectors |
+| [Binding spec, v0.5](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md) (contract revision `v0.4.0`) | `batch-settlement` on Midnight: wire format, contract, facilitator interface, security, test vectors |
 | [Test vectors](docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.vectors.json) | Fixed vectors for every encoding, signature and record in the spec |
 | [`enforced-audit` extension](docs/upstream/x402/specs/extensions/enforced-audit.md) | The extension, proposed separately from the binding |
 | [Reference implementation](docs/reference-implementation.md) | The SDK versions, measurements and test results behind the spec, which x402's spec rules keep out of the spec |
 | [Conformance list](docs/upstream/x402/enforced-audit-conformance.md) | Each conformance claim, with the run that checks it |
 | [Independent checkers](docs/upstream/x402/independent-check/README.md) | The vectors re-checked without this code: Python (standard library only), OpenSSL, and Rust on Midnight's own crates |
-| [Preprod evidence](docs/evidence-v0.3.0-preprod.md) | The runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |
-| [Local devnet evidence](docs/evidence-v0.3.0-local.md) | The same runs, plus the exit drills and scale months, on a local devnet |
-| [Verifier keys](docs/verifier-keys-v0.3.0.md) | How to reproduce the deployed verifier keys |
+| [Preprod evidence, `v0.4.0` (option A), reference](docs/evidence/preprod-2026-12-16/README.md) | **The reference evidence for `v0.4.0`**, 2026-12-16. On Midnight Preprod, every contract deployed frozen, with frozen deployments required: the shielded and unshielded lifecycles, the 1,000-call run in both modes, SR-04c on-chain on both builds, the revision refusals, a refused maintenance attempt, and the close-out. With transaction ids, block links and DUST costs |
+| [Local devnet evidence, 2026-12-16](docs/evidence/devnet-2026-12-16/README.md) | Option A on a local devnet: SR-04c and the pre-option-A contrast, widths, bundling, the refund race, the revision check, an empty-committee deployment; [frozen runs](docs/evidence/devnet-2026-12-16-frozen/README.md) |
+| [Preprod evidence, `v0.4.0`, 2026-12-03](docs/evidence-v0.4.0-preprod.md) | Before option A: the shielded lifecycles and the 1,000-call run (both modes) on Midnight Preprod, with transaction ids, fees and the close-out |
+| [Preprod evidence, `v0.3.0`](docs/evidence-v0.3.0-preprod.md) | The previous revision's runs on Midnight Preprod (2026-11-24 to 11-30), with transaction ids, fees and the close-out |
+| [Local devnet evidence, `v0.4.0`](docs/evidence-v0.4.0-local.md) | The shielded lifecycles and the 1,000-call run on contract revision `v0.4.0` |
+| [Local devnet evidence, `v0.3.0`](docs/evidence-v0.3.0-local.md) | The previous revision's runs, plus the exit drills and scale months, on a local devnet; the unshielded builds are unchanged in `v0.4.0` |
+| [Verifier keys, `v0.4.0`](docs/verifier-keys-v0.4.0.md) | The six shielded circuits' keys, against `v0.3.0` |
+| [Verifier keys, `v0.3.0`](docs/verifier-keys-v0.3.0.md) | How to reproduce the deployed verifier keys; every key not listed for `v0.4.0` is unchanged |
 | [Threat model and coverage](docs/audit/threat-model-and-coverage.md) | Each threat, and the test or run that covers it |
 | [SOURCE.md](SOURCE.md) | Where each part of this repository came from |
 
@@ -68,25 +75,25 @@ build are published, so anyone can check a deployment against them.
 
 | Component | Version |
 |---|---|
-| Compact toolchain | 0.36.1 (language 0.28.0), `compact compile +0.36.1` |
-| Compact runtime | `@midnight-ntwrk/compact-runtime` 0.21.0 |
-| Compact.js | `@midnight-ntwrk/compact-js` 3.0.2 |
+| Compact toolchain | 0.37.0 (language 0.29.0), `compact compile +0.37.0` |
+| Compact runtime | `@midnight-ntwrk/compact-runtime` 0.22.0 |
+| Compact.js | `@midnightntwrk/compact-js` 6.1.0, with `@midnightntwrk/platform-js` 4.0.0 |
 | On-chain runtime | `@midnightntwrk/onchain-runtime-v4` 4.0.2 |
-| Midnight.js | `@midnightntwrk/midnight-js-*` 5.0.2 |
-| Ledger | `@midnightntwrk/ledger-v9` 1.0.2 (the `midnight-ledger` tag `ledger-9.1.0.2`); the networks report ledger 9.1.0.1 (node 2.1.101) |
+| Midnight.js | `@midnightntwrk/midnight-js-*` 6.0.0 |
+| Ledger | `@midnightntwrk/ledger-v9` 1.0.2 (the `midnight-ledger` tag `ledger-9.1.0.2`); the networks run node 2.1.300 (Preview: 2.1.101) |
 | Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.1 |
 | x402 | `@x402/core`, `@x402/express`, `@x402/fetch` 2.32.0 |
-| Local devnet | node 2.1.101 (ledger 9.1.0.1), indexer-standalone 4.4.101, proof server 9.0.2 |
+| Local devnet | node 2.1.300, indexer-standalone 4.4.101, proof server 9.0.2 (Midnight's Preprod matrix, 2026-12-15) |
 | Node.js / npm | >= 22.12 / 11 (CI runs Node 22 and 24) |
 
-The root `overrides` pin the runtime, ledger, on-chain runtime and Compact.js exactly, so only one copy of each is
+The root `overrides` pin the runtime, ledger, on-chain runtime, Compact.js and Platform JS exactly, so only one copy of each is
 installed.
 
 ## Prerequisites
 
 - Node.js 22.12 or later, and npm 11 (`npx -y npm@11` works with an older npm).
-- The [Compact devtools](https://github.com/midnightntwrk/compact) (`compact`), with toolchain 0.36.1:
-  `compact update 0.36.1`.
+- The [Compact devtools](https://github.com/midnightntwrk/compact) (`compact`), with toolchain 0.37.0:
+  `compact update 0.37.0`.
 - Python 3 for the independent checker, and OpenSSL for its P-256 check. Rust (`cargo`) is needed only for the Rust
   checker.
 - Docker, for the local devnet. The tests and the vector checks don't need it.
@@ -164,8 +171,15 @@ npx tsx scripts/sealed-env.ts run .env.preprod-wallets.sealed .env.preprod-block
 follows: every command first checks that the node is Midnight Preprod (MIP-0008's instance check), each process has a
 hard transaction limit, the scripts stop on anything unexpected, and logs are redacted. Channels that a stopped run
 left open are closed from a fresh process with `bench/src/close-out.ts`, using the master seed and the run's journal.
-`bench/src/exit-stranded.ts` performs the funder's unilateral exit. The
-[Preprod evidence](docs/evidence-v0.3.0-preprod.md) records what each command did, with the transaction ids.
+`bench/src/exit-stranded.ts` performs the funder's unilateral exit.
+
+What each command did, with the transaction ids:
+
+- [docs/evidence-v0.4.0-preprod.md](docs/evidence-v0.4.0-preprod.md): contract revision `v0.4.0`, 2026-12-03. The
+  shielded lifecycles and the 1,000-call run, in both custody modes.
+- [docs/evidence-v0.3.0-preprod.md](docs/evidence-v0.3.0-preprod.md): the previous revision, `v0.3.0`,
+  2026-11-24 to 11-30. Every run, including the unshielded lifecycles (unchanged in `v0.4.0`), the close-out and
+  the funder's unilateral exit.
 
 Nothing here runs on Mainnet: the network config knows only `local` and `preprod`, and every Preprod command checks
 the chain it reached before it signs anything.
@@ -178,7 +192,7 @@ the chain it reached before it signs anything.
 - Voucher digests come only from the contract's `voucherDigest`.
 - Services read chain state only through `packages/chain` (rule 13).
 - Every deployable circuit stays at or below 85 % of its k (rule 9), unless `scripts/size-waivers.txt` waives it for
-  the current toolchain (three circuits in `v0.3.0`).
+  the current toolchain (three circuits in `v0.4.0`).
 
 ## Security
 

@@ -38,6 +38,12 @@
 // Records (SPEC "Encrypted records"): ephemeral R = r*G; per recipient key P,
 // K = transientHash(domain, (r*P).x, (r*P).y), c_i = m_i + transientHash(tag, K, i),
 // keyed by transientHash(tag, transientHash(tag, channelId, seq), recipient) (SR-14 tags).
+// r is derived in-circuit (review L-1, contract revision v0.4.0), never taken as a witness:
+//   r = transientHash(tag, secret, channelId, seq, entropy) as JubjubScalar
+// where secret is one the circuit has already checked: the funder secret (open, topUp, startExit; tag
+// eph-funder), the funder-only refund salt (finalizeExit) or the channel secret (claim, closeByPayee; tag
+// ephemeral). The caller's entropy keeps r unknown to a later holder of the secret; the secret keeps any r
+// the caller could pick unknown to the public; seq makes r unique per call even if the entropy repeats.
 // Events: Misc v1, x402mb/<Action>, payload [version, channelId, seq] only.
 //
 // Authorization never uses the coin public key or the kernel caller (SPEC rule 6).
@@ -76,7 +82,7 @@ witness channelState(id: Field): ChannelState;
 witness payoutKey(id: Field): ZswapCoinPublicKey;
 witness refundKey(id: Field): ZswapCoinPublicKey;
 witness coinIndex(id: Field): Uint<64>;
-witness ephemeralScalar(): JubjubScalar;
+witness ephemeralEntropy(): Field;
 witness refundSalt(id: Field): Field;
 
 constructor(color: Bytes<32>, auditor: JubjubPoint) {
@@ -109,9 +115,9 @@ circuit openPayout(id: Field, ch: ShieldedChannel, s: Field): ZswapCoinPublicKey
   return k;
 }
 
-circuit openRefund(id: Field, ch: ShieldedChannel): ZswapCoinPublicKey {
+circuit openRefund(id: Field, ch: ShieldedChannel, salt: Field): ZswapCoinPublicKey {
   const k = refundKey(id);
-  assert(disclose(refundCommitOf(k, refundSalt(id))) == ch.refundCommit, "bad refund key");
+  assert(disclose(refundCommitOf(k, salt)) == ch.refundCommit, "bad refund key");
   return k;
 }
 
@@ -122,6 +128,18 @@ circuit heldCoin(id: Field, st: ChannelState): QualifiedShieldedCoinInfo {
 }
 
 // ---- encrypted records --------------------------------------------------------
+
+// The records' ephemeral scalar (review L-1): bound to a secret the circuit has checked, the call's seq, and the
+// caller's entropy. The cast reduces modulo the Jubjub subgroup order.
+circuit ephemeralOf(secret: Field, id: Field, seq: Uint<32>): JubjubScalar {
+  return transientHash<Vector<5, Field>>([domainOf(pad(32, "x402:midnight:batch:ephemeral")), secret, id, seq as Field,
+    ephemeralEntropy()]) as JubjubScalar;
+}
+
+circuit ephemeralOfFunder(funderSecret: Bytes<32>, id: Field, seq: Uint<32>): JubjubScalar {
+  return transientHash<[Field, Bytes<32>, Field, Field, Field]>([domainOf(pad(32, "x402:midnight:batch:eph-funder")),
+    funderSecret, id, seq as Field, ephemeralEntropy()]) as JubjubScalar;
+}
 
 circuit recordDomain(): Field {
   return transientHash<Bytes<32>>(pad(32, "x402:midnight:batch:record"));
@@ -203,7 +221,8 @@ export circuit open(
   coin: ShieldedCoinInfo,
   disputeWindow: Uint<64>
 ): Field {
-  const funderAuth = disclose(funderAuthOf(funderSecret()));
+  const fs = funderSecret();
+  const funderAuth = disclose(funderAuthOf(fs));
   const id = channelIdOf(funderAuth, disclose(payeeAuth), disclose(nonce));
   assert(!channels.member(id), "channel exists");
   assert(disclose(coin.color == tokenColor), "wrong token");
@@ -232,7 +251,7 @@ export circuit open(
   channels.insert(id, ch);
   const ph = halves(payout.bytes);
   const rh = halves(refund.bytes);
-  const r = ephemeralScalar();
+  const r = ephemeralOfFunder(fs, id, 0);
   const base = recordBase(id, 0, r);
   writeAudit(base, r, 1 as Field, coin.value, st, 0, [ph[0], ph[1], rh[0], rh[1]]);
   writeParties(base, r, ch, 1 as Field, st, 0, s);
@@ -248,7 +267,8 @@ export circuit topUp(channelId: Field, coin: ShieldedCoinInfo): [] {
   const id = disclose(channelId);
   assert(channels.member(id), "unknown channel");
   const ch = channels.lookup(id);
-  assert(disclose(funderAuthOf(funderSecret())) == ch.funderAuth, "not the funder");
+  const fs = funderSecret();
+  assert(disclose(funderAuthOf(fs)) == ch.funderAuth, "not the funder");
   assert(ch.status == ChannelStatus.Open, "channel not open");
   assert(disclose(coin.color == tokenColor), "wrong token");
   assert(disclose(coin.value > 0), "zero top-up");
@@ -259,7 +279,7 @@ export circuit topUp(channelId: Field, coin: ShieldedCoinInfo): [] {
   const next = ChannelState { ...st, deposited: (st.deposited + coin.value) as Uint<128>, coinNonce: merged.nonce };
   const seq = (ch.seq + 1) as Uint<32>;
   channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(next, s, seq)), seq: seq });
-  const r = ephemeralScalar();
+  const r = ephemeralOfFunder(fs, id, seq);
   const base = recordBase(id, seq, r);
   writeAudit(base, r, 5 as Field, coin.value, next, st.claimed, [0 as Field, 0 as Field, 0 as Field, 0 as Field]);
   writeParties(base, r, ch, 5 as Field, next, st.claimed, s);
@@ -289,7 +309,7 @@ export circuit claim(channelId: Field, cumulative: Uint<128>, receiptHead: Field
   };
   const seq = (ch.seq + 1) as Uint<32>;
   channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(next, s, seq)), seq: seq });
-  const r = ephemeralScalar();
+  const r = ephemeralOf(s, id, seq);
   const base = recordBase(id, seq, r);
   writeAudit(base, r, 2 as Field, (cumulative - st.claimed) as Uint<128>, next, cumulative, digestOf(payout));
   writeParties(base, r, ch, 2 as Field, next, cumulative, s);
@@ -318,7 +338,7 @@ export circuit closeByPayee(channelId: Field, cumulative: Uint<128>, receiptHead
   const seq = (ch.seq + 1) as Uint<32>;
   channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(next, s, seq)), seq: seq,
     status: ChannelStatus.RefundPending });
-  const r = ephemeralScalar();
+  const r = ephemeralOf(s, id, seq);
   const base = recordBase(id, seq, r);
   writeAudit(base, r, 6 as Field, (cumulative - st.claimed) as Uint<128>, next, cumulative, digestOf(payout));
   writeParties(base, r, ch, 6 as Field, next, cumulative, s);
@@ -343,7 +363,8 @@ export circuit startExit(channelId: Field, exitDeadline: Uint<64>): [] {
   const deadline = disclose(exitDeadline);
   assert(channels.member(id), "unknown channel");
   const ch = channels.lookup(id);
-  assert(disclose(funderAuthOf(funderSecret())) == ch.funderAuth, "not the funder");
+  const fs = funderSecret();
+  assert(disclose(funderAuthOf(fs)) == ch.funderAuth, "not the funder");
   assert(ch.status == ChannelStatus.Open, "channel not open");
   assert(deadline > ch.disputeWindow, "deadline not after dispute window");
   assert(blockTimeLte((deadline - ch.disputeWindow) as Uint<64>), "dispute window too short");
@@ -351,7 +372,7 @@ export circuit startExit(channelId: Field, exitDeadline: Uint<64>): [] {
   const seq = (ch.seq + 1) as Uint<32>;
   channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(st, s, seq)), seq: seq,
     exitDeadline: deadline, status: ChannelStatus.Exiting });
-  const r = ephemeralScalar();
+  const r = ephemeralOfFunder(fs, id, seq);
   writeAudit(recordBase(id, seq, r), r, 3 as Field, 0, st, st.claimed, [0 as Field, 0 as Field, 0 as Field, 0 as Field]);
   emitSeq(pad(32, "x402mb/ExitStarted"), id, seq);
 }
@@ -370,7 +391,8 @@ export circuit finalizeExit(channelId: Field): [] {
     assert(blockTimeGte(ch.exitDeadline), "exit deadline not reached");
   }
   const [st, s] = openState(id, ch);
-  const refundTo = openRefund(id, ch);
+  const salt = refundSalt(id);
+  const refundTo = openRefund(id, ch, salt);
   const refund = (st.deposited - st.claimed) as Uint<128>;
   if (disclose(refund > 0)) {
     sendShielded(disclose(heldCoin(id, st)), left<ZswapCoinPublicKey, ContractAddress>(disclose(refundTo)), disclose(refund));
@@ -379,7 +401,7 @@ export circuit finalizeExit(channelId: Field): [] {
   const seq = (ch.seq + 1) as Uint<32>;
   channels.insert(id, ShieldedChannel { ...ch, stateCommit: disclose(stateCommitOf(closed, s, seq)), seq: seq,
     status: ChannelStatus.Closed });
-  const r = ephemeralScalar();
+  const r = ephemeralOf(salt, id, seq);
   writeAudit(recordBase(id, seq, r), r, 4 as Field, refund, closed, st.claimed, digestOf(refundTo));
   emitSeq(pad(32, "x402mb/ChannelClosed"), id, seq);
 }

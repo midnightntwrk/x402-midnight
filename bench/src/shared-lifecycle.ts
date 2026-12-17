@@ -41,13 +41,14 @@ import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   openWallet, contractProviders, deriveAddresses, networkChannelOps, networkShieldedOps, unshieldedChainState, shieldedChainState, indexerEventSource,
-  indexerShieldedAccess, ledgerChannelRegistry, shieldedRegistry, indexerAuditSources, RecordKeyring, refundKeyFor,
+  indexerShieldedAccess, ledgerChannelRegistry, registryRevision, shieldedRegistry, indexerAuditSources, RecordKeyring, refundKeyFor,
   type ChainWallet, type ChainState, type ChannelOps, type ShieldedOps, type ShieldedChainState, type NetworkName, type CoinKey,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { payeeAuthOf, MANAGED_DIR } from '../../contracts/src/channel.js';
 import { witnesses } from '../../contracts/src/witnesses.js';
@@ -139,7 +140,7 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
   let batchSettlement: () => Promise<Facilitator>;
   if (mode === 'unshielded') {
     const T = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'token', stateDir: path.join(dir, '.state-token') });
-    const td: any = await retryDust(() => deployContract(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
+    const td: any = await retryDust(() => deployContractWith(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
     let color = '';
     for (let i = 0; i < 3; i++) { // three token UTXOs: opens may run beside a top-up
       const m: any = await retryDust(() => submitCallTx(T.providers, { compiledContract: T.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [20n * DEPOSIT, { bytes: treasury.unshieldedAddress }] } as any));
@@ -148,13 +149,13 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
     colorHex = color;
     for (let i = 0; i < 60 && !((await treasury.unshieldedBalances())[color] > 0n); i++) await sleep(5_000);
     const D = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: 'deployer', witnesses, stateDir: path.join(dir, '.state-deployer') });
-    const d: any = await retryDust(() => deployContract(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any));
+    const d: any = await retryDust(() => deployContractWith(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any));
     address = d.deployTxData.public.contractAddress;
     funderState = unshieldedChainState(address, indexerEventSource(pdp, address));
     await funderState.ready();
     const funderSecret = randomBytes(32);
     const fops = await Promise.all([0, 1].map((i) => networkChannelOps({ wallet: treasury, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: address, party: { funderSecret }, partyName: `funder-${i}`, stateDir: path.join(dir, `.state-funder-${i}`) })));
-    backend = unshieldedFunderBackend(pool<ChannelOps>(fops), funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), treasury.config.networkId).unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')) });
+    backend = unshieldedFunderBackend(pool<ChannelOps>(fops), funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), treasury.config.networkId).unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')), revision: registryRevision(ledgerChannelRegistry(pdp, 'jubjub', address), 'channel-jubjub', address) });
     const anyone = pool<ChannelOps>(await Promise.all([0, 1].map((i) => networkChannelOps({ wallet: operator, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: address, party: {}, partyName: `anyone-${i}`, stateDir: path.join(dir, `.state-anyone-${i}`) }))));
     const registry = ledgerChannelRegistry(pdp, 'jubjub', address);
     for (let v = 0; v < 2; v++) {
@@ -173,7 +174,7 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
     batchSettlement = async () => new Facilitator(funderState, new UnshieldedSettlement(anyone), new ProvingQueue(1));
   } else {
     const T = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/shielded-test-token'), name: 'stoken', stateDir: path.join(dir, '.state-token') });
-    const td: any = await retryDust(() => deployContract(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
+    const td: any = await retryDust(() => deployContractWith(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
     let colorBytes = new Uint8Array();
     for (let i = 0; i < 3; i++) {
       const m: any = await retryDust(() => submitCallTx(T.providers, { compiledContract: T.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [20n * DEPOSIT, randomBytes(32), { bytes: Buffer.from(treasury.coinPublicKey, 'hex') }] } as any));
@@ -184,7 +185,7 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
     const auditor = encKeypair();
     auditorSk = auditor.sk;
     const D = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, SHIELDED_MANAGED_DIR), name: 'sdeployer', witnesses: shieldedWitnesses, stateDir: path.join(dir, '.state-deployer') });
-    const d: any = await retryDust(() => deployContract(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorBytes, auditor.pk] } as any));
+    const d: any = await retryDust(() => deployContractWith(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorBytes, auditor.pk] } as any));
     address = d.deployTxData.public.contractAddress;
     const access = indexerShieldedAccess(pdp, treasury.config.indexerHttp, address);
     const funderRing = new RecordKeyring(1);
@@ -197,6 +198,7 @@ async function runMode(mode: 'unshielded' | 'shielded', treasury: ChainWallet, o
       funderEnc: () => { const fe = encKeypair(); funderRing.add(fe.sk); return fe.pk; },
       coin: (value) => ({ nonce: canonicalNonce(), color: colorBytes, value }), channelSecret: randomField, nonce: randomField,
       refundKey: () => { const k = refundKeyFor(refundMaster, refundN++, treasury.config.networkId); return { key: k.key, encPk: k.encPk }; },
+      revision: { contract: 'channel-shielded-jubjub', address, deployment: () => access.deployment() },
     });
     const facOps = pool<ShieldedOps>(await Promise.all([0, 1].map((i) => networkShieldedOps({ wallet: operator, contractsSrc: CONTRACTS, contractAddress: address, party: {}, partyName: `sfac-${i}`, stateDir: path.join(dir, `.state-sfac-${i}`) }))));
     for (let v = 0; v < 2; v++) {

@@ -32,17 +32,21 @@ The evidence below is from `v0.3.0` on this repository's local devnet (node 2.1.
   - These tests cover all six state-changing circuits: `open`, `topUp`, `claim`, `closeByPayee`, `startExit` and `finalizeExit`.
 
 - ☑ **C2: no state change without the record (R1)**
-  - `contracts/test/security.test.ts:416`: "every exported state-changing circuit calls writeAudit exactly once (source check)". The six circuits are `open`, `topUp`, `claim`, `closeByPayee`, `startExit` and `finalizeExit`, and the check also requires that no other exported circuit exists, so a new one must be added to the list deliberately.
-  - `contracts/test/security.test.ts:421`: "the source check catches a circuit that forgets writeAudit (mutated copy)". A copy of the source with `claim`'s `writeAudit` removed is flagged.
-  - `contracts/test/security.test.ts:427`, "every state-changing circuit writes an auditor record at the new seq that decrypts to its action (runtime)". It drives one channel through all six circuits in the simulator and reads each auditor record back with the auditor key.
+  - `contracts/test/security.test.ts:435`: "every exported state-changing circuit calls writeAudit exactly once (source check)". The six circuits are `open`, `topUp`, `claim`, `closeByPayee`, `startExit` and `finalizeExit`, and the check also requires that no other exported circuit exists, so a new one must be added to the list deliberately.
+  - `contracts/test/security.test.ts:440`: "the source check catches a circuit that forgets writeAudit (mutated copy)". A copy of the source with `claim`'s `writeAudit` removed is flagged.
+  - `contracts/test/security.test.ts:446`, "every state-changing circuit writes an auditor record at the new seq that decrypts to its action (runtime)". It drives one channel through all six circuits in the simulator and reads each auditor record back with the auditor key.
   - The record is written in-circuit, in the same transaction, so a transaction without it does not verify.
   - Adversarial inputs: `contracts/test/security.test.ts`, "SR-01 / SR-05 malicious witnesses, shielded build (one value changed at a time)", covers every circuit and witness.
 
 - ☑ **C3: submitter-chosen inputs cannot falsify a record (R2)**
-  - `contracts/test/shielded.test.ts:231`: "a prover-chosen ephemeral r cannot make a record decrypt to a wrong amount"
-  - `contracts/test/security.test.ts:140`: "ephemeralScalar: any value keeps every record correct (it only chooses who can read this call's records)"
-  - `contracts/test/security.test.ts:197`: "ephemeralScalar = 0: R is the identity and anyone decrypts the call's records with ANY key; contents stay exact (caller-chosen, accepted: review L-1)" (L-1 in [`docs/audit/review-findings.md`](../../audit/review-findings.md))
-  - `contracts/test/security.test.ts:214`: "ephemeralScalar = 1: the call's records become readable from public data (R = G, the recipient key is public), but their contents stay exact"
+  - `contracts/test/shielded.test.ts:233`: "no prover-chosen entropy can make a record decrypt to a wrong amount"
+  - `contracts/test/security.test.ts:140`: "ephemeralEntropy: any value keeps every record correct" (every circuit)
+  - Since contract revision `v0.4.0` the circuit derives the encryption randomness from a checked secret, the
+    sequence number and the submitter's entropy (review L-1, [`docs/audit/review-findings.md`](../../audit/review-findings.md)),
+    so the submitter can no longer make a record readable to others: `contracts/test/security.test.ts:199`, "the
+    caller's entropy cannot choose r: entropy 0 and 1 give neither the identity nor G, and the records decrypt only
+    with the recipient key"; `:214`, "r is bound to the checked secret"; `:227`, "repeated entropy still gives a fresh
+    r per call".
 
 - ☑ **C4: a gap in the record sequence is reported (R3)**
   - The checks: `services/src/audit.ts` flags "record sequence" (`expected seq i, got …`) and "last record seq matches the public ledger".
@@ -65,7 +69,7 @@ The evidence below is from `v0.3.0` on this repository's local devnet (node 2.1.
   - On chain (`v0.3.0`, devnet): the audit viewer rebuilds 8 of 8 channels with zero discrepancies, and its timeline matches the harness ground truth (`m2s-local-2026-11-20T21-53-15-633Z`); both M3 channels rebuilt with zero discrepancies (`m3-local-2026-11-20T22-45-42-842Z`). Preprod: *pending*.
 
 - ☑ **C8: invalid auditor keys are refused, and the declared key is bound (R6, R7)**
-  - `contracts/test/security.test.ts:347`, "auditorKey = … is refused at deploy" (identity and small-order points; SR-13).
+  - `contracts/test/security.test.ts:366`, "auditorKey = … is refused at deploy" (identity and small-order points; SR-13).
   - `services/test/audit-viewer.test.ts:90`, "SR-13: refuses a shielded contract sealed to another auditor key instead of decrypting noise".
   - **Declaration:** the reference resource server declares `enforced-audit` for its shielded option in the 402, with the deployment's sealed key (`enforcedAuditDeclaration`, `packages/x402-midnight/src/enforced-audit.ts`). This is checked in `packages/x402-midnight/test/stock-sdk.test.ts:155`, "the stock middleware answers 402 … in the v0.2 shape", and on chain in the M3 demo ("the shielded option declares enforced-audit with the deployment's auditor key").
   - **Client check:** the x402 client, given `sealedAuditorKey` (it reads the deployment's ledger `auditorKey`), pays a shielded option only if the declared key equals it; with `requireEnforcedAudit` it refuses an option the extension does not cover. `packages/x402-midnight/test/stock-sdk.test.ts:488`, "C8 enforced-audit: the client pays a shielded option only if the declared key is the deployment's sealed auditor key", covers a wrong key, a missing declaration, and the correct key. The M3 demo's shielded agent requires it on chain.
@@ -86,7 +90,7 @@ binding's "Not yet in the reference implementation" list is empty.
 
 - ☑ **B1: `settlement_pending` with the transaction id; the retry waits on the same transaction (POST /settle, Unconfirmed transactions)**
   - `packages/x402-midnight/test/settle-v04.test.ts:49`: "settlement_pending carries the transaction id; the retry waits on the same transaction and succeeds; presented again it is refused"
-  - `packages/x402-midnight/test/settle-v04.test.ts:78`: "a pending settlement that then fails answers transaction_failed on the retry, and the store forgets it"
+  - `packages/x402-midnight/test/settle-v04.test.ts:93`: "a pending settlement that then fails answers claim_transaction on the retry, and the store forgets it" (`transaction_failed` before spec v0.5's `claim_transaction` and `close_transaction`)
   - `packages/x402-midnight/test/settle-v04.test.ts:93`: "a pending settlement this process no longer follows is finished from the chain (restart, shared store)"
   - `packages/chain/test/fees.test.ts:54`: "reports each transaction id as it is sent, before the node answers (settlement_pending), the replacement too"
 - ☑ **B2: the retry refusals, with `extra.channelStates[]` (POST /settle, Retries and duplicates)**

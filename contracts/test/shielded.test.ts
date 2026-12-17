@@ -212,7 +212,9 @@ describe('shielded custody spike (Jubjub)', () => {
       const c = await sim.call('closeByPayee', payee(view(0n, 2, payeeEnc.sk)), [id, 10n, 1n, sign(sim.address, id, 10n, 1n)]);
       expect(c.events).toEqual(['x402mb/RefundPending']);
       const st = view(1n, 2, payeeEnc.sk);
-      await expect(sim.call('finalizeExit', payee(st), [id])).rejects.toThrow('refundKey is not available');
+      // v0.4.0 reads the funder-only refund salt first (it also binds the records' ephemeral scalar), then the refund key.
+      await expect(sim.call('finalizeExit', payee(st), [id])).rejects.toThrow('refundSalt is not available');
+      await expect(sim.call('finalizeExit', { ...payee(st), channels: { [id.toString()]: { ...payee(st).channels[id.toString()], refundSalt: 1n } } } as any, [id])).rejects.toThrow('refundKey is not available');
       // Guessing a key fails the commitment; the payee cannot redirect the refund either.
       await expect(sim.call('finalizeExit', { ...payee(st), channels: { [id.toString()]: { secret: chSecret, state: st, refundKey: PAYOUT, coinIndex: 1n } } }, [id]))
         .rejects.toThrow('refundSalt is not available');
@@ -243,15 +245,15 @@ describe('shielded custody spike (Jubjub)', () => {
       const ok = await sim.call('claim', payee(st), [id, 500n, 1n, sign(sim.address, id, 500n, 1n)]);
       expect(ok.outputs[0]).toEqual({ value: 500n, to: hex(PAYOUT.bytes), contract: false });
     });
-    it('a prover-chosen ephemeral r cannot make a record decrypt to a wrong amount', async () => {
+    it('no prover-chosen entropy can make a record decrypt to a wrong amount', async () => {
       const st = { deposited: DEPOSIT, claimed: 0n, receiptHead: 0n, coinNonce: nonce0 };
-      for (const r of [1n, 2n, 123456789n]) {
+      for (const e of [1n, 2n, 123456789n]) {
         const s2 = await ShieldedSim.deploy();
         sim = s2;
-        const o = await s2.call('open', { ...funder(), fixedEphemeral: r }, [1n, RT.jubjubSchnorrVerifyingKey(voucherSk), payeeAuthOf(secret(2)), funderEnc.pk, payeeEnc.pk,
+        const o = await s2.call('open', { ...funder(), fixedEntropy: e }, [1n, RT.jubjubSchnorrVerifyingKey(voucherSk), payeeAuthOf(secret(2)), funderEnc.pk, payeeEnc.pk,
           { nonce: nonce0, color: COLOR, value: DEPOSIT }, WINDOW]);
         id = o.result;
-        const c = await s2.call('claim', { ...payee(st), fixedEphemeral: r }, [id, 4_242n, 1n, sign(s2.address, id, 4_242n, 1n)]);
+        const c = await s2.call('claim', { ...payee(st), fixedEntropy: e }, [id, 4_242n, 1n, sign(s2.address, id, 4_242n, 1n)]);
         expect(c.outputs[0].value).toBe(4_242n);
         expect(decodeAuditRecord(s2.read(id, 1n, 0, auditor.sk)).amount).toBe(4_242n);
       }

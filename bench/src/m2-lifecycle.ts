@@ -43,13 +43,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as RT from '@midnight-ntwrk/compact-runtime';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, deriveAddresses, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource,
-  ledgerChannelRegistry, ChannelKeyring, ChannelJournal, harnessMaster, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
+  ledgerChannelRegistry, registryRevision, ChannelKeyring, ChannelJournal, harnessMaster, type ChainState, type ChannelOps, type NetworkName, type TxOutcome,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { jubjubScheme, p256Scheme, payeeAuthOf, MANAGED_DIR, type BuildName } from '../../contracts/src/channel.js';
 import { LocalP256Kms } from '../../contracts/src/signers.js';
@@ -58,6 +59,7 @@ import { PayerClient, PaymentRefusedError, NETWORK_IDS } from '@mn-x402/sdk';
 import {
   PolicySigner, PayeeGate, Facilitator, ProvingQueue, UnshieldedSettlement, ChannelManager, DripFunder,
   auditUnshielded, auditCsv, policySignerServer, listen, type ExportRecord,
+  RefundRetrier,
 } from '@mn-x402/services';
 
 const NETWORK = (process.env.MN_NETWORK ?? 'local') as NetworkName;
@@ -124,7 +126,7 @@ async function main() {
 
   // ---- test token ------------------------------------------------------------------
   const token = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'test-token', stateDir: path.join(OUT, '.state-token') });
-  const td: any = await deployContract(token.providers, { compiledContract: token.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+  const td: any = await deployContractWith(token.providers, { compiledContract: token.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   const minted: any = await submitCallTx(token.providers, {
     compiledContract: token.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo',
     args: [2_000_000n * BigInt(BUILDS.length), { bytes: wallet.unshieldedAddress }],
@@ -138,7 +140,7 @@ async function main() {
   // ---- per-build stack -------------------------------------------------------------------
   async function stack(build: BuildName): Promise<Stack> {
     const dep = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, MANAGED_DIR[build]), name: `channel-${build}-deployer`, witnesses, stateDir: path.join(OUT, `.state-${build}-deployer`) });
-    const d: any = await deployContract(dep.providers, { compiledContract: dep.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'deployer', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
+    const d: any = await deployContractWith(dep.providers, { compiledContract: dep.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'deployer', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
     const address: string = d.deployTxData.public.contractAddress;
     log({ event: 'deployed', build, address, txId: d.deployTxData.public.txId });
 
@@ -164,7 +166,10 @@ async function main() {
       dataDir: path.join(OUT, build, 'payee'),
     }, state, registry);
     const queue = new ProvingQueue(slots);
-    const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), queue);
+    const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), queue, undefined, undefined, registryRevision(registry, build === 'p256' ? 'channel-p256' : 'channel-jubjub', address));
+    // Startup: the payee gate and the facilitator check the deployed contract's revision (ContractRevisionError fails fast).
+    await gate.verifyRevision();
+    await facilitator.verifyRevision();
     const s: Stack = {
       build, address, state, funder, anyone, signer, gate, facilitator, payeeHex: hex(payeeAddr), refundHex: hex(refundAddr), color, txs: [], servers: [], registry,
       signerUrl: '', apiUrl: '', manager: undefined as any,
@@ -173,10 +178,20 @@ async function main() {
     s.manager = new ChannelManager({
       chain: state, gate, facilitator, settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
       onAlert: (a) => log({ event: 'watcher-alert', build, ...a }),
-      onSettled: (r) => { s.txs.push({ ...r, lifecycle: 'watcher', label: `${r.kind}:${r.reason}`, channelId: r.channelId }); log({ event: 'settled', build, ...r }); },
+      onSettled: (r) => {
+        s.txs.push({ ...r, lifecycle: 'watcher', label: `${r.kind}:${r.reason}`, channelId: r.channelId });
+        log({ event: 'settled', build, ...r });
+      },
       onError: (e, id, reason) => log({ event: 'settle-error', build, channelId: id, reason, error: String((e as any)?.message ?? e).slice(0, 300), cause: (e as any)?.causes }),
     });
-    s.manager.start(5_000);
+    await s.manager.verifyAndStart(5_000);
+    // Option A: a payee close with a remainder leaves the channel RefundPending; the funder submits its own refund
+    // (finalizeExit from the funder's wallet), with backoff and a cap, as FunderChannels does.
+    const refunds = new RefundRetrier({
+      who: 'funder', submit: (id) => s.funder.finalizeExit(id), status: (id) => state.channel(id)?.status, policy: { baseDelayMs: 15_000 },
+      log: (e) => log({ ...e, build }), onRefunded: (id, r) => s.txs.push({ ...r, lifecycle: 'funder', label: 'refund', channelId: id }),
+    });
+    state.subscribe((e) => { if (e.event.type === 'RefundPending') void refunds.poke(e.event.channelId); });
     state.subscribe((e) => log({ event: 'chain-event', build, id: e.id, ...e.event }));
     const signerSrv = policySignerServer(signer);
     const api = http.createServer(gate.middleware((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":"ok"}'); }));
@@ -257,8 +272,9 @@ async function main() {
       const settled = await s.state.waitFor(channelId, (v) => v?.claimed === 300n * PRICE, 600_000).then(() => true, () => false);
       check(settled, `${build} b: watcher settled the latest voucher after ExitStarted (claimed = ${300n * PRICE})`, s.state.channel(channelId));
       res.b = { channelId, deadline, calls: 300 };
-      // SR-12: on ExitStarted the watcher settles with closeByPayee, which in unshielded custody also refunds the
-      // funder and closes the channel in the same transaction. Nothing is left for finalizeExit, which must refuse.
+      // SR-12: on ExitStarted the watcher settles with closeByPayee, which pays the payee and leaves the remainder
+      // RefundPending; the funder's own finalizeExit then refunds it in its own transaction and closes the
+      // channel (contract revision v0.4.0, option A). A further finalizeExit must refuse.
       const expected = 100_000n - 300n * PRICE;
       const v = await s.state.waitFor(channelId, (c) => c?.status === 'Closed', 300_000);
       check(v?.refunded === expected, `${build} b: the watcher's close refunded the funder exactly deposited - claimed (${expected})`, v);
@@ -277,11 +293,15 @@ async function main() {
       await s.state.waitFor(channelId, (v) => v?.claimed === 1_000n * PRICE, 300_000);
       const close = await s.manager.close(channelId, 'a:close');
       const v = await s.state.waitFor(channelId, (c) => c?.status === 'Closed', 300_000);
-      const chTxs = s.txs.filter((t) => t.channelId === channelId || (t.lifecycle === 'a' && t.label === 'open'));
       check(!!s1 && !!s2 && !!close, `${build} a: two settles and a close submitted`);
       check(paid(s1, s, s.payeeHex) + paid(s2, s, s.payeeHex) === 1_000n * PRICE, `${build} a: payee received 1,000 calls' worth across 2 settles`);
-      check(paid(close, s, s.refundHex) === 100_000n && v?.refunded === 100_000n, `${build} a: close refunded deposited - claimed`, v);
-      check(chTxs.length === 4, `${build} a: 4 on-chain txs for 1,000 payments`, chTxs.map((t) => t.label));
+      // The indexer can show the channel Closed before the wallet returns the refund's id at finality: wait for it.
+      for (let i = 0; i < 60 && !s.txs.some((t) => t.channelId === channelId && t.label === 'refund'); i++) await sleep(1_000);
+      const refund = s.txs.find((t) => t.channelId === channelId && t.label === 'refund');
+      check(paid(close, s, s.refundHex) === 0n && !!refund && refund.txId !== close?.txId && v?.refunded === 100_000n,
+        `${build} a: the close paid only the payee; the funder's finalizeExit refunded deposited - claimed in its own transaction`, { refund: refund?.txId, v });
+      const chTxs = s.txs.filter((t) => t.channelId === channelId || (t.lifecycle === 'a' && t.label === 'open'));
+      check(chTxs.length === 5, `${build} a: 5 on-chain txs for 1,000 payments (open, 2 claims, close, refund)`, chTxs.map((t) => t.label));
       res.a = { channelId, calls: 1000, callsPerS: +(1000 / (t1 + t2)).toFixed(1), rttP50: pct(rtts, 0.5), rttP95: pct(rtts, 0.95), txs: chTxs.length,
         settles: [s1, s2].map((x) => ({ queueWaitMs: x?.queueWaitMs, depth: x?.queueDepthAtEnqueue, proveMs: x?.proveMs, totalMs: x?.totalMs, contentionRetries: x?.contentionRetries })) };
     });

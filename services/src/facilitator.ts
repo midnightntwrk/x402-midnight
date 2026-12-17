@@ -33,6 +33,7 @@
 import type { ChainState, ChannelOps, TxOutcome, ShieldedOps, ShieldedChainState, CoinKey } from '@mn-x402/chain';
 import type { BuildName } from '@mn-x402/contracts/channel';
 import type { Voucher } from '@mn-x402/sdk';
+import { revisionGuard, type RevisionGuard, type RevisionResult, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 export interface SettleResult extends TxOutcome {
   readonly kind: 'claim' | 'close';
@@ -73,14 +74,50 @@ const retryReason = (matched: string, e: unknown): string => {
  * and proves a fresh transaction, and if the first one landed the contract refuses the duplicate.
  */
 const isSubmitTransport = (e: unknown) => /disconnected from wss?:\/\/|Transaction submission (error|failed)|ECONNRESET|socket hang up/i.test(String((e as any)?.message ?? e));
+/**
+ * The node refused the call because it was built on stale state: its transcript expected contract state the chain no
+ * longer holds ("guaranteed execution would fail: mismatch between expected …", node error 104, InvalidError::Transcript).
+ * Seen on the devnet when the indexer was a block behind (docs/evidence/devnet-2026-12-16, item 3). Refused before
+ * inclusion, so it cost nothing; retried by rebuilding from fresh state. A call that is no longer valid then fails
+ * while being built and is not retried again.
+ */
+const STALE_STATE = /Custom error: 104\b|mismatch between expected/i;
+const isStaleState = (e: unknown) => (e as any)?.nodeError === 104
+  || STALE_STATE.test(String((e as any)?.message ?? e))
+  || (() => { for (let c = (e as any)?.cause, i = 0; c && i < 12; c = c.cause, i++) if (STALE_STATE.test(String(c?.message ?? c))) return true; return false; })()
+  || ((e as any)?.causes ?? []).some((c: any) => String(c?.code) === '104' || STALE_STATE.test(String(c?.message ?? '')));
+
+/**
+ * The facilitator could not pay the fee: the wallet still could not balance DUST after the contention retries (the
+ * in-flight transactions that held its DUST had time to land), so its DUST is short, not busy. The x402 facilitator
+ * answers `invalid_batch_settlement_midnight_facilitator_insufficient_balance` (spec v0.5, *Facilitator Interface*):
+ * the voucher stays valid and the server retries later or elsewhere. `cause` is the wallet's last failure.
+ */
+export class FacilitatorInsufficientBalance extends Error {
+  constructor(readonly attempts: number, readonly cause: unknown) {
+    super(`the facilitator cannot pay the fee: DUST still short after ${attempts} contention ${attempts === 1 ? 'retry' : 'retries'}: ${String((cause as any)?.message ?? cause).slice(0, 300)}`);
+    this.name = 'FacilitatorInsufficientBalance';
+  }
+}
+export const isFacilitatorInsufficientBalance = (e: unknown): e is FacilitatorInsufficientBalance =>
+  e instanceof FacilitatorInsufficientBalance || (e as any)?.name === 'FacilitatorInsufficientBalance';
 
 /** How a voucher reaches the chain. One implementation per custody mode. */
 export interface Settlement {
   readonly custody: 'unshielded' | 'shielded';
   /** Settle the voucher (claim). */
   settle(v: Voucher): Promise<TxOutcome>;
-  /** Final settle + refund + close in one transaction (closeByPayee). Also the exit settlement (SR-12). */
+  /**
+   * Final settle and close (closeByPayee). Also the exit settlement (SR-12). It pays only the payee: any remainder is
+   * left RefundPending, in both custody modes (unshielded since contract revision v0.4.0; docs/audit/unshielded-close-split.md).
+   * The refund is the funder's to submit (finalizeExit; refunds.ts).
+   */
   close(v: Voucher): Promise<TxOutcome>;
+  /**
+   * Pays a RefundPending remainder to the channel's committed refund address, in its own transaction (unshielded
+   * finalizeExit, which anyone may submit). Absent in shielded mode, where only the refund key's holder can withdraw.
+   */
+  finalize?(channelId: bigint): Promise<TxOutcome>;
   /** Whether this settlement can closeByPayee the channel (it holds the payee secret). Default true. */
   canClose?(channelId: bigint): boolean;
   /** Claims on several channels of this contract in one transaction (when the backend can batch calls). */
@@ -105,6 +142,8 @@ export class UnshieldedSettlement implements Settlement {
     if (!this.payee) throw new Error('close needs the payee party (closeByPayee is payee-only)');
     return this.payee.closeByPayee(v);
   }
+  /** finalizeExit from RefundPending: permissionless, pays only the committed refund address, no deadline. */
+  finalize(channelId: bigint) { return this.anyone.finalizeExit(channelId); }
   canClose() { return this.payee !== undefined; }
 }
 
@@ -194,10 +233,16 @@ export class ShieldedDelegatedSettlement implements Settlement {
 
 /** What the channel manager settles through: the in-process Facilitator or a remote one (x402 facilitator wire). */
 export interface SettlementPort {
+  /** Who settles (a remote facilitator's URL), for logs. */
+  readonly name?: string;
   settle(v: Voucher, opts?: { lane?: Lane }): Promise<SettleResult>;
   close(v: Voucher, opts?: { lane?: Lane }): Promise<SettleResult>;
   /** Whether close (closeByPayee, the exit settlement) is available for this channel. Default true. */
   canClose?(channelId: bigint): boolean;
+  /** Pays a RefundPending remainder (unshielded finalizeExit, permissionless), in its own transaction. Opt-in payee use only. */
+  finalize?(channelId: bigint): Promise<TxOutcome>;
+  /** Whether finalize is available (unshielded settlements; shielded refunds are the refund key holder's). */
+  canFinalize?(): boolean;
 }
 
 export interface QueueSample { readonly label: string; readonly depthAtEnqueue: number; readonly waitMs: number; readonly runMs: number; readonly ok: boolean }
@@ -281,11 +326,33 @@ export class Facilitator {
     readonly queue: ProvingQueue,
     readonly retry: ContentionRetry = { attempts: Number(process.env.MN_DUST_RETRY_ATTEMPTS ?? 8), delayMs: Number(process.env.MN_DUST_RETRY_DELAY_MS ?? 15_000) },
     private readonly exitSettlement?: Settlement,
+    /** Where the revision check reads the deployed contract this facilitator settles on (verifyRevision). */
+    readonly revision?: RevisionSource,
   ) {}
 
-  /** Runs one settlement in a queue slot, retrying on DUST contention or a dropped RPC connection while still holding the slot. */
+  private guardOf?: RevisionGuard;
+  /** The revision check of `revision`: once for a frozen deployment, afresh otherwise (contracts/verifier-keys.ts). */
+  private get guard(): RevisionGuard | undefined { return this.revision ? (this.guardOf ??= revisionGuard(this.revision)) : undefined; }
+
+  /**
+   * Revision check for service startup: the contract this facilitator settles on runs this build's circuits and its
+   * maintenance authority is not open to anyone. Throws ContractRevisionError; a facilitator built without a revision
+   * source cannot be checked and fails too. Each claim and close repeats it before submission, unless the deployment
+   * is frozen (spec v0.5, *Maintenance authority*): a one-key authority can replace the circuits at any time.
+   */
+  async verifyRevision(): Promise<RevisionResult> {
+    if (!this.guard) throw new Error('facilitator has no revision source: pass one to check the contract it settles on');
+    return this.guard.check();
+  }
+
+  /**
+   * Runs one settlement in a queue slot, retrying while still holding the slot on DUST contention, a dropped RPC
+   * connection, or a refusal of a call built on stale state (rebuilt from fresh state), within the same attempt cap and delay.
+   */
   private async inSlot(label: string, kind: 'claim' | 'close', v: Voucher, f: () => Promise<TxOutcome>, lane: Lane = 'normal'): Promise<SettleResult> {
     const { value, waitMs, depthAtEnqueue } = await this.queue.run(label, async () => {
+      // A deployment with a usable authority can have new circuits by now: checked again before this submission.
+      await this.guard?.check();
       const t0 = performance.now();
       const reasons: string[] = [];
       for (let attempt = 0; ; attempt++) {
@@ -293,9 +360,11 @@ export class Facilitator {
           const out = await f();
           return { out, retries: attempt, delayMs: attempt ? Math.round(performance.now() - t0) : 0, reasons };
         } catch (e) {
-          const contention = isDustContention(e);
-          if (!(contention || isSubmitTransport(e)) || attempt >= this.retry.attempts) throw e;
-          reasons.push(retryReason(contention ? 'dust-contention' : 'submit-transport', e));
+          const contention = isDustContention(e), stale = !contention && isStaleState(e);
+          // DUST still short once the retries gave the transactions holding it time to land: the balance is short.
+          if (contention && attempt >= this.retry.attempts) throw new FacilitatorInsufficientBalance(attempt, e);
+          if (!(contention || stale || isSubmitTransport(e)) || attempt >= this.retry.attempts) throw e;
+          reasons.push(retryReason(contention ? 'dust-contention' : stale ? 'stale-state' : 'submit-transport', e));
           await new Promise((r) => setTimeout(r, this.retry.delayMs));
         }
       }
@@ -336,8 +405,27 @@ export class Facilitator {
     const view = this.chain.channel(v.channelId);
     if (!view || view.status === 'Closed' || view.status === 'RefundPending') throw new Error('close refused: channel unknown or closed');
     const via = opts.lane === 'exit' && this.exitSettlement ? this.exitSettlement : this.settlement;
+    // Unshielded: the close pays only the payee and leaves any remainder RefundPending. This settlement covers the
+    // close alone: the funder submits its own refund (finalizeExit; FunderChannels), and the payee side only when it
+    // opts in (ChannelManager payeeRefunds), never from the SR-06 reserve wallet or the exit lane.
     return this.inSlot(`close ${v.channelId}`, 'close', v, () => via.close(v), opts.lane);
   }
+
+  /**
+   * Pays a channel's RefundPending remainder (unshielded finalizeExit, permissionless) in its own transaction. Only
+   * for a payee side that opted in to submitting refunds (ChannelManager payeeRefunds): it runs on the ordinary
+   * settlement wallet and the 'normal' lane, never the SR-06 exit reserve or the 'exit' lane, so a funder with many
+   * channels cannot spend the reserve an exit close needs.
+   */
+  async finalize(channelId: bigint): Promise<TxOutcome> {
+    const view = this.chain.channel(channelId);
+    if (view?.status !== 'RefundPending') throw new Error(`finalize refused: channel ${channelId} is ${view?.status ?? 'unknown'}, not RefundPending`);
+    const via = this.settlement;
+    if (!via.finalize) throw new Error('finalize refused: this settlement cannot pay the refund (shielded: the refund key holder withdraws)');
+    return this.queue.run(`finalize ${channelId}`, () => via.finalize!(channelId), 'normal').then((x) => x.value);
+  }
+
+  canFinalize() { return typeof this.settlement.finalize === 'function'; }
 
   canClose(channelId: bigint) {
     const s = this.exitSettlement ?? this.settlement;

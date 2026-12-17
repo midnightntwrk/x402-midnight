@@ -43,7 +43,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
@@ -54,8 +54,9 @@ import type { PaymentRequirements } from '@x402/core/types';
 import {
   setTxLimit, txSubmitted, stopOnFailure, StopAndReport, PREPROD_TX_LIMITS,
   openWallet, contractProviders, networkChannelOps, networkShieldedOps, unshieldedChainState, shieldedChainState, indexerEventSource,
-  indexerShieldedAccess, ledgerChannelRegistry, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
+  indexerShieldedAccess, ledgerChannelRegistry, registryRevision, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
   coinLookupMisses, shieldedReceivedBy, channelFunderSecret, ChannelKeyring, ChannelJournal, harnessMaster, type ChainWallet, type NetworkName, type CoinKey, type TxOutcome,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { jubjubScheme, payeeAuthOf, funderAuthOf, MANAGED_DIR } from '@mn-x402/contracts/channel';
 import { witnesses } from '@mn-x402/contracts/witnesses';
@@ -70,6 +71,7 @@ import {
 import { x402Error, requestHashServerId } from '@mn-x402/sdk';
 import { collectDumps, needlesFor, scan, type TxRef } from '@mn-x402/bench/leak-scan';
 import { sharedFacilitator } from './facilitator-service.js';
+import type { RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import { publicObserverView, auditorRows, type ObserverView } from './views.js';
 import { renderReport } from './report.js';
 
@@ -158,11 +160,11 @@ async function main() {
 
   // ---- treasury: test tokens and the two channel contracts ----
   const UT = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'utoken', stateDir: st('utoken') });
-  const utd: any = await retryDust(() => deployContract(UT.providers, { compiledContract: UT.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
+  const utd: any = await retryDust(() => deployContractWith(UT.providers, { compiledContract: UT.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
   const um: any = await retryDust(() => submitCallTx(UT.providers, { compiledContract: UT.compiledContract, contractAddress: utd.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [2n * DEPOSIT, { bytes: treasury.unshieldedAddress }] } as any));
   const colorU = hex(um.private.result);
   const ST = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/shielded-test-token'), name: 'stoken', stateDir: st('stoken') });
-  const std: any = await retryDust(() => deployContract(ST.providers, { compiledContract: ST.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
+  const std: any = await retryDust(() => deployContractWith(ST.providers, { compiledContract: ST.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any));
   const sm: any = await retryDust(() => submitCallTx(ST.providers, { compiledContract: ST.compiledContract, contractAddress: std.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [2n * DEPOSIT, randomBytes(32), { bytes: TREASURY_KEY.bytes }] } as any));
   const colorSBytes: Uint8Array = sm.private.result.color;
   const colorS = hex(colorSBytes);
@@ -175,15 +177,18 @@ async function main() {
 
   const auditor = encKeypair(); // the auditor's own keypair: only the public key goes into the deployment
   const UD = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: 'udeploy', witnesses, stateDir: st('udeploy') });
-  const ud: any = await retryDust(() => deployContract(UD.providers, { compiledContract: UD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(colorU, 'hex')] } as any));
+  const ud: any = await retryDust(() => deployContractWith(UD.providers, { compiledContract: UD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(colorU, 'hex')] } as any));
   const SD = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, SHIELDED_MANAGED_DIR), name: 'sdeploy', witnesses: shieldedWitnesses, stateDir: st('sdeploy') });
-  const sd: any = await retryDust(() => deployContract(SD.providers, { compiledContract: SD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorSBytes, auditor.pk] } as any));
+  const sd: any = await retryDust(() => deployContractWith(SD.providers, { compiledContract: SD.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorSBytes, auditor.pk] } as any));
   const addr: Record<Custody, string> = { unshielded: ud.deployTxData.public.contractAddress, shielded: sd.deployTxData.public.contractAddress };
   log({ event: 'deployed', ...addr, colorU, colorS });
 
   // ---- chain state (each party its own; services read only through packages/chain) ----
   const evs = (a: string) => indexerEventSource(pdp, a);
   const access = indexerShieldedAccess(pdp, treasury.config.indexerHttp, addr.shielded);
+  // Revision check sources (verifier keys and maintenance authority, read through the indexer; one query per check).
+  const revisionU = registryRevision(ledgerChannelRegistry(pdp, 'jubjub', addr.unshielded), 'channel-jubjub', addr.unshielded);
+  const revisionS: RevisionSource = { contract: 'channel-shielded-jubjub', address: addr.shielded, deployment: () => access.deployment() };
   const treasuryU = unshieldedChainState(addr.unshielded, evs(addr.unshielded));
   const payeeU = unshieldedChainState(addr.unshielded, evs(addr.unshielded));
   const facU = unshieldedChainState(addr.unshielded, evs(addr.unshielded));
@@ -237,9 +242,10 @@ async function main() {
   // ---- shared facilitator (third party, own wallet) ----
   const sf = sharedFacilitator({
     network: NET, signer: hex(facWallet.unshieldedAddress), concurrency: 1, onEvent: log,
-    unshielded: { contractAddress: addr.unshielded, state: facU, ops: facOpsU },
-    shielded: { contractAddress: addr.shielded, pdp, access, ops: facOpsS },
+    unshielded: { contractAddress: addr.unshielded, state: facU, ops: facOpsU, revision: revisionU },
+    shielded: { contractAddress: addr.shielded, pdp, access, ops: facOpsS, revision: revisionS },
   });
+  await sf.verifyRevisions(); // startup: fail fast with ContractRevisionError on a contract of another revision
   const facUrl = await listen(sf.server);
 
   // ---- payee: gates + stock x402 resource server, one 402 with both custody modes ----
@@ -247,9 +253,10 @@ async function main() {
     unshielded: new PayeeGate({ build: 'jubjub', network: NET, contractAddress: addr.unshielded, asset: colorU, payTo: hex(payee.unshieldedAddress), payeeAuth: hex(payeeAuthOf(payeeSecret.u)), price: PRICE, withdrawDelay: WINDOW, dataDir: path.join(OUT, 'payee-u'), custody: 'unshielded' }, payeeU, ledgerChannelRegistry(pdp, 'jubjub', addr.unshielded)),
     shielded: new PayeeGate({ build: 'jubjub', network: NET, contractAddress: addr.shielded, asset: colorS, payTo: hex(PAYOUT.bytes), payeeAuth: hex(payeeAuthOf(payeeSecret.s)), price: PRICE, withdrawDelay: WINDOW, dataDir: path.join(OUT, 'payee-s'), custody: 'shielded' }, payeeS, shieldedRegistry(access, payeeS, PAYOUT)),
   };
+  const serverScheme = new MidnightBatchServerScheme([gate.unshielded, gate.shielded]);
+  await serverScheme.verifyRevisions(); // startup: the payee server's revision check, both custody modes
   await gate.unshielded.register(id.unshielded);
   await gate.shielded.register(id.shielded);
-  const serverScheme = new MidnightBatchServerScheme([gate.unshielded, gate.shielded]);
   const rs = new x402ResourceServer(new HTTPFacilitatorClient({ url: facUrl })).register(NET, serverScheme);
   const app = express();
   app.use(requestIdHeader()); // the 402's request id as PAYMENT-REQUEST-ID too
@@ -283,14 +290,15 @@ async function main() {
   // Channel managers: claims through the shared facilitator (stock HTTPFacilitatorClient), closes by the payee itself.
   const hfc = new HTTPFacilitatorClient({ url: facUrl, timeoutMs: 900_000 } as any);
   const port: Record<Custody, RemoteSettlement> = {
-    unshielded: new RemoteSettlement(hfc, reqFor('unshielded'), new Facilitator(payeeU, new UnshieldedSettlement(payeeOpsU, payeeOpsU), new ProvingQueue(1))),
-    shielded: new RemoteSettlement(hfc, reqFor('shielded'), new Facilitator(payeeS, new ShieldedPayeeSettlement(payeeOpsS, payeeS, PAYOUT, () => payeeSecret.s), new ProvingQueue(1))),
+    unshielded: new RemoteSettlement(hfc, reqFor('unshielded'), new Facilitator(payeeU, new UnshieldedSettlement(payeeOpsU, payeeOpsU), new ProvingQueue(1), undefined, undefined, revisionU)),
+    shielded: new RemoteSettlement(hfc, reqFor('shielded'), new Facilitator(payeeS, new ShieldedPayeeSettlement(payeeOpsS, payeeS, PAYOUT, () => payeeSecret.s), new ProvingQueue(1), undefined, undefined, revisionS)),
   };
   const managers = (['unshielded', 'shielded'] as const).map((m) => new ChannelManager({
     chain: m === 'unshielded' ? payeeU : payeeS, gate: gate[m], facilitator: port[m], settleThreshold: 1n << 120n, settleIntervalMs: 0, creditCapFraction: 0, idleCloseMs: 0, disputeWindow: () => WINDOW,
     onError: (e, cid, reason) => log({ event: 'settle-error', mode: m, channelId: cid, reason, error: String((e as any)?.message ?? e).slice(0, 400), cause: (e as any)?.causes }),
   }));
   const manager = { unshielded: managers[0], shielded: managers[1] };
+  for (const mg of managers) await mg.verifyRevision(); // startup: each channel manager's contract
 
   // ---- agents: stock x402 client, custody chosen by config ----
   const agent = (m: Custody) => {
@@ -343,6 +351,10 @@ async function main() {
     const refund = DEPOSIT - total;
     let refundOut: TxOutcome | undefined;
     if (m === 'unshielded') {
+      // Option A: the close paid only the payee; the funder (treasury) submits its own refund, finalizeExit from
+      // RefundPending, in its own transaction. The payee side does not pay for it.
+      await payeeU.waitFor(cid, (v) => v?.status === 'RefundPending', 300_000);
+      record(m, 'finalizeExit (treasury refund)', 'treasury', await retryDust(() => treasuryOpsU.finalizeExit(cid)));
       await payeeU.waitFor(cid, (v) => v?.status === 'Closed', 300_000);
     } else {
       await funderS.waitFor(cid, (v) => v?.status === 'RefundPending', 300_000);
@@ -401,6 +413,10 @@ async function main() {
   const ownOps = await uops(payee, { payeeSecret: ownSecret }, 'payee-own');
   const closeP = await retryDust(() => ownOps.closeByPayee(ownLast!));
   log({ event: 'tx', mode: 'unshielded', label: 'closeByPayee (own payee secret)', party: 'payee', txId: closeP.txId, proveMs: closeP.proveMs, totalMs: closeP.totalMs });
+  // The close pays the payee only; the funder (treasury) submits its own refund, finalizeExit, in its own transaction (option A).
+  await payeeU.waitFor(pid, (v) => v?.status === 'RefundPending', 300_000);
+  const finP = await retryDust(() => treasuryOpsU.finalizeExit(pid));
+  log({ event: 'tx', mode: 'unshielded', label: 'finalizeExit (own payee secret channel, treasury refund)', party: 'treasury', txId: finP.txId, proveMs: finP.proveMs, totalMs: finP.totalMs });
   const closedP = await payeeU.waitFor(pid, (v) => v?.status === 'Closed', 300_000);
   check(closedP?.claimed === 4n * PRICE, 'own payee secret: the payee closed the channel with its own secret and collected all 4 charges', { claimed: closedP?.claimed });
 
@@ -435,7 +451,8 @@ async function main() {
     };
   }
   for (const m of ['unshielded', 'shielded'] as const) check(comparison[m].directTransfer.found && comparison[m].directTransfer.feeDust > 0, `baseline, ${m}: one direct transfer measured (${comparison[m].directTransfer.feeDust} DUST; x${CALLS} = ${comparison[m].directTransfer.dustFor1000})`);
-  check(comparison.unshielded.onChainTxs <= 4, `unshielded: ${comparison.unshielded.onChainTxs} on-chain txs for ${CALLS} payments (SPEC: at most 4)`);
+  // Contract revision v0.4.0 (option A): the close pays only the payee; the funder's finalizeExit is a fifth transaction, as in shielded mode.
+  check(comparison.unshielded.onChainTxs === 5, `unshielded: ${comparison.unshielded.onChainTxs} on-chain txs for ${CALLS} payments (open, 2 claims, closeByPayee, the funder's finalizeExit)`);
   check(comparison.shielded.onChainTxs === 5, `shielded: ${comparison.shielded.onChainTxs} on-chain txs for ${CALLS} payments (open, 2 claims, closeByPayee, treasury withdrawal)`);
   check(txs.filter((t) => t.party === 'facilitator').length === 4 && facWallet.feeLog.filter((f) => f.outcome === 'submitted').length >= 4,
     'every claim was paid for from the shared facilitator\'s own wallet (4 claims across both modes)');
@@ -469,7 +486,7 @@ async function main() {
     const want0 = m === 'unshielded' ? 2 : 1, main = rep.channels.find((c) => c.channelId === id[m]);
     check(rep.channels.length === want0 && !!main && rep.discrepancies.length === 0, `auditor, ${m}: ${want0 === 1 ? 'channel' : `${want0} channels`} reconstructed, zero discrepancies`, rep.discrepancies);
     const want = m === 'unshielded'
-      ? [['ChannelOpened', DEPOSIT], ['Claimed', amounts.half], ['Claimed', amounts.half], ['ChannelClosed(payee)', amounts.refund]] // public event names
+      ? [['ChannelOpened', DEPOSIT], ['Claimed', amounts.half], ['Claimed', amounts.half], ['RefundPending', amounts.refund], ['ChannelClosed(exit)', amounts.refund]] // public events (RefundPending is ChannelClosed, close kind 3)
       : [['open', DEPOSIT], ['claim', amounts.half], ['claim', amounts.half], ['closedByPayee', 0n], ['closedByExit', amounts.refund]];
     const got = main?.timeline.map((t) => [t.action, t.amount]) ?? [];
     check(JSON.stringify(got, big) === JSON.stringify(want, big), `auditor, ${m}: the timeline matches what happened`, { got, want });

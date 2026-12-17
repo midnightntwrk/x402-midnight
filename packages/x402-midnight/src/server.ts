@@ -27,7 +27,8 @@
  * processing"). A voucher equal to the channel's latest accepted one is a retry: served
  * again, nothing charged twice. A cumulative or receipt-chain mismatch is answered with the
  * corrective 402: `channelState` and `voucherState` in the matching `accepts[].extra`
- * (enrichPaymentRequiredResponse).
+ * (enrichPaymentRequiredResponse). An Exiting channel is refused with `withdrawal_pending`, its `channelState`
+ * (status "exiting", withdrawRequestedAt) in the same place.
  *
  * One scheme instance serves every Midnight contract of this payee on one network (the
  * SDK registers one implementation per network and scheme); requirements are routed to
@@ -83,6 +84,9 @@ export class MidnightBatchServerScheme implements SchemeNetworkServer {
     for (const g of gates) g.requestIds ??= this.requestIds;
   }
 
+  /** Service startup: the revision check of every deployment this payee serves (PayeeGate.verifyRevision). */
+  async verifyRevisions(): Promise<void> { for (const g of this.gates.values()) await g.verifyRevision(); }
+
   /** The stock route option for one of this payee's deployments (one per custody mode). */
   option(gate: PayeeGate): PaymentOption {
     const r = gate.requirements();
@@ -134,12 +138,14 @@ export class MidnightBatchServerScheme implements SchemeNetworkServer {
    */
   async enrichPaymentRequiredResponse(ctx: { requirements: DeepReadonly<PaymentRequirements>[]; paymentPayload?: DeepReadonly<PaymentPayload>; error?: string; transportContext?: unknown }) {
     let reqs = ctx.requirements as PaymentRequirements[], changed = false;
-    if (ctx.error === X402_CODES['wrong-cumulative'] && ctx.paymentPayload) {
+    const corrective = ctx.error === X402_CODES['wrong-cumulative'], exiting = ctx.error === X402_CODES['channel-exiting'];
+    if ((corrective || exiting) && ctx.paymentPayload) {
       try {
         const accepted = ctx.paymentPayload.accepted as PaymentRequirements;
         const gate = this.gateFor(accepted);
         const { payload } = this.payload(gate, ctx.paymentPayload);
-        const st = gate.correctiveState(payload.channelId);
+        // withdrawal_pending (spec v0.5, *Pending withdrawals*): the snapshot with status "exiting" and withdrawRequestedAt.
+        const st = exiting ? { channelState: gate.exitingState(payload.channelId) } : gate.correctiveState(payload.channelId);
         reqs = reqs.map((r) => ((r.extra as any)?.contractAddress === gate.cfg.contractAddress ? { ...r, extra: { ...r.extra, ...st } } : r));
         changed = true;
       } catch { /* not ours to correct */ }

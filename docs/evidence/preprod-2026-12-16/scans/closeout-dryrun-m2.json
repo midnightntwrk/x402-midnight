@@ -1,0 +1,139 @@
+{
+  "network": "preprod",
+  "run": "2026-12-16T23-10-53-815Z",
+  "harness": "m2",
+  "dryRun": true,
+  "txSubmitted": 0,
+  "channels": [
+    {
+      "scope": "jubjub",
+      "index": 0,
+      "kind": "unshielded",
+      "channelId": "28479649325393364264072214688146039223652001489515310178254605337858804456140",
+      "before": {
+        "status": "Closed",
+        "deposited": "100000",
+        "claimed": "30000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "jubjub",
+      "index": 1,
+      "kind": "unshielded",
+      "channelId": "22548736379736709993490289049908591889821534782655683637373304882777550206986",
+      "before": {
+        "status": "Closed",
+        "deposited": "200000",
+        "claimed": "100000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "jubjub",
+      "index": 2,
+      "kind": "unshielded",
+      "channelId": "8399904130966278961785269838809197764960129180576346622994852408590054562515",
+      "before": {
+        "status": "Closed",
+        "deposited": "8000",
+        "claimed": "7500"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "jubjub",
+      "index": 3,
+      "kind": "unshielded",
+      "channelId": "26088395788853315074110912304800038524964704013505782060873837177236470821261",
+      "before": {
+        "status": "Closed",
+        "deposited": "50000",
+        "claimed": "10000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "jubjub",
+      "index": 4,
+      "kind": "unshielded",
+      "channelId": "50279876694405418141368022318025731644746034676729049245170802228675866710512",
+      "before": {
+        "status": "Closed",
+        "deposited": "50000",
+        "claimed": "10000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "p256",
+      "index": 0,
+      "kind": "unshielded",
+      "channelId": "41107718325342902349318851031477556991948572981825130161768078386554081848131",
+      "before": {
+        "status": "Closed",
+        "deposited": "100000",
+        "claimed": "30000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "p256",
+      "index": 1,
+      "kind": "unshielded",
+      "channelId": "47272029929530353767197978194692937184708668647805925997738631442926776000611",
+      "before": {
+        "status": "Closed",
+        "deposited": "200000",
+        "claimed": "100000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "p256",
+      "index": 2,
+      "kind": "unshielded",
+      "channelId": "24285493226234526538483597823883115951529716009521093628830633681535012107608",
+      "before": {
+        "status": "Closed",
+        "deposited": "8000",
+        "claimed": "7500"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "p256",
+      "index": 3,
+      "kind": "unshielded",
+      "channelId": "28667508972283674242594654368645406857454255507144278439657711526299156723438",
+      "before": {
+        "status": "Closed",
+        "deposited": "50000",
+        "claimed": "10000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "p256",
+      "index": 4,
+      "kind": "unshielded",
+      "channelId": "25070230875472928364567226289853459560051017109557680214271017344249955599523",
+      "before": {
+        "status": "Closed",
+        "deposited": "50000",
+        "claimed": "10000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    }
+  ]
+}

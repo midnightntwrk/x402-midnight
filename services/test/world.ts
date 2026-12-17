@@ -27,6 +27,9 @@ import { jubjubScheme, p256Scheme, payeeAuthOf, type BuildName, type VoucherSche
 import { LocalP256Kms } from '@mn-x402/contracts/signers';
 import { requestHash, type VoucherPayload } from '@mn-x402/sdk';
 import { PolicySigner, PayeeGate, Facilitator, ProvingQueue, UnshieldedSettlement, type AgentPolicy } from '../src/index.js';
+import { setRevisionWarningSink } from '@mn-x402/contracts/verifier-keys';
+// The simulated deployments report Midnight.js 6's one-key authority; its warning is tested in revision-check.test.ts.
+setRevisionWarningSink(() => undefined);
 
 export const secret = (n: number) => new Uint8Array(32).fill(n);
 export const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -63,8 +66,9 @@ export interface World {
   deadline(): bigint;
 }
 
-export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perCallMax?: bigint; periodBudget?: bigint; concurrency?: number } = {}): Promise<World> {
+export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perCallMax?: bigint; periodBudget?: bigint; concurrency?: number; price?: bigint } = {}): Promise<World> {
   const chain = await SimChain.deploy(build);
+  const price = opts.price ?? PRICE;
   const funder = chain.ops({ funderSecret: secret(1) });
   const payee = chain.ops({ payeeSecret: secret(2) });
   const anyone = chain.ops({});
@@ -88,14 +92,14 @@ export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perC
   const newGate = async () => {
     const g = new PayeeGate({
       build, network: 'midnight:undeployed', contractAddress: chain.contractAddress, asset: chain.sim.colorHex, payTo: hex(PAYEE_ADDR),
-      payeeAuth: hex(payeeAuthOf(secret(2))), price: PRICE, withdrawDelay: WINDOW, dataDir: payeeDir,
+      payeeAuth: hex(payeeAuthOf(secret(2))), price, withdrawDelay: WINDOW, dataDir: payeeDir,
     }, state, chain.registry());
     await g.register(channelId);
     return g;
   };
   const signer = newSigner();
   const gate = await newGate();
-  const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), new ProvingQueue(opts.concurrency ?? 1));
+  const facilitator = new Facilitator(state, new UnshieldedSettlement(anyone, payee), new ProvingQueue(opts.concurrency ?? 1), undefined, undefined, chain.revision);
   let n = 0;
   const w: World = {
     build, chain, state, funder, payee, anyone, scheme, channelId, policy, signerDir, payeeDir, signer, gate, facilitator,
@@ -103,10 +107,10 @@ export async function makeWorld(build: BuildName, opts: { deposit?: bigint; perC
     async voucherFor(p = `/data/${n++}`, s = w.signer, id = channelId) {
       const nonce = RT.sampleContractAddress().slice(0, 32);
       const rh = requestHash({ method: 'GET', url: p, nonce });
-      const r = await s.sign({ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId: id.toString(), payee: hex(PAYEE_ADDR), requestHash: rh.toString(), charge: PRICE.toString() });
+      const r = await s.sign({ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId: id.toString(), payee: hex(PAYEE_ADDR), requestHash: rh.toString(), charge: price.toString() });
       const { decodePayload, encodePayload } = await import('@mn-x402/sdk');
       // Round-trip through the wire format, exactly as the payer SDK sends it.
-      const payload = decodePayload(build, encodePayload({ channelId: id, cumulative: BigInt(r.cumulative), receiptHead: BigInt(r.receiptHead), requestHash: rh, requestNonce: nonce, charge: PRICE, sig: r.sig as any }));
+      const payload = decodePayload(build, encodePayload({ channelId: id, cumulative: BigInt(r.cumulative), receiptHead: BigInt(r.receiptHead), requestHash: rh, requestNonce: nonce, charge: price, sig: r.sig as any }));
       return { payload, req: { method: 'GET', path: p } };
     },
     deadline: () => BigInt(chain.now) + 600n + WINDOW,

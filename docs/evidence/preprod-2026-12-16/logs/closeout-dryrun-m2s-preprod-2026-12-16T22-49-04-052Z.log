@@ -1,0 +1,7 @@
+{"t":"2026-12-17T00:18:10.564Z","network":"preprod","event":"journal","harness":"m2s","run":"2026-12-16T22-49-04-052Z","channels":9,"withoutId":0}
+2026-12-16 18:18:13        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:18:13        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:18:13        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:18:13        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+{"t":"2026-12-17T00:18:58.274Z","network":"preprod","event":"plan","open":[{"scope":"control","index":0,"kind":"unshielded","channelId":"18259447946592069064974526822833164916021688918727387761501523696525907903513","status":"Open","deposited":"38177486011","claimed":"9544371500"}],"closed":8,"txLimit":2,"dryRun":true}
+{"t":"2026-12-17T00:18:58.274Z","network":"preprod","event":"summary","ok":true,"txSubmitted":0,"closed":0,"already":8,"file":"/Users/maheshsashital/Midnight/x402-midnight/bench/out/m2s-preprod-2026-12-16T22-49-04-052Z/close-out-2026-12-17T00-18-10-562Z.json"}

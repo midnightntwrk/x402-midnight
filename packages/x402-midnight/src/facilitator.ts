@@ -37,11 +37,12 @@ import { InMemoryPendingSettlementStore, PENDING_SETTLEMENT_TTL_MS, type Pending
 import type { Network, PaymentPayload, PaymentRequirements, SchemeNetworkFacilitator, SettleResponse, VerifyResponse } from '@x402/core/types';
 import {
   voucherToWire, voucherFromWire, voucherPayloadFromWire, voucherVerifier, keyToWireHex, payToHex, channelIdOf, fieldFromWire, fieldToWire,
-  amountToWire, x402Error, WireError, type Voucher,
+  amountToWire, x402Error, WireError, checkWithdrawDelay, MAX_AMOUNT, voucherSchemeOf, type Voucher, type ConformanceProfile,
 } from '@mn-x402/sdk';
 import type { BuildName } from '@mn-x402/contracts/channel';
+import { checkRevision, type ManifestContract, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import { onSubmitted, type ChannelRegistry, type ChannelStatus } from '@mn-x402/chain';
-import type { Facilitator, SettlementPort, SettleResult } from '@mn-x402/services';
+import { isFacilitatorInsufficientBalance, type Facilitator, type SettlementPort, type SettleResult } from '@mn-x402/services';
 import type { HTTPFacilitatorClient } from '@x402/core/server';
 import { SCHEME, midnightExtra } from './payload.js';
 
@@ -88,9 +89,23 @@ export interface FacilitatorSchemeOptions {
   readonly settleBudgetMs?: number;
   /** Where pending settlements are recorded (default: the core's in-memory store; a shared one for several replicas). */
   readonly pendingStore?: PendingSettlementStore;
+  /** Revision sources per contract address, for targets that are per-channel functions (a Facilitator brings its own). */
+  readonly revisions?: Readonly<Record<string, RevisionSource>>;
+  /**
+   * The withdrawDelay rule applied to `extra.withdrawDelay` (default 'conformant': 900–2,592,000 s and at least
+   * maxTimeoutSeconds; 'non-conformant-drill' allows a shorter window, on the local devnet only).
+   */
+  readonly profile?: ConformanceProfile;
 }
 
-const invalid = (reason: string, message: string, payer?: string): VerifyResponse => ({ isValid: false, invalidReason: x402Error(reason), invalidMessage: message, ...(payer ? { payer } : {}) });
+const invalid = (reason: string, message: string, payer?: string, extra?: Record<string, unknown>): VerifyResponse =>
+  ({ isValid: false, invalidReason: x402Error(reason), invalidMessage: message, ...(payer ? { payer } : {}), ...(extra ? { extra } : {}) }) as VerifyResponse;
+
+/** The custody mode and voucher scheme a manifest entry deploys (spec v0.5, Error Codes: custody and voucherScheme). */
+const deployedTerms = (c: ManifestContract) => ({
+  custody: c === 'channel-shielded-jubjub' ? 'shielded' as const : 'unshielded' as const,
+  voucherScheme: voucherSchemeOf(c === 'channel-p256' ? 'p256' : 'jubjub'),
+});
 
 export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator {
   readonly scheme = SCHEME;
@@ -118,6 +133,52 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     this.pendingStore = opts.pendingStore ?? new InMemoryPendingSettlementStore();
     for (const [addr, f] of Object.entries(targets)) this.targets.set(addr, f);
     for (const [addr, r] of Object.entries(registries)) this.registries.set(addr, r);
+    this.revisions = opts.revisions ?? {};
+    this.profile = opts.profile ?? 'conformant';
+  }
+  private readonly revisions: Readonly<Record<string, RevisionSource>>;
+  private readonly profile: ConformanceProfile;
+
+  /** The manifest entry of the deployment at `contract`, from its revision source; undefined when it has none. */
+  private deployment(contract: string): ManifestContract | undefined {
+    const t = this.targets.get(contract);
+    return this.revisions[contract]?.contract ?? (t && typeof t !== 'function' ? t.revision?.contract : undefined);
+  }
+
+  /**
+   * The request-level checks of /verify and /settle (spec v0.5, Error Codes), before any channel is read:
+   * `accepted.scheme` and `accepted.network` against the requirement (the core picks this scheme from the
+   * requirement alone), then, once `extra` parsed, `extra.withdrawDelay`'s range and the deployment's custody mode and
+   * voucher scheme. A [code, message] pair, or undefined when the request passes.
+   */
+  private requestProblem(payload: PaymentPayload, req: PaymentRequirements, extra?: ReturnType<typeof midnightExtra>): [string, string] | undefined {
+    if (!extra) {
+      const acc = (payload as { accepted?: { scheme?: unknown; network?: unknown } }).accepted;
+      if (acc?.scheme !== SCHEME) return ['scheme', `accepted.scheme ${JSON.stringify(acc?.scheme)} is not ${SCHEME}`];
+      if (acc?.network !== req.network) return ['network_mismatch', `accepted.network ${JSON.stringify(acc?.network)} is not the requirement's ${req.network}`];
+      return undefined;
+    }
+    try { checkWithdrawDelay({ withdrawDelay: extra.withdrawDelay, maxTimeoutSeconds: req.maxTimeoutSeconds, network: req.network, profile: this.profile }); }
+    catch (e) { return ['withdraw_delay_out_of_range', String((e as Error).message)]; }
+    const dep = this.deployment(extra.contractAddress);
+    if (dep) {
+      const t = deployedTerms(dep);
+      if (extra.custody !== t.custody) return ['custody_mismatch', `extra.custody ${extra.custody}: the deployment is ${t.custody}`];
+      if (extra.voucherScheme !== t.voucherScheme) return ['voucher_scheme_mismatch', `extra.voucherScheme ${extra.voucherScheme}: the deployment uses ${t.voucherScheme}`];
+    }
+    return undefined;
+  }
+
+  /**
+   * Service startup: the revision check of every contract this facilitator settles (verifier keys and maintenance
+   * authority). Throws ContractRevisionError on a mismatch, and an error for a contract with no revision source.
+   */
+  async verifyRevisions(): Promise<void> {
+    for (const [addr, t] of this.targets) {
+      const src = this.revisions[addr] ?? (typeof t === 'function' ? undefined : t.revision);
+      if (!src) throw new Error(`no revision source for contract ${addr}: give the Facilitator one, or pass opts.revisions`);
+      await checkRevision(src);
+    }
   }
 
   add(contractAddress: string, f: SettleTarget, registry?: ChannelRegistry) { this.targets.set(contractAddress, f); if (registry) this.registries.set(contractAddress, registry); }
@@ -141,6 +202,11 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     return { channelId: fieldToWire(channelId), balance: amountToWire(view?.deposited ?? 0n), totalClaimed: amountToWire(view?.claimed ?? 0n), withdrawRequestedAt: requestedAt };
   }
 
+  /** The `extra.channelState` of a `withdrawal_pending` refusal (spec v0.5, *Pending withdrawals*): the snapshot, status "exiting". */
+  private exitingSnapshot(f: Facilitator, channelId: bigint, withdrawDelay: number) {
+    return { ...this.snapshot(f, channelId, withdrawDelay), status: 'exiting' as const };
+  }
+
   /** The voucher's signature under the channel's ledger voucher key (when this facilitator has the deployment's registry). */
   private async signatureOk(contract: string, build: BuildName, v: Voucher): Promise<boolean | undefined> {
     const reg = this.registries.get(contract);
@@ -151,7 +217,11 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
 
   async verify(payload: PaymentPayload, req: PaymentRequirements): Promise<VerifyResponse> {
     let extra: ReturnType<typeof midnightExtra>;
+    const pre = this.requestProblem(payload, req);
+    if (pre) return invalid(...pre);
     try { extra = midnightExtra(req); } catch (e) { return invalid('extra', String((e as Error).message)); }
+    const bad = this.requestProblem(payload, req, extra);
+    if (bad) return invalid(...bad);
     const p = payload.payload as Record<string, any>;
     try {
       if (p.type === 'voucher') return await this.verifyVoucher(p, req, extra);
@@ -162,8 +232,8 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
         const f = this.target(extra.contractAddress, v.channelId);
         const view = f.chainView(v.channelId);
         if (!view) return invalid('channel_not_found', String(v.channelId));
-        const statusOk = p.type === 'close' ? view.status === 'Open' || view.status === 'Exiting' : view.status === 'Open';
-        if (!statusOk) return invalid('channel_closed', `channel ${view.status}`);
+        if (p.type === 'claim' && view.status === 'Exiting') return invalid('withdrawal_pending', `channel ${fieldToWire(v.channelId)} is exiting: claim is refused; settle with close before the deadline`, undefined, { channelState: this.exitingSnapshot(f, v.channelId, extra.withdrawDelay) });
+        if (view.status !== 'Open' && view.status !== 'Exiting') return invalid('channel_closed', `channel ${STATUS_WIRE[view.status]}`);
         if (p.type === 'claim' && v.cumulative <= view.claimed) return invalid('cumulative_below_claimed', `cumulative ${v.cumulative} <= claimed ${view.claimed}`);
         if (p.type === 'close' && v.cumulative < view.claimed) return invalid('cumulative_below_claimed', `cumulative ${v.cumulative} < claimed ${view.claimed}`);
         if (v.cumulative > view.deposited) return invalid('cumulative_exceeds_balance', `cumulative ${v.cumulative} > deposited ${view.deposited}`);
@@ -193,7 +263,9 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     if (channelIdOf(c.payer, c.receiverAuthorizer, fieldFromWire(c.salt, 'channelConfig.salt')) !== v.channelId) return invalid('channel_id_mismatch', 'channelConfig does not derive voucher.channelId');
     const f = this.target(extra.contractAddress, v.channelId);
     const view = f.chainView(v.channelId);
-    if (!view || view.status !== 'Open') return invalid('channel_closed', `channel ${view?.status ?? 'unknown'}`, c.payer);
+    if (view?.status === 'Exiting') return invalid('withdrawal_pending', `channel ${fieldToWire(v.channelId)} is exiting: the server stops accepting vouchers and closes before the deadline`, c.payer, { channelState: this.exitingSnapshot(f, v.channelId, extra.withdrawDelay) });
+    if (!view || view.status !== 'Open') return invalid('channel_closed', `channel ${view ? STATUS_WIRE[view.status] : 'unknown'}`, c.payer);
+    if (view.deposited > MAX_AMOUNT) return invalid('channel_config', `channel ${fieldToWire(v.channelId)} holds ${view.deposited}, past 2^127 - 1: not served`, c.payer);
     if (v.cumulative <= view.claimed) return invalid('cumulative_below_claimed', `cumulative ${v.cumulative} <= claimed ${view.claimed}`, c.payer);
     if (v.cumulative > view.deposited) return invalid('cumulative_exceeds_balance', `cumulative ${v.cumulative} > deposited ${view.deposited}`, c.payer);
     if (!voucherVerifier(extra.build, extra.contractAddress, t.voucherKey)(v)) return invalid('voucher_signature', 'voucher signature does not verify', c.payer);
@@ -210,12 +282,21 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     };
   }
 
-  private refuse(req: PaymentRequirements, reason: string, message: string, states?: ChannelStateEntry[], payer?: string, transaction = ''): SettleResponse {
+  private refuse(req: PaymentRequirements, reason: string, message: string, states?: ChannelStateEntry[], payer?: string, transaction = '', more?: Record<string, unknown>): SettleResponse {
     return {
       success: false, transaction, network: req.network, ...(payer ? { payer } : {}),
       errorReason: reason === SETTLEMENT_PENDING ? reason : x402Error(reason), errorMessage: message.slice(0, 400),
-      ...(states ? { extra: { channelStates: states } } : {}),
+      ...(states || more ? { extra: { ...more, ...(states ? { channelStates: states } : {}) } } : {}),
     } as SettleResponse;
+  }
+
+  /**
+   * The code for a settlement that failed (spec v0.5, Error Codes): the facilitator's DUST is short
+   * (`facilitator_insufficient_balance`: the voucher stays valid), otherwise the claim or the close transaction failed.
+   */
+  private failure(type: 'claim' | 'close', error: unknown): string {
+    if (isFacilitatorInsufficientBalance(error)) return 'facilitator_insufficient_balance';
+    return type === 'claim' ? 'claim_transaction' : 'close_transaction';
   }
 
   /**
@@ -255,7 +336,11 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
    */
   async settle(payload: PaymentPayload, req: PaymentRequirements): Promise<SettleResponse> {
     let extra: ReturnType<typeof midnightExtra>;
+    const pre = this.requestProblem(payload, req);
+    if (pre) return this.refuse(req, ...pre);
     try { extra = midnightExtra(req); } catch (e) { return this.refuse(req, 'extra', String((e as Error).message)); }
+    const bad = this.requestProblem(payload, req, extra);
+    if (bad) return this.refuse(req, ...bad);
     const p = payload.payload as Record<string, any>;
     if (p.type === 'voucher') return this.refuse(req, 'payload_type', 'this binding is self-managed only: vouchers are stored by the resource server, not settled by the facilitator');
     let vs: Voucher[];
@@ -282,7 +367,9 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
       const out = flight ? await this.within(flight) : await this.reconcile(f, p.type, vs);
       if (out === 'pending') return this.refuse(req, SETTLEMENT_PENDING, `transaction ${flight?.txId ?? pendingTx} not final yet`, states(), channel, flight?.txId ?? pendingTx);
       await this.pendingStore.delete(key); this.flights.delete(key);
-      if (!out.ok) return this.refuse(req, 'transaction_failed', String((out.error as Error)?.message ?? out.error), states(), channel, flight?.txId ?? pendingTx);
+      // A failure of the transaction this facilitator followed has its type's code; a pending transaction found neither
+      // landed nor failed (reconciled from the chain, after a restart) is the generic transaction_failed.
+      if (!out.ok) return this.refuse(req, flight ? this.failure(p.type, out.error) : 'transaction_failed', String((out.error as Error)?.message ?? out.error), states(), channel, flight?.txId ?? pendingTx);
       return this.success(req, f, vs, flight?.before, out.results ?? [], extra.withdrawDelay, out.results ? undefined : pendingTx);
     }
 
@@ -296,7 +383,7 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
       if (!view) return this.refuse(req, 'channel_not_found', String(v.channelId), states(), channel);
       if (view.status === 'Closed' || view.status === 'RefundPending') return this.refuse(req, 'channel_closed', `channel ${fieldToWire(v.channelId)} is ${STATUS_WIRE[view.status]}`, states(), channel);
       if (p.type === 'claim') {
-        if (view.status !== 'Open') return this.refuse(req, 'channel_closed', `channel ${fieldToWire(v.channelId)} is exiting: claim is refused; settle with close`, states(), channel);
+        if (view.status !== 'Open') return this.refuse(req, 'withdrawal_pending', `channel ${fieldToWire(v.channelId)} is exiting: claim is refused; settle with close before the deadline`, states(), channel, '', { channelState: this.exitingSnapshot(f, v.channelId, extra.withdrawDelay) });
         if (v.cumulative <= view.claimed) return this.refuse(req, 'cumulative_below_claimed', `cumulative ${v.cumulative} <= totalClaimed ${view.claimed}`, states(), channel);
       } else if (v.cumulative < view.claimed) return this.refuse(req, 'cumulative_below_claimed', `cumulative ${v.cumulative} < totalClaimed ${view.claimed}`, states(), channel);
       if (v.cumulative > view.deposited) return this.refuse(req, 'cumulative_exceeds_balance', `cumulative ${v.cumulative} > balance ${view.deposited}`, states(), channel);
@@ -308,7 +395,8 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
     let markSubmitted!: () => void;
     const flight: Flight = { before, submitted: new Promise<void>((r) => { markSubmitted = r; }), done: undefined as unknown as Promise<Outcome> };
     for (const c of chans) this.busy.add(c);
-    flight.done = onSubmitted((txId) => { flight.txId = txId; markSubmitted(); }, async (): Promise<SettleResult[]> => {
+    // The settlement's own transaction is the first one submitted; a later one (none today) never replaces it.
+    flight.done = onSubmitted((txId) => { flight.txId ??= txId; markSubmitted(); }, async (): Promise<SettleResult[]> => {
       if (p.type === 'close') return [await f.close(vs[0], { lane })];
       if (vs.length === 1) return [await f.settle(vs[0], { lane })];
       const b = await f.settleBatch(vs);
@@ -325,7 +413,7 @@ export class MidnightBatchFacilitatorScheme implements SchemeNetworkFacilitator 
       return this.refuse(req, SETTLEMENT_PENDING, `transaction ${flight.txId} submitted; finality not established within ${this.settleBudgetMs} ms`, states(), channel, flight.txId);
     }
     this.flights.delete(key);
-    if (!out.ok) return this.refuse(req, 'transaction_failed', String((out.error as Error)?.message ?? out.error), states(), channel, flight.txId ?? '');
+    if (!out.ok) return this.refuse(req, this.failure(p.type, out.error), String((out.error as Error)?.message ?? out.error), states(), channel, flight.txId ?? '');
     return this.success(req, f, vs, before, out.results!, extra.withdrawDelay);
   }
 
@@ -421,7 +509,13 @@ export class RemoteSettlement implements SettlementPort {
     private readonly localClose?: SettlementPort,
     /** Whether the shared facilitator holds this payee's close grant (default: claim-only). */
     private readonly remoteCanClose = false,
-  ) { this.build = midnightExtra(requirements).build; }
+  ) {
+    this.build = midnightExtra(requirements).build;
+    const url = (client as { url?: unknown }).url;
+    this.name = typeof url === 'string' ? `remote facilitator ${url}` : 'remote facilitator';
+  }
+  /** For the channel manager's logs: the facilitator's URL when the client has one. */
+  readonly name: string;
 
   private async remote(type: 'claim' | 'close', v: Voucher, lane?: 'normal' | 'exit'): Promise<SettleResult> {
     const t0 = performance.now();
@@ -431,7 +525,14 @@ export class RemoteSettlement implements SettlementPort {
     let r = await this.client.settle(body, req);
     // Only settlement_pending is retried, once, with the same payload: the facilitator waits on the same transaction.
     if (!r.success && r.errorReason === SETTLEMENT_PENDING && r.transaction) r = await this.client.settle(body, req);
-    if (!r.success) throw new RemoteSettleError(type, r, adoptChannelStates(r, req.network, [v.channelId]));
+    if (!r.success) {
+      const states = adoptChannelStates(r, req.network, [v.channelId]);
+      // A close still pending at the facilitator but already reflected in the channel state it returned (closed, or
+      // refund_pending after an unshielded close with a remainder) has landed: report the close, never throw.
+      const landed = type === 'close' && r.errorReason === SETTLEMENT_PENDING && !!r.transaction
+        && (states?.[0]?.status === 'closed' || states?.[0]?.status === 'refund_pending');
+      if (!landed) throw new RemoteSettleError(type, r, states);
+    }
     const x = (r.extra ?? {}) as Record<string, any>;
     return {
       txId: r.transaction, status: 'SucceedEntirely', proveMs: x.proveMs, totalMs: Math.round(performance.now() - t0),
@@ -443,4 +544,10 @@ export class RemoteSettlement implements SettlementPort {
   close(v: Voucher, opts: { lane?: 'normal' | 'exit' } = {}) { return this.localClose ? this.localClose.close(v, opts) : this.remote('close', v, opts.lane); }
   /** SR-12: exits settle with close; local close (the payee's own) or a remote close grant. */
   canClose(channelId: bigint) { return this.localClose ? (this.localClose.canClose?.(channelId) ?? true) : this.remoteCanClose; }
+  /**
+   * Opt-in payee refunds (ChannelManager payeeRefunds; finalizeExit, permissionless) go through the local close
+   * settlement when there is one. A close, local or remote, never submits the refund: that is the funder's.
+   */
+  get finalize() { const l = this.localClose; return l?.finalize ? (id: bigint) => l.finalize!(id) : undefined; }
+  canFinalize() { return this.localClose?.canFinalize?.() ?? false; }
 }

@@ -4,18 +4,18 @@
   "type": "module",
   "scripts": {
     "compact": "npm run compact:channel-jubjub && npm run compact:channel-p256 && npm run compact:test-token && npm run compact:channel-shielded-jubjub && npm run compact:shielded-test-token && npm run compact:shielded-pure",
-    "compact:channel-jubjub": "compact compile +0.36.1 $COMPACT_FLAGS src/verify-jubjub.compact src/managed/channel-jubjub",
-    "compact:channel-p256": "compact compile +0.36.1 $COMPACT_FLAGS src/verify-p256.compact src/managed/channel-p256",
-    "compact:test-token": "compact compile +0.36.1 $COMPACT_FLAGS src/test-token.compact src/managed/test-token",
-    "compact:channel-shielded-jubjub": "compact compile +0.36.1 $COMPACT_FLAGS src/shielded/channel-shielded-jubjub.compact src/managed/channel-shielded-jubjub",
-    "compact:shielded-test-token": "compact compile +0.36.1 $COMPACT_FLAGS src/shielded/shielded-test-token.compact src/managed/shielded-test-token",
-    "compact:shielded-pure": "compact compile +0.36.1 $COMPACT_FLAGS src/shielded/shielded-pure.compact src/managed/shielded-pure",
+    "compact:channel-jubjub": "compact compile +0.37.0 $COMPACT_FLAGS src/verify-jubjub.compact src/managed/channel-jubjub",
+    "compact:channel-p256": "compact compile +0.37.0 $COMPACT_FLAGS src/verify-p256.compact src/managed/channel-p256",
+    "compact:test-token": "compact compile +0.37.0 $COMPACT_FLAGS src/test-token.compact src/managed/test-token",
+    "compact:channel-shielded-jubjub": "compact compile +0.37.0 $COMPACT_FLAGS src/shielded/channel-shielded-jubjub.compact src/managed/channel-shielded-jubjub",
+    "compact:shielded-test-token": "compact compile +0.37.0 $COMPACT_FLAGS src/shielded/shielded-test-token.compact src/managed/shielded-test-token",
+    "compact:shielded-pure": "compact compile +0.37.0 $COMPACT_FLAGS src/shielded/shielded-pure.compact src/managed/shielded-pure",
     "compact:skip-zk": "COMPACT_FLAGS=--skip-zk npm run compact",
     "sizes": "bash ../scripts/circuit-sizes.sh",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
     "@noble/curves": "^2.4.0"
   },
   "devDependencies": {
@@ -29,6 +29,7 @@
     "./witnesses": "./src/witnesses.ts",
     "./signers": "./src/signers.ts",
     "./shielded": "./src/shielded.ts",
-    "./shielded-simulator": "./src/shielded-simulator.ts"
+    "./shielded-simulator": "./src/shielded-simulator.ts",
+    "./verifier-keys": "./src/verifier-keys.ts"
   }
 }

@@ -33,6 +33,7 @@
  */
 import { decodeIndexerEvent, contractModule, type BuildName, type ChannelEvent } from '@mn-x402/contracts/channel';
 import { readContractState } from './providers.js';
+import { verifierKeyHash, type DeployedContract, type ManifestContract, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 export type ChannelStatus = 'Open' | 'Exiting' | 'Closed' | 'RefundPending';
 
@@ -103,14 +104,21 @@ export function applyEvent(prev: ChannelView | undefined, e: ChannelEvent): Chan
       need(ch.status === 'Open' && e.deposited > ch.deposited, 'top-up must raise deposited on an open channel');
       return { ...ch, deposited: e.deposited };
     case 'Claimed':
+      need(ch.status === 'Open', 'claim on a channel that is not open');
       need(e.cumulative > ch.claimed && e.cumulative <= ch.deposited, 'claimed must rise and stay <= deposited');
       return { ...ch, claimed: e.cumulative, receiptHead: e.receiptHead };
     case 'ExitStarted':
       need(ch.status === 'Open', 'exit from a channel that is not open');
       return { ...ch, status: 'Exiting', exitDeadline: e.exitDeadline };
+    case 'RefundPending':
+      // closeByPayee with a remainder (contract revision v0.4.0, option A): the payout is paid, the refund waits for finalizeExit.
+      need(ch.status === 'Open' || ch.status === 'Exiting', 'close from a channel that is not open or exiting');
+      need(e.pending > 0n && e.claimed >= ch.claimed && e.claimed + e.pending === ch.deposited, 'close must leave claimed + pending = deposited');
+      return { ...ch, status: 'RefundPending', claimed: e.claimed, receiptHead: e.receiptHead };
     case 'ChannelClosed': {
       need(e.claimed >= ch.claimed && e.claimed + e.refunded === ch.deposited, 'close must settle claimed + refunded = deposited');
-      if (e.by === 'exit') need(ch.status === 'Exiting' && e.claimed === ch.claimed, 'exit close must follow an exit and not change claimed');
+      if (e.by === 'payee') need(ch.status === 'Open' || ch.status === 'Exiting', 'close from a channel that is not open or exiting');
+      if (e.by === 'exit') need((ch.status === 'Exiting' || ch.status === 'RefundPending') && e.claimed === ch.claimed, 'exit close must follow an exit or a close and not change claimed');
       const receiptHead = e.by === 'payee' ? e.receiptHead : ch.receiptHead;
       return { ...ch, status: 'Closed', claimed: e.claimed, refunded: e.refunded, receiptHead };
     }
@@ -291,9 +299,14 @@ export interface LedgerChannel extends ChannelTerms {
 export interface ChannelRegistry {
   terms(channelId: bigint): Promise<ChannelTerms | undefined>;
   ledgerSnapshot(channelId: bigint): Promise<LedgerChannel | undefined>;
+  /**
+   * The deployed contract's verifier keys (circuit -> sha256 hex) and maintenance authority, for the revision check
+   * (contracts/verifier-keys.ts). undefined when the contract is not found. One query per call: never cached.
+   */
+  deployment(): Promise<DeployedContract | undefined>;
 }
 
-const STATUS: ChannelStatus[] = ['Open', 'Exiting', 'Closed'];
+const STATUS: ChannelStatus[] = ['Open', 'Exiting', 'Closed', 'RefundPending']; // the contract's ChannelStatus encoding
 const hexOf = (b: Uint8Array) => Buffer.from(b).toString('hex');
 
 /** Decodes one entry of the contract's exported `channels` map (compiled ledger() accessor). */
@@ -305,6 +318,25 @@ export function channelFromLedger(id: bigint, ch: any): LedgerChannel {
   };
 }
 
+/** A deployed contract's verifier keys and maintenance authority, from its ContractState (revision check). */
+export function deploymentOf(cs: any): DeployedContract {
+  const name = (op: string | Uint8Array) => (typeof op === 'string' ? op : Buffer.from(op).toString('utf8'));
+  const a = cs.maintenanceAuthority;
+  return {
+    verifierKeys: Object.fromEntries((cs.operations() as Array<string | Uint8Array>).map((op) => [name(op), verifierKeyHash(cs.operation(op).verifierKey as Uint8Array)])),
+    authority: { committee: a.committee.length, threshold: Number(a.threshold), counter: BigInt(a.counter) },
+  };
+}
+
+/** Reads a deployed contract (unshielded or shielded) through the indexer for the revision check. */
+export async function readDeployment(publicDataProvider: any, contractAddress: string): Promise<DeployedContract | undefined> {
+  const cs: any = await readContractState(publicDataProvider, contractAddress);
+  return cs ? deploymentOf(cs) : undefined;
+}
+
+/** A revision source over a registry (its `deployment`), for a component that serves `contract` at `address`. */
+export const registryRevision = (registry: ChannelRegistry, contract: ManifestContract, address: string, o: { requireFrozen?: boolean } = {}): RevisionSource => ({ contract, address, deployment: () => registry.deployment(), ...o });
+
 /** Registry over a contract's public ledger (one query per call). */
 export function ledgerChannelRegistry(publicDataProvider: any, build: BuildName, contractAddress: string): ChannelRegistry {
   const snapshot = async (id: bigint) => {
@@ -313,5 +345,5 @@ export function ledgerChannelRegistry(publicDataProvider: any, build: BuildName,
     const channels = contractModule(build).ledger(cs.data).channels;
     return channels.member(id) ? channelFromLedger(id, channels.lookup(id)) : undefined;
   };
-  return { terms: snapshot, ledgerSnapshot: snapshot };
+  return { terms: snapshot, ledgerSnapshot: snapshot, deployment: () => readDeployment(publicDataProvider, contractAddress) };
 }

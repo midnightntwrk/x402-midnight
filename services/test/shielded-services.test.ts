@@ -45,7 +45,7 @@ const REFUND: CoinKey = { bytes: new Uint8Array(32).fill(0xbb) };
 let refundN = 0;
 const freshRefund = (): CoinKey => ({ bytes: new Uint8Array(32).fill(0xbb).map((b, i) => (i === 0 ? ++refundN : b)) });
 
-async function shieldedWorld(deposit = 1_000n) {
+async function shieldedWorld(deposit = 1_000n, price = PRICE, perCallMax = 1_000n, periodBudget = 10n ** 9n) {
   const auditor = encKeypair(), funderEnc = encKeypair(), payeeEnc = encKeypair();
   const chain = await SimShieldedChain.deploy(COLOR, auditor.pk);
   const funderOps = chain.ops({ funderSecret: secret(1) });
@@ -61,11 +61,11 @@ async function shieldedWorld(deposit = 1_000n) {
   await Promise.all([funderState.ready(), payeeState.ready()]);
   const signer = new PolicySigner({
     scheme, chain: { [chain.contractAddress]: funderState }, dataDir: tmp('ssigner'),
-    policies: [{ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId, payee: hex(PAYOUT.bytes), perCallMax: 1_000n, periodBudget: 10n ** 9n, periodMs: 3_600_000 }],
+    policies: [{ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId, payee: hex(PAYOUT.bytes), perCallMax, periodBudget, periodMs: 3_600_000 }],
   });
   const gate = new PayeeGate({
     build: 'jubjub', network: 'midnight:undeployed', contractAddress: chain.contractAddress, asset: hex(COLOR), payTo: hex(PAYOUT.bytes),
-    payeeAuth: hex(payeeAuthOf(secret(2))), price: PRICE, withdrawDelay: WINDOW, dataDir: tmp('spayee'), custody: 'shielded',
+    payeeAuth: hex(payeeAuthOf(secret(2))), price, withdrawDelay: WINDOW, dataDir: tmp('spayee'), custody: 'shielded',
   }, payeeState, shieldedRegistry(chain.access(), payeeState, PAYOUT));
   await gate.register(channelId);
   const facilitator = new Facilitator(payeeState, new ShieldedPayeeSettlement(payeeOps, payeeState, PAYOUT), new ProvingQueue(1));
@@ -73,8 +73,8 @@ async function shieldedWorld(deposit = 1_000n) {
   const voucherFor = async (path = `/s/${n++}`) => {
     const nonce = 'cd'.repeat(16) + n.toString(16).padStart(8, '0');
     const rh = requestHash({ method: 'GET', url: path, nonce });
-    const r = await signer.sign({ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId: channelId.toString(), payee: hex(PAYOUT.bytes), requestHash: rh.toString(), charge: PRICE.toString() });
-    const payload = decodePayload('jubjub', encodePayload({ channelId, cumulative: BigInt(r.cumulative), receiptHead: BigInt(r.receiptHead), requestHash: rh, requestNonce: nonce, charge: PRICE, sig: r.sig as any }));
+    const r = await signer.sign({ agentId: 'agent-1', contractAddress: chain.contractAddress, channelId: channelId.toString(), payee: hex(PAYOUT.bytes), requestHash: rh.toString(), charge: price.toString() });
+    const payload = decodePayload('jubjub', encodePayload({ channelId, cumulative: BigInt(r.cumulative), receiptHead: BigInt(r.receiptHead), requestHash: rh, requestNonce: nonce, charge: price, sig: r.sig as any }));
     return { payload, req: { method: 'GET', path } };
   };
   const pay = async (k: number) => { for (let i = 0; i < k; i++) { const v = await voucherFor(); await gate.accept(v.payload, v.req); } };
@@ -500,6 +500,83 @@ describe('M2s shielded services', () => {
       await lifecycle();
       await expect(shieldedAuditLog(w.chain.eventSource(), w.chain.access(), w.payeeEnc.sk).then((l) => auditShielded({ contractAddress: w.chain.contractAddress, log: l })))
         .resolves.toMatchObject({ discrepancies: expect.arrayContaining([expect.objectContaining({ check: 'record matches event' })]) });
+    });
+  });
+});
+
+/**
+ * Amount width, shielded build, end to end (policy signer, wire format, payee gate, facilitator, the contract and the
+ * Compact runtime's Zswap handling in the simulator). Deposits at 2^64 - 1, 2^64 and 2^127 - 2, paid in equal charges.
+ * The shielded contract has no 64-bit VM arithmetic: every amount moves as a coin value (Uint<128>). The simulator
+ * does not run the ledger's Zswap balancing, which works in i128 (a coin of 2^127 or more cannot balance). Spec v0.5
+ * caps wire amounts at 2^127 - 1, so the top case is just below that cap. See docs/audit/amount-width.md.
+ */
+describe('amount width, shielded build', () => {
+  const CASES: Array<[string, bigint, bigint]> = [['2^64 - 1', (1n << 64n) - 1n, 3n], ['2^64', 1n << 64n, 4n], ['2^127 - 2', (1n << 127n) - 2n, 3n]];
+  describe.each(CASES)('deposit %s', (_name, D, n) => {
+    const P = D / n;
+    const world = () => shieldedWorld(D, P, P, 2n * D);
+
+    it('open -> claim -> claim the whole deposit -> close: every unit to the payout key, nothing refunded', async () => {
+      const w = await world();
+      expect(w.payeeState.channel(w.channelId)!.deposited).toBe(D);
+      await w.pay(1);
+      await w.facilitator.settle(w.gate.latestVoucher(w.channelId)!);
+      await w.settled(w.payeeState, P);
+      await w.pay(Number(n - 1n));
+      const last = w.gate.latestVoucher(w.channelId)!;
+      expect(last.cumulative).toBe(D);
+      await w.facilitator.settle(last);
+      await w.settled(w.payeeState, D);
+      await expect(w.voucherFor()).rejects.toThrow(/over-cap/);
+      await w.facilitator.close(last);
+      const v = await w.funderState.waitFor(w.channelId, (x) => x?.status === 'RefundPending' || x?.status === 'Closed', 5_000);
+      expect(v).toMatchObject({ deposited: D, claimed: D });
+      expect(payoutsTo(w, PAYOUT)).toBe(D);
+      expect(payoutsTo(w, REFUND)).toBe(0n);
+    });
+
+    it('open -> claim -> close with a remainder -> withdraw: the payee gets the cumulative, the funder exactly deposited - cumulative', async () => {
+      const w = await world();
+      await w.pay(1);
+      await w.facilitator.settle(w.gate.latestVoucher(w.channelId)!);
+      await w.settled(w.payeeState, P);
+      await w.pay(1);
+      await w.facilitator.close(w.gate.latestVoucher(w.channelId)!);
+      await w.funderState.waitFor(w.channelId, (x) => x?.status === 'RefundPending', 5_000);
+      await w.funderOps.finalizeExit(w.channelId, w.funderState.opening(w.channelId)!, REFUND);
+      const v = await w.funderState.waitFor(w.channelId, (x) => x?.status === 'Closed', 5_000);
+      expect(v).toMatchObject({ deposited: D, claimed: 2n * P, refunded: D - 2n * P });
+      expect(payoutsTo(w, PAYOUT)).toBe(2n * P);
+      expect(payoutsTo(w, REFUND)).toBe(D - 2n * P);
+    });
+
+    it('open -> pay -> exit: the payee closes during the exit at any width (no 64-bit VM arithmetic in the shielded build)', async () => {
+      const w = await world();
+      await w.pay(2);
+      await w.funderOps.startExit(w.channelId, w.deadline(), w.funderState.opening(w.channelId)!);
+      await w.payeeState.waitFor(w.channelId, (x) => x?.status === 'Exiting', 5_000);
+      await w.facilitator.close(w.gate.latestVoucher(w.channelId)!, { lane: 'exit' });
+      await w.funderState.waitFor(w.channelId, (x) => x?.status === 'RefundPending', 5_000);
+      await w.funderOps.finalizeExit(w.channelId, w.funderState.opening(w.channelId)!, REFUND);
+      const v = await w.funderState.waitFor(w.channelId, (x) => x?.status === 'Closed', 5_000);
+      expect(v).toMatchObject({ claimed: 2n * P, refunded: D - 2n * P });
+      expect(payoutsTo(w, PAYOUT)).toBe(2n * P);
+      expect(payoutsTo(w, REFUND)).toBe(D - 2n * P);
+    });
+
+    it('open -> claim -> exit: after the deadline the funder gets exactly deposited - claimed', async () => {
+      const w = await world();
+      await w.pay(1);
+      await w.facilitator.settle(w.gate.latestVoucher(w.channelId)!);
+      await w.settled(w.payeeState, P);
+      const deadline = w.deadline();
+      await w.funderOps.startExit(w.channelId, deadline, w.funderState.opening(w.channelId)!);
+      w.chain.now = Number(deadline) + 1;
+      await w.funderOps.finalizeExit(w.channelId, w.funderState.opening(w.channelId)!, REFUND);
+      const v = await w.funderState.waitFor(w.channelId, (x) => x?.status === 'Closed', 5_000);
+      expect(v).toMatchObject({ claimed: P, refunded: D - P });
+      expect(payoutsTo(w, REFUND)).toBe(D - P);
     });
   });
 });

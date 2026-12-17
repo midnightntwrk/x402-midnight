@@ -29,3 +29,5 @@ export * from './wallet-state.js';
 export * from './tx-limit.js';
 export * from './split-plan.js';
 export * from './channel-keys.js';
+export * from './deploy.js';
+export * from './deposit-limit.js';

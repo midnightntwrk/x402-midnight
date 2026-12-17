@@ -38,10 +38,13 @@
 //   Claimed        [33..49) cumulative     Uint<128>,  [49..81) receiptHead Field
 //   ExitStarted    [33..41) exitDeadline   Uint<64>   (Unix seconds)
 //   ChannelClosed  [33..49) refunded       Uint<128>,  [49..65) claimed Uint<128>,
-//                  [65..97) receiptHead    Field (closeKind 1; zero for closeKind 2),
-//                  [97]     closeKind      1 = closeByPayee (the final voucher, if any,
-//                           is anchored here, not in a separate Claimed), 2 = finalizeExit
-//                           (receiptHead unchanged since the last Claimed)
+//                  [65..97) receiptHead    Field (closeKind 1 and 3; zero for closeKind 2),
+//                  [97]     closeKind      1 = closeByPayee with nothing left to refund (status
+//                           Closed; the final voucher, if any, is anchored here, not in a
+//                           separate Claimed), 3 = closeByPayee with a remainder (status
+//                           RefundPending; [33..49) is the pending refund, paid later by
+//                           finalizeExit), 2 = finalizeExit (receiptHead unchanged since the
+//                           last Claimed or close)
 // Packing matters: every non-constant payload byte costs ~280 rows of assembly, and a
 // constant gap BETWEEN non-constant bytes costs too (16 zero bytes: +4.5k rows);
 // trailing constants are nearly free (RESULTS.md, "Event cost").
@@ -51,7 +54,8 @@
 // stored by the constructor, because constructors run before the contract has
 // its address (approved M0 deviation).
 
-export enum ChannelStatus { Open, Exiting, Closed }
+// RefundPending is appended so Open, Exiting and Closed keep their encodings (0, 1, 2).
+export enum ChannelStatus { Open, Exiting, Closed, RefundPending }
 
 // Event payload format version (byte 0 of every Misc payload).
 pure circuit eventVersion(): Uint<8> { return 1; }
@@ -134,10 +138,11 @@ circuit emitExitStarted(channelId: Field, exitDeadline: Uint<64>): [] {
   ] });
 }
 
-circuit emitClosedByPayee(channelId: Field, refund: Uint<128>, claimed: Uint<128>, head: Field): [] {
+// The close kind is a byte, not a different event name: choosing the name by condition costs ~8.6k rows.
+circuit emitClosedByPayee(channelId: Field, refund: Uint<128>, claimed: Uint<128>, head: Field, closeKind: Uint<8>): [] {
   emit(Misc { name: pad(32, "x402mb/ChannelClosed"), payload: Bytes[
     eventVersion(), ...(channelId as Bytes<32>), ...(refund as Bytes<16>), ...(claimed as Bytes<16>),
-    ...(head as Bytes<32>), 1, ...default<Bytes<158>>
+    ...(head as Bytes<32>), closeKind, ...default<Bytes<158>>
   ] });
 }
 
@@ -215,16 +220,22 @@ export circuit claim(channelId: Field, cumulative: Uint<128>, receiptHead: Field
 
 // Cooperative close by the payee, one linear path. With cumulative > claimed the
 // voucher is verified and its delta paid to the payee; with cumulative == claimed
-// no signature is checked (sig and receiptHead are ignored). Then one refund of
-// the remainder to the funder, one state write, one ChannelClosed event that
-// anchors the final claimed amount and receiptHead.
+// no signature is checked (sig and receiptHead are ignored). The remainder is NOT
+// sent here: it stays with the contract as RefundPending, and finalizeExit pays it to
+// the committed refund address (anyone may submit it, with no deadline). One send per
+// call: the standard library adds a second send of the same token to the call's
+// output total with the Impact VM's 64-bit add, so a payout and a refund in one call
+// fail once they reach 2^64 together, which the funder could force with a top-up
+// before an exit (SR-04c; docs/audit/unshielded-close-split.md, option A).
+// One state write, one ChannelClosed event that anchors the final claimed amount
+// and receiptHead (closeKind 3 with a remainder, 1 without).
 export circuit closeByPayee(channelId: Field, cumulative: Uint<128>, receiptHead: Field, sig: VoucherSig): [] {
   const id = disclose(channelId);
   const cum = disclose(cumulative);
   assert(channels.member(id), "unknown channel");
   const ch = channels.lookup(id);
   assert(disclose(payeeAuthOf(payeeSecret())) == ch.payeeAuth, "not the payee");
-  assert(ch.status != ChannelStatus.Closed, "channel closed");
+  assert(ch.status == ChannelStatus.Open || ch.status == ChannelStatus.Exiting, "channel closed");
   assert(cum >= ch.claimed, "cumulative below claimed");
   assert(cum <= ch.deposited, "cumulative above deposit");
   const settles = cum > ch.claimed;
@@ -237,11 +248,9 @@ export circuit closeByPayee(channelId: Field, cumulative: Uint<128>, receiptHead
   if (payout > 0) {
     sendUnshielded(tokenColor, payout, right<ContractAddress, UserAddress>(ch.payeeAddress));
   }
-  if (refund > 0) {
-    sendUnshielded(tokenColor, refund, right<ContractAddress, UserAddress>(ch.funderRefund));
-  }
-  channels.insert(id, Channel { ...ch, claimed: cum, receiptHead: head, status: ChannelStatus.Closed });
-  emitClosedByPayee(id, refund, cum, head);
+  const pending = refund > 0;
+  channels.insert(id, Channel { ...ch, claimed: cum, receiptHead: head, status: pending ? ChannelStatus.RefundPending : ChannelStatus.Closed });
+  emitClosedByPayee(id, refund, cum, head, pending ? 3 : 1);
 }
 
 export circuit startExit(channelId: Field, exitDeadline: Uint<64>): [] {
@@ -261,8 +270,12 @@ export circuit finalizeExit(channelId: Field): [] {
   const id = disclose(channelId);
   assert(channels.member(id), "unknown channel");
   const ch = channels.lookup(id);
-  assert(ch.status == ChannelStatus.Exiting, "channel not exiting");
-  assert(blockTimeGte(ch.exitDeadline), "exit deadline not reached");
+  // Exiting after the deadline, or RefundPending (after closeByPayee) with no deadline.
+  if (ch.status == ChannelStatus.Exiting) {
+    assert(blockTimeGte(ch.exitDeadline), "exit deadline not reached");
+  } else {
+    assert(ch.status == ChannelStatus.RefundPending, "channel not exiting");
+  }
   assert(ch.deposited >= ch.claimed, "claimed above deposit");
   const refund = (ch.deposited - ch.claimed) as Uint<128>;
   if (refund > 0) {

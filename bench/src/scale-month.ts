@@ -43,12 +43,14 @@ import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import {
   SimChain, contractProviders, deriveAddresses, networkChannelOps, unshieldedChainState, indexerEventSource, ledgerChannelRegistry,
   type ChainState, type ChannelOps, type ChannelRegistry, type ChainWallet, type TxOutcome,
+  registryRevision,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { payeeAuthOf, MANAGED_DIR } from '../../contracts/src/channel.js';
 import { witnesses } from '../../contracts/src/witnesses.js';
@@ -169,7 +171,7 @@ async function devnetBackend(mode: string, wallets: { treasury: ChainWallet; ope
   const { treasury, operator } = wallets;
   const dir = path.join(OUT, mode);
   const T = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: `token-${mode}`, stateDir: path.join(dir, '.state-token') });
-  const td: any = await deployContract(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+  const td: any = await deployContractWith(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   let color = '';
   for (let i = 0; i < mintUtxos; i++) {
     const m: any = await submitCallTx(T.providers, { compiledContract: T.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [10n ** 13n, { bytes: treasury.unshieldedAddress }] } as any);
@@ -177,7 +179,7 @@ async function devnetBackend(mode: string, wallets: { treasury: ChainWallet; ope
   }
   for (let i = 0; i < 60 && !((await treasury.unshieldedBalances())[color] > 0n); i++) await sleep(5_000);
   const D = await contractProviders({ wallet: treasury, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: `deployer-${mode}`, witnesses, stateDir: path.join(dir, '.state-deployer') });
-  const d: any = await deployContract(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
+  const d: any = await deployContractWith(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [Buffer.from(color, 'hex')] } as any);
   const address: string = d.deployTxData.public.contractAddress;
   log({ event: 'deployed', mode, address, color });
   const pdp = indexerPublicDataProvider(treasury.config.indexerHttp, treasury.config.indexerWs);
@@ -238,7 +240,7 @@ async function month(mode: 'per-agent' | 'shared', b: Backend) {
   const slotDaily = (p: PlannedSlot) => p.agents.reduce((s, a) => s + expectedDaily(agentIds.indexOf(a), vIndex(p.payee)), 0n);
   const deposit = (p: PlannedSlot) => { const d = slotDaily(p) * 14n, floor = 200n * priceOf(vIndex(p.payee)); return d > floor ? d : floor; };
   const vendorsRef: Record<string, VendorRef> = Object.fromEntries(payees.map((p, v) => [p, { payee: p, payeeAuth: payeeAuthOf(vendorSecret(v)), payeeAddress: vendorAddr[v] }]));
-  const backend = unshieldedFunderBackend(b.funderOps, b.funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), 'undeployed').unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')) });
+  const backend = unshieldedFunderBackend(b.funderOps, b.funderState, { funderRefund: deriveAddresses(randomBytes(32).toString('hex'), 'undeployed').unshieldedAddress, nonce: () => BigInt('0x' + randomBytes(16).toString('hex')), revision: registryRevision(b.registry, 'channel-jubjub', b.contractAddress) });
   // One funder wallet spends deposit tokens in one transaction at a time, so top-ups due together share one.
   const topUp = batchedTopUp(backend, { maxBatch: 8, windowMs: 300, log: (e) => log({ ...e, mode }), onTx: (r) => { for (let i = 0; i < r.calls; i++) txs.push({ kind: 'topUp', txId: r.txId, totalMs: r.totalMs, simT: simNow }); log({ event: 'tx', mode, kind: 'topUp', calls: r.calls, txId: r.txId, totalMs: r.totalMs }); } });
   const funder = new FunderChannels({
@@ -289,7 +291,8 @@ async function month(mode: 'per-agent' | 'shared', b: Backend) {
   const refused: Record<string, number> = {};
   let paid = 0, paidAmount = 0n;
   const capital: number[] = [];
-  const lockedNow = () => b.funderState.channels().filter((c) => c.status === 'Open' || c.status === 'Exiting').reduce((s, c) => s + (c.deposited - c.claimed), 0n);
+  // RefundPending: a payee close left a remainder that stays locked until finalizeExit pays it to the funder.
+  const lockedNow = () => b.funderState.channels().filter((c) => c.status === 'Open' || c.status === 'Exiting' || c.status === 'RefundPending').reduce((s, c) => s + (c.deposited - c.claimed), 0n);
   const rotations: Array<Record<string, unknown>> = [];
   const tMonth = performance.now();
   for (const [s, list] of steps.entries()) {
@@ -397,7 +400,7 @@ async function throughput() {
     const settings: FunderSettings = cfg.mode === 'shared' ? { shards: { [payee]: cfg.k } } : { mode: 'per-agent' };
     const signer = new PolicySigner({ build: 'jubjub', settings, chain: { [c.contractAddress]: st }, dataDir: path.join(OUT, `tp-${cfg.mode}-${cfg.k}`, 'signer'), policies: agents.map((agentId) => ({ agentId, perCallMax: 100n, periodBudget: 10n ** 15n, periodMs: DAY, vendors: [payee] })) });
     const gate = new PayeeGate({ build: 'jubjub', network: NETWORK_IDS.local, contractAddress: c.contractAddress, asset: c.sim.colorHex, payTo: payee, payeeAuth: hex(payeeAuthOf(secret)), price: 10n, withdrawDelay: WINDOW, dataDir: path.join(OUT, `tp-${cfg.mode}-${cfg.k}`, 'payee'), reorderWaitMs: 5_000 }, st, c.registry());
-    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb) }) },
+    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb), revision: c.revision }) },
       vendors: { [payee]: { payee, payeeAuth: payeeAuthOf(secret), payeeAddress } }, settings, disputeWindow: WINDOW, deposit: () => 10n ** 12n, exitDeadline: () => BigInt(c.now) + 900n,
       onOpened: async (x) => gate.register(x.channelId, { attribution: x.attribution }) });
     await funder.ensure(planSlots(settings, c.contractAddress, agents, () => [payee]), 1);
@@ -425,7 +428,7 @@ async function throughput() {
     const settings: FunderSettings = { shards: { [payee]: k } };
     const dir = path.join(OUT, `tp-signer-${k}`);
     const signer = new PolicySigner({ build: 'jubjub', settings, chain: { [c.contractAddress]: st }, dataDir: dir, policies: agents.map((agentId) => ({ agentId, perCallMax: 100n, periodBudget: 10n ** 15n, periodMs: DAY, vendors: [payee] })) });
-    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb) }) },
+    const funder = new FunderChannels({ signer, backends: { [c.contractAddress]: unshieldedFunderBackend(c.ops({ funderSecret: randomBytes(32) }), st, { funderRefund: new Uint8Array(32).fill(0xbb), revision: c.revision }) },
       vendors: { [payee]: { payee, payeeAuth: payeeAuthOf(secret), payeeAddress: new Uint8Array(32).fill(0xaa) } }, settings, disputeWindow: WINDOW, deposit: () => 10n ** 12n, exitDeadline: () => BigInt(c.now) + 900n });
     const slots = await funder.ensure(planSlots(settings, c.contractAddress, agents, () => [payee]), 1);
     const seconds = 10, until = performance.now() + seconds * 1000;

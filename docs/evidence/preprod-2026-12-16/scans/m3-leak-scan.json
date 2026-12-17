@@ -1,0 +1,314 @@
+{
+  "needles": [
+    {
+      "what": "deposit u64 BE",
+      "hex": "00000008e38e34bb"
+    },
+    {
+      "what": "deposit u64 LE",
+      "hex": "bb348ee308000000"
+    },
+    {
+      "what": "deposit u128 BE",
+      "hex": "000000000000000000000008e38e34bb"
+    },
+    {
+      "what": "deposit u128 LE",
+      "hex": "bb348ee3080000000000000000000000"
+    },
+    {
+      "what": "deposit u256 BE",
+      "hex": "00000000000000000000000000000000000000000000000000000008e38e34bb"
+    },
+    {
+      "what": "deposit u256 LE",
+      "hex": "bb348ee308000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "what": "deposit decimal",
+      "dec": "38177486011"
+    },
+    {
+      "what": "half u64 BE",
+      "hex": "0000000238e38d2c"
+    },
+    {
+      "what": "half u64 LE",
+      "hex": "2c8de33802000000"
+    },
+    {
+      "what": "half u128 BE",
+      "hex": "00000000000000000000000238e38d2c"
+    },
+    {
+      "what": "half u128 LE",
+      "hex": "2c8de338020000000000000000000000"
+    },
+    {
+      "what": "half u256 BE",
+      "hex": "0000000000000000000000000000000000000000000000000000000238e38d2c"
+    },
+    {
+      "what": "half u256 LE",
+      "hex": "2c8de33802000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "what": "half decimal",
+      "dec": "9544371500"
+    },
+    {
+      "what": "total u64 BE",
+      "hex": "0000000471c71a58"
+    },
+    {
+      "what": "total u64 LE",
+      "hex": "581ac77104000000"
+    },
+    {
+      "what": "total u128 BE",
+      "hex": "00000000000000000000000471c71a58"
+    },
+    {
+      "what": "total u128 LE",
+      "hex": "581ac771040000000000000000000000"
+    },
+    {
+      "what": "total u256 BE",
+      "hex": "0000000000000000000000000000000000000000000000000000000471c71a58"
+    },
+    {
+      "what": "total u256 LE",
+      "hex": "581ac77104000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "what": "total decimal",
+      "dec": "19088743000"
+    },
+    {
+      "what": "refund u64 BE",
+      "hex": "0000000471c71a63"
+    },
+    {
+      "what": "refund u64 LE",
+      "hex": "631ac77104000000"
+    },
+    {
+      "what": "refund u128 BE",
+      "hex": "00000000000000000000000471c71a63"
+    },
+    {
+      "what": "refund u128 LE",
+      "hex": "631ac771040000000000000000000000"
+    },
+    {
+      "what": "refund u256 BE",
+      "hex": "0000000000000000000000000000000000000000000000000000000471c71a63"
+    },
+    {
+      "what": "refund u256 LE",
+      "hex": "631ac77104000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "what": "refund decimal",
+      "dec": "19088743011"
+    },
+    {
+      "what": "payee payout key",
+      "hex": "21c3a128869368f5deed7646470a149bbaae96a21ccbcd94a8585251712686b5"
+    },
+    {
+      "what": "treasury refund key",
+      "hex": "76577e039c840a1046bbb537af09663fb70f15362b33edd81ea003415006bfaa"
+    },
+    {
+      "what": "payee unshielded address",
+      "hex": "844fc30935ac55b81c8cb06a0106bfa95f062f4ea37375776065c95963ada42c"
+    },
+    {
+      "what": "treasury unshielded address",
+      "hex": "a794a9f1c9d128ede6b341cdf35292a65534971ade63652203e3effe8da17027"
+    }
+  ],
+  "hits": [
+    {
+      "dump": "unshielded:0:open",
+      "scope": "control",
+      "needle": "deposit decimal"
+    },
+    {
+      "dump": "unshielded:0:open",
+      "scope": "control",
+      "needle": "payee unshielded address"
+    },
+    {
+      "dump": "unshielded:0:open",
+      "scope": "control",
+      "needle": "treasury unshielded address"
+    },
+    {
+      "dump": "unshielded:2:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "half u64 LE"
+    },
+    {
+      "dump": "unshielded:2:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "half u128 LE"
+    },
+    {
+      "dump": "unshielded:2:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "half decimal"
+    },
+    {
+      "dump": "unshielded:2:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "payee unshielded address"
+    },
+    {
+      "dump": "unshielded:2:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "treasury unshielded address"
+    },
+    {
+      "dump": "unshielded:3:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "half decimal"
+    },
+    {
+      "dump": "unshielded:3:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "total u64 LE"
+    },
+    {
+      "dump": "unshielded:3:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "total u128 LE"
+    },
+    {
+      "dump": "unshielded:3:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "payee unshielded address"
+    },
+    {
+      "dump": "unshielded:3:claim (shared facilitator)",
+      "scope": "control",
+      "needle": "treasury unshielded address"
+    },
+    {
+      "dump": "unshielded:4:closeByPayee (payee)",
+      "scope": "control",
+      "needle": "total u64 LE"
+    },
+    {
+      "dump": "unshielded:4:closeByPayee (payee)",
+      "scope": "control",
+      "needle": "total u128 LE"
+    },
+    {
+      "dump": "unshielded:4:closeByPayee (payee)",
+      "scope": "control",
+      "needle": "refund u64 LE"
+    },
+    {
+      "dump": "unshielded:4:closeByPayee (payee)",
+      "scope": "control",
+      "needle": "refund u128 LE"
+    },
+    {
+      "dump": "unshielded:4:closeByPayee (payee)",
+      "scope": "control",
+      "needle": "payee unshielded address"
+    },
+    {
+      "dump": "unshielded:4:closeByPayee (payee)",
+      "scope": "control",
+      "needle": "treasury unshielded address"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "total u64 LE"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "total u128 LE"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "total u256 LE"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "refund u64 LE"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "refund u128 LE"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "refund decimal"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "payee unshielded address"
+    },
+    {
+      "dump": "unshielded:5:finalizeExit (treasury refund)",
+      "scope": "control",
+      "needle": "treasury unshielded address"
+    },
+    {
+      "dump": "control:final-state",
+      "scope": "control",
+      "needle": "payee unshielded address"
+    },
+    {
+      "dump": "control:final-state",
+      "scope": "control",
+      "needle": "treasury unshielded address"
+    },
+    {
+      "dump": "control:events",
+      "scope": "control",
+      "needle": "half u64 LE"
+    },
+    {
+      "dump": "control:events",
+      "scope": "control",
+      "needle": "half u128 LE"
+    },
+    {
+      "dump": "control:events",
+      "scope": "control",
+      "needle": "total u64 LE"
+    },
+    {
+      "dump": "control:events",
+      "scope": "control",
+      "needle": "total u128 LE"
+    },
+    {
+      "dump": "control:events",
+      "scope": "control",
+      "needle": "total u256 LE"
+    },
+    {
+      "dump": "control:events",
+      "scope": "control",
+      "needle": "refund u64 LE"
+    },
+    {
+      "dump": "control:events",
+      "scope": "control",
+      "needle": "refund u128 LE"
+    }
+  ]
+}

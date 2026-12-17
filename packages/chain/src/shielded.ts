@@ -40,10 +40,12 @@ import {
 export type { CoinKey, ChannelState, AuditRecord, ShieldedEvent } from '@mn-x402/contracts/shielded';
 import { ShieldedChannelSimulator } from '@mn-x402/contracts/shielded-simulator';
 import {
-  ChainStateError, PushEventSource, type ChainState, type ChannelView, type ChannelRegistry, type ChannelTerms,
+  ChainStateError, PushEventSource, readDeployment, type ChainState, type ChannelView, type ChannelRegistry, type ChannelTerms,
   type EventSource, type ObservedEvent, type RawContractEvent, type LedgerChannel,
 } from './chain-state.js';
+import { expectedVerifierKeys, type DeployedContract, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import { TxFailedError, txFailed, unshieldedOutputsOf, type TxOutcome } from './channel-ops.js';
+import { checkChannelTotal } from './deposit-limit.js';
 import { contractProviders } from './providers.js';
 import { readContractState } from './providers.js';
 import { asLedgerTx } from './wallet.js';
@@ -70,6 +72,8 @@ export interface ShieldedLedgerAccess {
   ledger(): Promise<any>;
   /** The zswap window of the transaction that emitted contract event `eventId`. */
   txWindow(eventId: number): Promise<IndexWindow>;
+  /** The deployed contract's verifier keys and maintenance authority (revision check), read like the unshielded ones. */
+  deployment(): Promise<DeployedContract | undefined>;
 }
 
 /** What a party (or a delegate) needs to build the next call on a channel. */
@@ -281,6 +285,7 @@ export function indexerShieldedAccess(publicDataProvider: any, indexerHttp: stri
   const windows = new Map<number, IndexWindow>();
   return {
     ledger: async () => SJ.ledger((await readContractState(publicDataProvider, contractAddress))!.data),
+    deployment: () => readDeployment(publicDataProvider, contractAddress),
     async txWindow(eventId) {
       const hit = windows.get(eventId);
       if (hit) return hit;
@@ -326,7 +331,7 @@ export function shieldedRegistry(access: ShieldedLedgerAccess, state: ShieldedCh
       status: SHIELDED_STATUS[Number(ch.status)] as any, exitDeadline: ch.exitDeadline,
     };
   };
-  return { terms: terms as (id: bigint) => Promise<ChannelTerms | undefined>, ledgerSnapshot: terms };
+  return { terms: terms as (id: bigint) => Promise<ChannelTerms | undefined>, ledgerSnapshot: terms, deployment: () => access.deployment() };
 }
 
 // ---- shielded channel operations ------------------------------------------------------
@@ -490,6 +495,7 @@ function shieldedOpsFrom(contractAddress: string, party: ShieldedParty, call: Ra
     contractAddress,
     async open(a) {
       const hexOf = (k: CoinKey) => Buffer.from(k.bytes).toString('hex');
+      checkChannelTotal(0n, a.coin.value); // spec v0.5: a channel's total is at most 2^127 - 1
       if (hexOf(a.refundKey) === hexOf(a.payoutKey)) throw new RefundKeyReuseError('the refund key is the payout key');
       if (walletCoinKey && hexOf(a.refundKey) === walletCoinKey.toLowerCase()) throw new RefundKeyReuseError("the refund key is the opening wallet's own coin key, which is used elsewhere: use a fresh refund key per channel (refundKeyFor)");
       if (refundKeys.has(a.refundKey)) throw new RefundKeyReuseError('this refund key was already used for another channel: use a fresh refund key per channel (refundKeyFor)');
@@ -501,7 +507,7 @@ function shieldedOpsFrom(contractAddress: string, party: ShieldedParty, call: Ra
       const { r, out } = await run('open', [a.nonce, a.voucherKey, a.payeeAuth, a.funderEnc, a.payeeEnc, a.coin, a.disputeWindow], st);
       return { ...out, channelId: r.result as bigint };
     },
-    topUp: (id, coin, o) => spend('topUp', [id, coin], id, o, {}),
+    topUp: async (id, coin, o) => { checkChannelTotal(o.state.deposited, coin.value); return spend('topUp', [id, coin], id, o, {}); },
     claim: (x, o, payoutKey, payoutEncKey) =>
       spend('claim', v(x), x.channelId, o, { payoutKey }, payoutEncKey ? new Map([[Buffer.from(payoutKey.bytes).toString('hex'), payoutEncKey]]) : undefined),
     closeByPayee: (x, o, payoutKey, payeeSecret, payoutEncKey) => {
@@ -599,7 +605,13 @@ export class SimShieldedChain {
   static async deploy(color: Uint8Array, auditorPk: unknown) { return new SimShieldedChain(await ShieldedChannelSimulator.deploy(color, auditorPk)); }
   get contractAddress() { return this.sim.address; }
   eventSource(): EventSource { return this.events; }
-  access(): ShieldedLedgerAccess { return { ledger: async () => this.sim.ledger(), txWindow: async () => ({ start: 0, end: this.txWindowSize }) }; }
+  /** What this simulated deployment reports to the revision check (as SimChain.deployed). */
+  deployed?: Partial<DeployedContract>;
+  async deployment(): Promise<DeployedContract> {
+    return { verifierKeys: expectedVerifierKeys('channel-shielded-jubjub'), authority: { committee: 1, threshold: 1, counter: 0n }, ...this.deployed };
+  }
+  get revision(): RevisionSource { return { contract: 'channel-shielded-jubjub', address: this.contractAddress, deployment: () => this.deployment() }; }
+  access(): ShieldedLedgerAccess { return { ledger: async () => this.sim.ledger(), txWindow: async () => ({ start: 0, end: this.txWindowSize }), deployment: () => this.deployment() }; }
 
   ops(party: ShieldedParty): ShieldedOps {
     return shieldedOpsFrom(this.sim.address, party, (circuit, args, ps) => this.serial(async () => {

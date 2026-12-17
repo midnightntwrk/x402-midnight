@@ -1,0 +1,145 @@
+[
+ {
+  "run": "item-frozen-maintenance",
+  "what": "jubjub-frozen",
+  "address": "19fadb667262e786b3e929f0f823e02993845d350a9b3e2ab2a19a0c5baf955c",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-jubjub"
+ },
+ {
+  "run": "item-refusals",
+  "what": "jubjub-preA",
+  "address": "ff1106b19db815fe42e3bff3f18176e67be33cb7919131dbdf5a05586ba00575",
+  "authority": {
+   "committee": 1,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "one-key",
+  "keyMismatches": 2,
+  "contract": "channel-jubjub"
+ },
+ {
+  "run": "item-refusals",
+  "what": "jubjub-one-key",
+  "address": "79ab0cf20a27cafbe6e1798aff09586021a3c9c5c757530ab0a4028c9b688a7d",
+  "authority": {
+   "committee": 1,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "one-key",
+  "keyMismatches": 0,
+  "contract": "channel-jubjub"
+ },
+ {
+  "run": "item-sr04c-jubjub-resume",
+  "what": "jubjub",
+  "address": "167afde0eac2f55327b3d925d8ab746c28232d73d8b159627479203ad0a0090c",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-jubjub"
+ },
+ {
+  "run": "item-sr04c-jubjub",
+  "what": "jubjub",
+  "address": "3bcc5258591fd0b1cebd3fcf21a7883a597dc6303f51810d13c0ebfb8aafb610",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-jubjub"
+ },
+ {
+  "run": "item-sr04c-p256",
+  "what": "p256",
+  "address": "7b363f7ef23f573685fb5a7e52a0f626345ea9aea978de48f66dc994d088b6d3",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-p256"
+ },
+ {
+  "run": "m2",
+  "what": "jubjub",
+  "address": "fae97ec9d5be01a069ad0783c8ef019f11911bee18e14cbe8cc23fd6c86cc234",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-jubjub"
+ },
+ {
+  "run": "m2",
+  "what": "p256",
+  "address": "e0bc34cc14a3e60389cf18c3314a5ddd19996d14cd9b6db27086e9d44d0ffb4e",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-p256"
+ },
+ {
+  "run": "m2s",
+  "what": "contract",
+  "address": "db584656c0364aa4a62b9db1648df77a7464ab0a6ae04f44a0c6907ae3cf16b0",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-shielded-jubjub"
+ },
+ {
+  "run": "m3",
+  "what": "unshielded",
+  "address": "ef78cb10669b9c91979b69e0bb8b3a11b0b9e8d122e71bd9cecead110453dd9c",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-jubjub"
+ },
+ {
+  "run": "m3",
+  "what": "shielded",
+  "address": "e7a3c705f633a0f39f55cfbe53a060b7a697512dccf7eaf07fb7cfa1e01c265b",
+  "authority": {
+   "committee": 0,
+   "threshold": 1,
+   "counter": "0"
+  },
+  "status": "frozen",
+  "keyMismatches": 0,
+  "contract": "channel-shielded-jubjub"
+ }
+]

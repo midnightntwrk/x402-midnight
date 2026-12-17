@@ -1,0 +1,146 @@
+{
+  "network": "preprod",
+  "run": "2026-12-16T22-49-04-052Z",
+  "harness": "m2s",
+  "dryRun": false,
+  "txSubmitted": 2,
+  "channels": [
+    {
+      "scope": "b",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "36788618036395870876939868741526942707837822257740288227026621192622824036403",
+      "before": {
+        "status": "Closed",
+        "deposited": "19088743007",
+        "claimed": "5726622900"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "a",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "40867841255643494318575757253512927221866199787663479198654835085980931588910",
+      "before": {
+        "status": "Closed",
+        "deposited": "38177486011",
+        "claimed": "19088743000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "c",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "46114937697952813562062178426054777649601297297964936699043451905354679645361",
+      "before": {
+        "status": "Closed",
+        "deposited": "5344848116",
+        "claimed": "3435973740"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "d",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "45853604093923012700137210864250667007672124224780322109566048953778171514974",
+      "before": {
+        "status": "Closed",
+        "deposited": "9544371513",
+        "claimed": "1908874300"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "d",
+      "index": 1,
+      "kind": "shielded",
+      "channelId": "28931605318243005739966566790824047942308377114530881835946688063694725182398",
+      "before": {
+        "status": "Closed",
+        "deposited": "9544371513",
+        "claimed": "1908874300"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "e",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "15248206785179600867143997115343447546820862044197062807443733164770838049751",
+      "before": {
+        "status": "Closed",
+        "deposited": "9544371521",
+        "claimed": "95443715"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "w",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "7898030663073702841087466324857098352275286064299166401742987114775708635414",
+      "before": {
+        "status": "Closed",
+        "deposited": "9544371519",
+        "claimed": "57266229"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "x",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "36139558265132814038578549428223925926829004162325647536713054052338424598686",
+      "before": {
+        "status": "Closed",
+        "deposited": "9544371517",
+        "claimed": "4008636030"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "control",
+      "index": 0,
+      "kind": "unshielded",
+      "channelId": "18259447946592069064974526822833164916021688918727387761501523696525907903513",
+      "before": {
+        "status": "Open",
+        "deposited": "38177486011",
+        "claimed": "9544371500"
+      },
+      "txs": [
+        {
+          "label": "closeByPayee (at claimed)",
+          "txId": "003e4d1f4c2afd8126960aa235973f938e73473b821e805cb31446865fa0725a5d",
+          "status": "SucceedEntirely",
+          "proveMs": 8152,
+          "totalMs": 27053
+        },
+        {
+          "label": "finalizeExit (refund)",
+          "txId": "008b940e5391ba4635409f7e2354d99d6dcfdd6dc4d0e14b04a8aabe0abe7fb507",
+          "status": "SucceedEntirely",
+          "proveMs": 3245,
+          "totalMs": 29857
+        }
+      ],
+      "after": {
+        "status": "Closed",
+        "claimed": "9544371500",
+        "refunded": "28633114511"
+      },
+      "outcome": "closed"
+    }
+  ]
+}

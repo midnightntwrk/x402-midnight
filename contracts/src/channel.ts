@@ -99,9 +99,13 @@ export const schemeFor = (build: BuildName): VoucherScheme => (build === 'jubjub
  *   x402mb/ExitStarted    [33..41) exitDeadline Uint<64> (Unix seconds)
  *   x402mb/ChannelClosed  [33..49) refunded Uint<128>, [49..65) claimed Uint<128>,
  *                       [65..97) receiptHead Field, [97] closeKind:
- *                         1 = closeByPayee: receiptHead is the final anchored head
- *                         2 = finalizeExit: receiptHead unused (zero); unchanged since
- *                             the channel's last Claimed event
+ *                         1 = closeByPayee, nothing left to refund (status Closed):
+ *                             receiptHead is the final anchored head
+ *                         3 = closeByPayee with a remainder (status RefundPending, decoded as
+ *                             a RefundPending event): [33..49) is the pending refund, which
+ *                             finalizeExit pays later; receiptHead is the final anchored head
+ *                         2 = finalizeExit (from Exiting or RefundPending): receiptHead unused
+ *                             (zero); unchanged since the last Claimed event or close
  */
 export const EVENT_VERSION = 1;
 export const EVENT_PREFIX = 'x402mb/';
@@ -112,7 +116,9 @@ export type ChannelEvent =
   | { type: 'Claimed'; channelId: bigint; cumulative: bigint; receiptHead: bigint }
   | { type: 'ExitStarted'; channelId: bigint; exitDeadline: bigint }
   | { type: 'ChannelClosed'; channelId: bigint; refunded: bigint; claimed: bigint; by: 'payee'; receiptHead: bigint }
-  | { type: 'ChannelClosed'; channelId: bigint; refunded: bigint; claimed: bigint; by: 'exit' };
+  | { type: 'ChannelClosed'; channelId: bigint; refunded: bigint; claimed: bigint; by: 'exit' }
+  /** closeByPayee with a remainder (on-chain: ChannelClosed, close kind 3); finalizeExit pays `pending` later. */
+  | { type: 'RefundPending'; channelId: bigint; pending: bigint; claimed: bigint; receiptHead: bigint };
 
 export class EventDecodeError extends Error {}
 
@@ -139,6 +145,7 @@ export function decodeChannelEvent(name: Uint8Array, payload: Uint8Array): Chann
     case 'ChannelClosed':
       if (payload[97] === 1) return { type, channelId, refunded: at(33, 49), claimed: at(49, 65), by: 'payee', receiptHead: at(65, 97) };
       if (payload[97] === 2) return { type, channelId, refunded: at(33, 49), claimed: at(49, 65), by: 'exit' };
+      if (payload[97] === 3) return { type: 'RefundPending', channelId, pending: at(33, 49), claimed: at(49, 65), receiptHead: at(65, 97) };
       throw new EventDecodeError(`${n}: unknown close kind ${payload[97]}`);
     default: throw new EventDecodeError(`unknown event ${n}`);
   }

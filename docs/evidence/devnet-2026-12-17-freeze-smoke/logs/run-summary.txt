@@ -1,0 +1,5 @@
+m3-50-frozen exit=0 s=503
+m2-a-jubjub-frozen exit=0 s=201
+freeze-codes-try1 exit=1 s=603 (empty wallet: ready() waits for a DUST coin; harness fixed, rerun below)
+ALL-DONE
+freeze-codes exit=0 s=223 (rerun; exit status read from the summary event: ok true)

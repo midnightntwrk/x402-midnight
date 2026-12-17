@@ -43,7 +43,7 @@ import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
@@ -53,6 +53,7 @@ import {
   networkShieldedOps, shieldedRegistry, shieldedAuditLog, RecordKeyring, LOCAL_GENESIS_SEED, setTrapLogger, trapLog,
   shieldedReceivedBy, ChannelKeyring, ChannelJournal, harnessMaster,
   type ChainWallet, type NetworkName, type ShieldedOps, type TxOutcome, type CoinKey, type RefundKey,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { jubjubScheme, payeeAuthOf, MANAGED_DIR, schemeFor } from '../../contracts/src/channel.js';
 import { witnesses } from '../../contracts/src/witnesses.js';
@@ -127,7 +128,7 @@ async function main() {
 
   // ---- shielded test token, minted to the funder ----
   const T = await contractProviders({ wallet: funder, managedDir: path.join(CONTRACTS, 'managed/shielded-test-token'), name: 'stoken', stateDir: path.join(OUT, '.state-token') });
-  const td: any = await deployContract(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+  const td: any = await deployContractWith(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   const minted: any = await submitCallTx(T.providers, { compiledContract: T.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [MINT, randomBytes(32), { bytes: FUNDER_KEY.bytes }] } as any);
   const colorBytes: Uint8Array = minted.private.result.color;
   const color = hex(colorBytes);
@@ -141,7 +142,7 @@ async function main() {
   // ---- channel contract + services ----
   const auditor = encKeypair();
   const dep = await contractProviders({ wallet: funder, managedDir: path.join(CONTRACTS, SHIELDED_MANAGED_DIR), name: 'sdeployer', witnesses: shieldedWitnesses, stateDir: path.join(OUT, '.state-deployer') });
-  const dd: any = await deployContract(dep.providers, { compiledContract: dep.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorBytes, auditor.pk] } as any);
+  const dd: any = await deployContractWith(dep.providers, { compiledContract: dep.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: { channels: {} }, args: [colorBytes, auditor.pk] } as any);
   const address: string = dd.deployTxData.public.contractAddress;
   log({ event: 'deployed', address });
   const pdp = indexerPublicDataProvider(funder.config.indexerHttp, funder.config.indexerWs);
@@ -493,12 +494,12 @@ async function main() {
     let control = '';
     try {
       const UT = await contractProviders({ wallet: funder, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'ctl-token', stateDir: path.join(OUT, '.state-ctl-token') });
-      const utd: any = await deployContract(UT.providers, { compiledContract: UT.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+      const utd: any = await deployContractWith(UT.providers, { compiledContract: UT.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
       const um: any = await submitCallTx(UT.providers, { compiledContract: UT.compiledContract, contractAddress: utd.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [2n * DEPOSIT.a, { bytes: funder.unshieldedAddress }] } as any);
       const ucolor: Uint8Array = um.private.result;
       for (let i = 0; i < 60 && !((await funder.unshieldedBalances())[hex(ucolor)] > 0n); i++) await sleep(5_000);
       const UC = await contractProviders({ wallet: funder, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: 'ctl', witnesses, stateDir: path.join(OUT, '.state-ctl') });
-      const ud: any = await deployContract(UC.providers, { compiledContract: UC.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'f', initialPrivateState: {}, args: [ucolor] } as any);
+      const ud: any = await deployContractWith(UC.providers, { compiledContract: UC.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'f', initialPrivateState: {}, args: [ucolor] } as any);
       control = ud.deployTxData.public.contractAddress;
       // The control channel stays open after its claim; its secrets are derived and journaled too, so close-out.ts ends it.
       const fo = await networkChannelOps({ wallet: funder, build: 'jubjub', contractsSrc: CONTRACTS, contractAddress: control, party: { funderSecret: KEYS.partySecret('funder', 'control') }, partyName: 'ctl-f', stateDir: path.join(OUT, '.state-ctl-f') });

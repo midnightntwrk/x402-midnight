@@ -31,12 +31,13 @@ import {
 } from '@mn-x402/chain';
 import { Facilitator, ProvingQueue, UnshieldedSettlement, ShieldedDelegatedSettlement } from '@mn-x402/services';
 import { MidnightBatchFacilitatorScheme, facilitatorServer } from '@mn-x402/x402-midnight';
+import type { RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 export interface SharedFacilitatorOptions {
   readonly network: `${string}:${string}`;
   readonly signer: string;
-  readonly unshielded: { contractAddress: string; state: ChainState; ops: ChannelOps };
-  readonly shielded: { contractAddress: string; pdp: unknown; access: ShieldedLedgerAccess; ops: ShieldedOps };
+  readonly unshielded: { contractAddress: string; state: ChainState; ops: ChannelOps; revision: RevisionSource };
+  readonly shielded: { contractAddress: string; pdp: unknown; access: ShieldedLedgerAccess; ops: ShieldedOps; revision: RevisionSource };
   /** Proving slots (one DUST-generating NIGHT UTXO per slot, SPEC rule 11). */
   readonly concurrency: number;
   readonly onEvent?: (e: Record<string, unknown>) => void;
@@ -44,12 +45,12 @@ export interface SharedFacilitatorOptions {
 
 export function sharedFacilitator(o: SharedFacilitatorOptions) {
   const queue = new ProvingQueue(o.concurrency);
-  const unshielded = new Facilitator(o.unshielded.state, new UnshieldedSettlement(o.unshielded.ops), queue);
+  const unshielded = new Facilitator(o.unshielded.state, new UnshieldedSettlement(o.unshielded.ops), queue, undefined, undefined, o.unshielded.revision);
   const delegated = new Map<bigint, { f: Facilitator; settlement: ShieldedDelegatedSettlement; stop: () => void }>();
   const scheme = new MidnightBatchFacilitatorScheme({
     [o.unshielded.contractAddress]: unshielded,
     [o.shielded.contractAddress]: (id) => delegated.get(id)?.f,
-  }, [o.signer]);
+  }, [o.signer], {}, { revisions: { [o.shielded.contractAddress]: o.shielded.revision } });
   const fac = new x402Facilitator().register(o.network, scheme);
   const wire = facilitatorServer(fac);
 
@@ -60,7 +61,7 @@ export function sharedFacilitator(o: SharedFacilitatorOptions) {
     await st.ready();
     const settlement = new ShieldedDelegatedSettlement(o.shielded.ops, st);
     const { warning } = settlement.delegate(g); // SR-12: claim-only cannot settle an exit
-    delegated.set(g.channelId, { f: new Facilitator(st, settlement, queue), settlement, stop: () => st.stop() });
+    delegated.set(g.channelId, { f: new Facilitator(st, settlement, queue, undefined, undefined, o.shielded.revision), settlement, stop: () => st.stop() });
     o.onEvent?.({ event: 'delegated', grant: 'claim', channelId: g.channelId, ...(warning ? { warning } : {}) });
     return { warning };
   };
@@ -90,5 +91,7 @@ export function sharedFacilitator(o: SharedFacilitatorOptions) {
     }
     wire.emit('request', req, res);
   });
-  return { server, queue, stop: () => { for (const d of delegated.values()) d.stop(); } };
+  /** Startup: the revision check of both contracts (ContractRevisionError on a mismatch); run before serving. */
+  const verifyRevisions = () => scheme.verifyRevisions();
+  return { server, queue, verifyRevisions, stop: () => { for (const d of delegated.values()) d.stop(); } };
 }

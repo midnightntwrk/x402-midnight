@@ -53,10 +53,11 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ChainState, ChannelRegistry } from '@mn-x402/chain';
 import type { BuildName } from '@mn-x402/contracts/channel';
+import { checkRevision, manifestContractOf, type RevisionResult, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import {
   SCHEME, X402_VERSION, HEADER_PAYMENT, HEADER_PAYMENT_RESPONSE, HEADER_AGENT_ID, decodeEnvelope, decodePayload, requestHash, requestHashV2, requestHashServerId, bodyHash,
   nextReceiptHead, voucherVerifier, keyToWire, isAgentId, requestHashFromFacts, payToWire, payToHex, voucherSchemeOf, checkWithdrawDelay, keyToWireHex,
-  channelIdOf, fieldFromWire, fieldToWire, amountToWire, sigToWire, x402Error, MAX_RESEND,
+  channelIdOf, fieldFromWire, fieldToWire, amountToWire, sigToWire, x402Error, MAX_RESEND, MAX_AMOUNT,
   type PaymentRequired, type PaymentRequirements, type Receipt, type Voucher, type VoucherPayload, type RequestHashVersion, type SignRequestFacts,
   type ChannelConfigWire, type ConformanceProfile, type ServerIdFacts,
 } from '@mn-x402/sdk';
@@ -96,6 +97,8 @@ export interface PayeeConfig {
   readonly reorderWaitMs?: number;
   /** Largest response replayed to a retry from the cache (bytes; default 1 MiB). Larger ones may be re-served once. */
   readonly retryCacheBytes?: number;
+  /** Refuse a contract that is not frozen (maintenance authority that can never sign). Default: `MN_REQUIRE_FROZEN=1`, else off. */
+  readonly requireFrozenDeployment?: boolean;
   /** Receipt timestamps (default wall clock); the scale bench runs a simulated month. */
   readonly now?: () => number;
 }
@@ -121,7 +124,7 @@ export type RejectCode =
   | 'not-voucher' | 'bad-payload' | 'unknown-channel' | 'channel-not-open' | 'wrong-charge' | 'wrong-request-hash'
   | 'wrong-cumulative' | 'wrong-receipt-head' | 'over-cap' | 'bad-signature' | 'attribution-required' | 'agent-blocked'
   | 'channel-config' | 'channel-id-mismatch' | 'receiver-mismatch' | 'receiver-authorizer-mismatch' | 'token-mismatch' | 'withdraw-delay-mismatch'
-  | 'retry-exhausted' | 'request-id-unknown';
+  | 'retry-exhausted' | 'request-id-unknown' | 'channel-exiting' | 'channel-over-limit';
 
 export class VoucherRejected extends Error {
   constructor(readonly code: RejectCode, detail: string) { super(`${code}: ${detail}`); }
@@ -130,6 +133,9 @@ export class VoucherRejected extends Error {
 /** The binding's error code (`invalid_batch_settlement_midnight_*`) for each rejection. */
 export const X402_CODES: Record<RejectCode, string> = {
   'not-voucher': x402Error('payload_type'), 'bad-payload': x402Error('payload'), 'unknown-channel': x402Error('channel_not_found'),
+  // Exiting: the funder started an exit; the server stops accepting and closes before the deadline (spec v0.5,
+  // *Pending withdrawals*). Refund-pending or Closed: nothing is left to settle.
+  'channel-exiting': x402Error('withdrawal_pending'),
   'channel-not-open': x402Error('channel_closed'), 'wrong-charge': x402Error('charge_mismatch'), 'wrong-request-hash': x402Error('request_hash_mismatch'),
   // A cumulative or receipt-chain mismatch is the corrective 402.
   'wrong-cumulative': x402Error('cumulative_amount_mismatch'), 'wrong-receipt-head': x402Error('cumulative_amount_mismatch'),
@@ -142,6 +148,8 @@ export const X402_CODES: Record<RejectCode, string> = {
   'retry-exhausted': x402Error('cumulative_amount_mismatch'),
   // A server-id receipt whose id this server did not issue for the request, or that expired or already paid.
   'request-id-unknown': x402Error('request_id_unknown'),
+  // A channel whose deposits total more than 2^127 - 1 (spec v0.5, Encoding): its balance does not fit the wire.
+  'channel-over-limit': x402Error('channel_config'),
 };
 /** The rejections answered with the corrective 402 (channelState and voucherState in the matching `accepts[].extra`). */
 export const CORRECTIVE: ReadonlySet<RejectCode> = new Set(['wrong-cumulative', 'wrong-receipt-head', 'retry-exhausted']);
@@ -226,6 +234,7 @@ export class PayeeGate {
    * A shared channel's voucher key must not be any other served channel's (one key per channel).
    */
   async register(channelId: bigint, opts: string | { payeeAuth?: string; attribution?: Attribution } = {}) {
+    await this.verifyRevision();
     const o = typeof opts === 'string' ? { payeeAuth: opts } : opts;
     const payeeAuth = o.payeeAuth ?? this.cfg.payeeAuth;
     const attribution = o.attribution ?? 'any';
@@ -249,6 +258,24 @@ export class PayeeGate {
     const view = this.chain.channel(channelId), l = this.last.get(channelId);
     if (view && (!l || l.cumulative < view.claimed)) this.last.set(channelId, { cumulative: view.claimed, head: view.receiptHead });
   }
+
+  /** Where this gate's revision check reads the deployed contract (its registry). */
+  get revisionSource(): RevisionSource {
+    return {
+      contract: manifestContractOf(this.cfg.build, this.custody), address: this.cfg.contractAddress, deployment: () => this.registry.deployment(),
+      ...(this.cfg.requireFrozenDeployment !== undefined ? { requireFrozen: this.cfg.requireFrozenDeployment } : {}),
+    };
+  }
+
+  /**
+   * Revision check, at service startup and at every registration, in both custody modes: the deployed contract's
+   * verifier keys must be exactly this build's (contracts/verifier-keys.json), and its maintenance authority must not
+   * be open to anyone (threshold 0), nor anything but frozen when `requireFrozenDeployment` is set. A contract of
+   * another revision runs other circuits (before option A, a payee close also paid the refund), so its channels are
+   * refused with ContractRevisionError. Not cached: the maintenance authority can replace verifier keys after
+   * deployment. Returns the authority's status ('frozen', 'one-key' (logged as a warning) or 'other').
+   */
+  async verifyRevision(): Promise<RevisionResult> { return checkRevision(this.revisionSource); }
 
   get maxTimeoutSeconds() { return this.cfg.maxTimeoutSeconds ?? 300; }
   get custody() { return this.cfg.custody ?? 'unshielded'; }
@@ -298,6 +325,15 @@ export class PayeeGate {
       },
       ...(last?.voucher ? { voucherState: { signedMaxClaimable: amountToWire(last.cumulative), receiptHead: fieldToWire(last.head), signature: sigToWire(this.cfg.build, last.voucher.sig) } } : {}),
     };
+  }
+
+  /**
+   * The snapshot an `invalid_batch_settlement_midnight_withdrawal_pending` refusal carries in `extra.channelState`
+   * (spec v0.5, *Pending withdrawals*): the corrective snapshot with `status: "exiting"`; the exit deadline is
+   * `withdrawRequestedAt + withdrawDelay`.
+   */
+  exitingState(channelId: bigint): CorrectiveState['channelState'] & { status: 'exiting' } {
+    return { ...this.correctiveState(channelId).channelState, status: 'exiting' };
   }
 
   /**
@@ -378,7 +414,9 @@ export class PayeeGate {
     if (!reg) throw new VoucherRejected('unknown-channel', String(channelId));
     const view = this.chain.channel(channelId);
     if (!view) throw new VoucherRejected('unknown-channel', `${channelId} has no events yet`);
+    if (view.status === 'Exiting') throw new VoucherRejected('channel-exiting', `channel ${channelId} is exiting: close before the deadline`);
     if (view.status !== 'Open') throw new VoucherRejected('channel-not-open', view.status);
+    if (view.deposited > MAX_AMOUNT) throw new VoucherRejected('channel-over-limit', `channel ${channelId} holds ${view.deposited}, past 2^127 - 1: not served`);
     return reg;
   }
 

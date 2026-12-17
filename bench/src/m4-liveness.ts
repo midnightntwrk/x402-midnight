@@ -36,13 +36,14 @@ import { execSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import * as RT from '@midnight-ntwrk/compact-runtime';
 import {
   openWallet, contractProviders, networkChannelOps, pooledChannelOps, unshieldedChainState, indexerEventSource, ledgerChannelRegistry, deriveAddresses,
   setTrapLogger, type EventSource, type RawContractEvent, type NetworkName,
+  deployContractWith,
 } from '@mn-x402/chain';
 import { jubjubScheme, payeeAuthOf, MANAGED_DIR } from '../../contracts/src/channel.js';
 import { witnesses } from '../../contracts/src/witnesses.js';
@@ -92,12 +93,12 @@ async function main() {
   await wallet.ready();
   const pdp = indexerPublicDataProvider(wallet.config.indexerHttp, wallet.config.indexerWs);
   const T = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, 'managed/test-token'), name: 'tok', stateDir: path.join(OUT, '.state-tok') });
-  const td: any = await deployContract(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
+  const td: any = await deployContractWith(T.providers, { compiledContract: T.compiledContract, signingKey: sampleSigningKey(), initialPrivateState: undefined } as any);
   const minted: any = await submitCallTx(T.providers, { compiledContract: T.compiledContract, contractAddress: td.deployTxData.public.contractAddress, circuitId: 'mintTo', args: [50n * DEPOSIT, { bytes: wallet.unshieldedAddress }] } as any);
   const color = minted.private.result as Uint8Array;
   for (let i = 0; i < 180 && !((await wallet.unshieldedBalances())[hex(color)] > 0n); i++) await sleep(5_000);
   const D = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, MANAGED_DIR.jubjub), name: 'dep', witnesses, stateDir: path.join(OUT, '.state-dep') });
-  const dd: any = await deployContract(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [color] } as any);
+  const dd: any = await deployContractWith(D.providers, { compiledContract: D.compiledContract, signingKey: sampleSigningKey(), privateStateId: 'd', initialPrivateState: {}, args: [color] } as any);
   const address: string = dd.deployTxData.public.contractAddress;
   log({ event: 'deployed', address });
   const funderSecret = randomBytes(32), payeeSecret = randomBytes(32);

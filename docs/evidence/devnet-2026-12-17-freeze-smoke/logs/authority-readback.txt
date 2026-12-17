@@ -1,0 +1,4 @@
+M3 unshielded (Jubjub) db8832dfa9e96b3ac6794a512b85bf1e63fea9003fc3fd2181d9d04641cd2799: committee 0, threshold 1, counter 0, status frozen
+M3 shielded 1663a49f5f44c1dde0e5f288297fc0f7ea7d3e8ef188c1d6a6589b6fefdf9d6b: committee 0, threshold 1, counter 0, status frozen
+m2 lifecycle (a), Jubjub 356985dac65631ee37ad565de7945a84adaa5b78be2ca2c5d6332d021687897a: committee 0, threshold 1, counter 0, status frozen
+freeze-codes, Jubjub 0ca6bfc90cd2649b1c70772e7df66ff88d6f7eeb538d729eabc16abe6fbedd96: committee 0, threshold 1, counter 0, status frozen

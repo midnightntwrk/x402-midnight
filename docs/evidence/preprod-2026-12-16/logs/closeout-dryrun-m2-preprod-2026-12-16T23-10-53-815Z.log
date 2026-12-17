@@ -1,0 +1,3 @@
+{"t":"2026-12-17T00:18:05.367Z","network":"preprod","event":"journal","harness":"m2","run":"2026-12-16T23-10-53-815Z","channels":10,"withoutId":0}
+{"t":"2026-12-17T00:18:08.144Z","network":"preprod","event":"plan","open":[],"closed":10,"txLimit":0,"dryRun":true}
+{"t":"2026-12-17T00:18:08.145Z","network":"preprod","event":"summary","ok":true,"txSubmitted":0,"closed":0,"already":10,"file":"/Users/maheshsashital/Midnight/x402-midnight/bench/out/m2-preprod-2026-12-16T23-10-53-815Z/close-out-2026-12-17T00-18-05-365Z.json"}
