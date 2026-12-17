@@ -1,0 +1,22 @@
+{
+  "folder": "../docs/evidence/devnet-2026-12-17-freeze-smoke",
+  "network": "local",
+  "secrets": [
+    "harness master",
+    "devnet genesis seed",
+    "bench seed treasury",
+    "bench seed operator",
+    "bench seed operator2",
+    "bench seed treasury2"
+  ],
+  "files": 10,
+  "bytes": 38514,
+  "hits": [],
+  "patternHits": [],
+  "explicitSearch": [],
+  "positiveControl": {
+    "found": true,
+    "secretHits": 1,
+    "patternHits": 1
+  }
+}

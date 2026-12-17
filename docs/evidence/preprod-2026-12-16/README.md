@@ -8,6 +8,20 @@
 - **No contract change:** contract sources and compiled artifacts are unchanged throughout.
 - **Times:** 2026-12-16 22:49 UTC to 2026-12-17 00:21 UTC. Nothing on Mainnet.
 
+**Since this run (2026-12-17).** Preprod ran at `b41f882`: its runs used `67e4377` and `f58762e`, and `b41f882` adds
+only this folder and the evidence scanner. The audit freeze differs from it only by off-chain changes:
+- `35dbb5c`: spec v0.5, and the wire format's amount limit (`amountFromWire` refuses amounts above 2^127 − 1);
+- `720d81f`: the spec v0.5 gaps closed:
+  - `withdrawal_pending`, `facilitator_insufficient_balance`, and the facilitator's request and transaction codes;
+  - the channel manager checking chain state before acting on a facilitator's `withdrawal_pending`;
+  - the 2^127 − 1 channel total, enforced off-chain;
+  - the revision check: once for a frozen deployment, before every claim, close and deposit otherwise.
+
+No contract source, compiled artifact or verifier key changed: `contracts/verifier-keys.json` and every `.compact`
+file are identical to this run's. The local devnet
+[freeze smoke run](../devnet-2026-12-17-freeze-smoke/README.md) covers these changes: M3 (50 calls per mode),
+M2 lifecycle (a), and both new codes on the wire, all on frozen deployments.
+
 **Rules.**
 - **Secrets:** only from the sealed env files (`scripts/sealed-env.ts run`; the item script refuses otherwise).
 - **Instance check:** every wallet checked the instance before submitting.
