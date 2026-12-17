@@ -1,0 +1,7 @@
+{"t":"2026-12-17T00:17:58.654Z","network":"preprod","event":"journal","harness":"m3","run":"2026-12-16T23-33-34-555Z","channels":3,"withoutId":0}
+2026-12-16 18:18:01        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:18:01        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:18:01        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:18:01        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+{"t":"2026-12-17T00:18:03.055Z","network":"preprod","event":"plan","open":[],"closed":3,"txLimit":0,"dryRun":true}
+{"t":"2026-12-17T00:18:03.055Z","network":"preprod","event":"summary","ok":true,"txSubmitted":0,"closed":0,"already":3,"file":"/Users/maheshsashital/Midnight/x402-midnight/m3/out/m3-preprod-2026-12-16T23-33-34-555Z/close-out-2026-12-17T00-17-58-654Z.json"}

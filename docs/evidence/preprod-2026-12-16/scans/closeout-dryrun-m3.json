@@ -1,0 +1,48 @@
+{
+  "network": "preprod",
+  "run": "2026-12-16T23-33-34-555Z",
+  "harness": "m3",
+  "dryRun": true,
+  "txSubmitted": 0,
+  "channels": [
+    {
+      "scope": "unshielded",
+      "index": 0,
+      "kind": "unshielded",
+      "channelId": "31842796220395653926815728658723435813594287903385140086917231369034893705400",
+      "before": {
+        "status": "Closed",
+        "deposited": "38177486011",
+        "claimed": "19088743000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "shielded",
+      "index": 0,
+      "kind": "shielded",
+      "channelId": "28016292264362616522147986088104760160306388163344155694361335358033050521933",
+      "before": {
+        "status": "Closed",
+        "deposited": "38177486011",
+        "claimed": "19088743000"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    },
+    {
+      "scope": "own-secret",
+      "index": 0,
+      "kind": "unshielded",
+      "channelId": "19915056674032362202931386474672233173819974104019888091901835760110822626982",
+      "before": {
+        "status": "Closed",
+        "deposited": "190887430",
+        "claimed": "76354972"
+      },
+      "txs": [],
+      "outcome": "already closed"
+    }
+  ]
+}

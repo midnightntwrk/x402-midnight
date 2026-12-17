@@ -246,6 +246,18 @@ Amount width and the close split are explicit items in the audit scope (section 
    full names everywhere: in *Error Codes*, one row per full code with its meaning (the new codes above included),
    as EVM's binding does, and the full name wherever the text names a code.
 
+**Reference evidence (2026-12-16).** [Preprod, 2026-12-16](../evidence/preprod-2026-12-16/README.md) is the
+reference evidence for `v0.4.0` and spec v0.5. It ran at `67e4377` and `f58762e`, which differ from `1ea261d` only in
+the evidence harnesses. Every contract was deployed frozen and every service required it.
+- **Passed:** M2s, M2 and M3 (1,000 calls per mode) without a failed check; SR-04c on-chain on both builds; the
+  revision refusals; a refused maintenance attempt on a frozen contract; the close-out.
+- **The first SR-04c attempt was refused** (node code 104); its cause is not determined. The rerun, with a 600 s
+  deadline margin, landed on both builds.
+- **Local backing:** the [local devnet evidence](../evidence/devnet-2026-12-16/README.md) covers what Preprod does
+  not run (the circuit-key replacement and the bundling and race checks).
+
+Nothing in it blocks the freeze.
+
 ### 3. Audit freeze
 
 - CI green on Node 22 and 24 for the commit.

@@ -32,16 +32,18 @@ import { secretNeedles, scanForSecrets } from './secret-scan.js';
 import { BENCH_SEEDS } from './devnet-wallets.js';
 
 const [folder, network = 'local'] = process.argv.slice(2);
+/** Every value the sealed Preprod env holds (scripts/sealed-env.ts run): each is searched when set, never printed. */
+const SEALED_VARS = ['MN_BLOCKFROST_PROJECT_ID', 'MN_SEED', 'MN_PAYEE_SEED', 'MN_FACILITATOR_SEED', 'MN_HARNESS_MASTER', 'MN_PRIVATE_STATE_PASSWORD'] as const;
 if (!folder) { console.error('usage: scan-evidence.ts <folder> [network]'); process.exit(2); }
 const secrets: Record<string, Uint8Array | bigint | string> = {
   'harness master': harnessMaster(network),
   'devnet genesis seed': LOCAL_GENESIS_SEED,
   ...Object.fromEntries(Object.entries(BENCH_SEEDS).map(([k, v]) => [`bench seed ${k}`, v])),
-  ...(process.env.MN_PRIVATE_STATE_PASSWORD ? { 'private-state password': process.env.MN_PRIVATE_STATE_PASSWORD } : {}),
-  ...(process.env.MN_SEED ? { 'wallet seed': process.env.MN_SEED } : {}),
+  ...Object.fromEntries(SEALED_VARS.filter((k) => process.env[k]).map((k) => [k, process.env[k]!])),
 };
 const PATTERNS: Array<[string, RegExp]> = [
-  ['Blockfrost project id', /project_id=|\b(preprod|mainnet|preview)[A-Za-z0-9]{32}\b/],
+  // `project_id=<redacted>` is the redaction filter's own output; any other value is a hit.
+  ['Blockfrost project id', /project_id=(?!<redacted>)|\b(preprod|mainnet|preview|nightpreprod|nightmainnet)[A-Za-z0-9]{32}\b/],
   ['PEM private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['mnemonic', /"(mnemonic|seedPhrase)"\s*:/i],
 ];
@@ -57,6 +59,15 @@ const scan = (root: string) => {
   return { ...r, patterns };
 };
 const main = scan(folder);
+// The explicit search: each sealed value as is, in lower and upper case, and its first and last 16 characters, matched
+// case-insensitively in every file (as text). Counts only.
+const explicit = SEALED_VARS.filter((k) => process.env[k]).map((k) => {
+  const v = process.env[k]!;
+  const forms = [...new Set([v, v.toLowerCase(), v.toUpperCase(), v.slice(0, 16), v.slice(-16)].filter((x) => x.length >= 12).map((x) => x.toLowerCase()))];
+  let hits = 0;
+  for (const f of walk(folder)) { const t = readFileSync(f, 'latin1').toLowerCase(); for (const x of forms) if (t.includes(x)) hits++; }
+  return { variable: k, forms: forms.length, hits };
+});
 // Positive control: a copy with the harness master planted in one log, and a fake Blockfrost id in another.
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'scan-evidence-'));
 cpSync(folder, tmp, { recursive: true });
@@ -67,8 +78,8 @@ rmSync(tmp, { recursive: true, force: true });
 const controlOk = control.hits.some((h) => h.what === 'harness master') && control.patterns.some((p) => p.what === 'Blockfrost project id');
 const out = {
   folder, network, secrets: Object.keys(secrets), files: main.files, bytes: main.bytes,
-  hits: main.hits, patternHits: main.patterns,
+  hits: main.hits, patternHits: main.patterns, explicitSearch: explicit,
   positiveControl: { found: controlOk, secretHits: control.hits.length, patternHits: control.patterns.length },
 };
 console.log(JSON.stringify(out, null, 2));
-process.exit(main.hits.length === 0 && main.patterns.length === 0 && controlOk ? 0 : 1);
+process.exit(main.hits.length === 0 && main.patterns.length === 0 && explicit.every((x) => x.hits === 0) && controlOk ? 0 : 1);

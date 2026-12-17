@@ -1,0 +1,13 @@
+{"t":"2026-12-17T00:19:01.324Z","network":"preprod","event":"journal","harness":"m2s","run":"2026-12-16T22-49-04-052Z","channels":9,"withoutId":0}
+2026-12-16 18:19:04        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1006:: Abnormal Closure
+2026-12-16 18:19:04        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1006:: Abnormal Closure
+2026-12-16 18:19:04        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:19:04        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+{"t":"2026-12-17T00:19:40.651Z","network":"preprod","event":"plan","open":[{"scope":"control","index":0,"kind":"unshielded","channelId":"18259447946592069064974526822833164916021688918727387761501523696525907903513","status":"Open","deposited":"38177486011","claimed":"9544371500"}],"closed":8,"txLimit":2,"dryRun":false}
+2026-12-16 18:19:41        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1006:: Abnormal Closure
+2026-12-16 18:19:41        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1006:: Abnormal Closure
+2026-12-16 18:19:41        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+2026-12-16 18:19:41        RPC-CORE: subscribeRuntimeVersion(): RuntimeVersion:: disconnected from wss://rpc.midnight-preprod.blockfrost.io/?project_id=<redacted>: 1000:: Normal Closure
+{"t":"2026-12-17T00:20:07.763Z","network":"preprod","event":"tx","scope":"control","index":0,"label":"closeByPayee (at claimed)","txId":"003e4d1f4c2afd8126960aa235973f938e73473b821e805cb31446865fa0725a5d","status":"SucceedEntirely"}
+{"t":"2026-12-17T00:20:37.621Z","network":"preprod","event":"tx","scope":"control","index":0,"label":"finalizeExit (refund)","txId":"008b940e5391ba4635409f7e2354d99d6dcfdd6dc4d0e14b04a8aabe0abe7fb507","status":"SucceedEntirely"}
+{"t":"2026-12-17T00:20:37.621Z","network":"preprod","event":"summary","ok":true,"txSubmitted":2,"closed":1,"already":8,"file":"/Users/maheshsashital/Midnight/x402-midnight/bench/out/m2s-preprod-2026-12-16T22-49-04-052Z/close-out-2026-12-17T00-19-01-323Z.json"}

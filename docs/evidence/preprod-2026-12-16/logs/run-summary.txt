@@ -1,0 +1,16 @@
+== preprod run 2026-12-16T22:49:01Z at 67e4377
+m2s start=2026-12-16T22:49:01Z exit=0 seconds=1310
+m2 start=2026-12-16T23:10:51Z exit=0 seconds=1360
+m3 start=2026-12-16T23:33:31Z exit=0 seconds=572
+item-sr04c-jubjub start=2026-12-16T23:43:03Z exit=1 seconds=133
+== resume 2026-12-17T00:08:11Z at f58762e
+item-sr04c-jubjub-resume start=2026-12-17T00:08:11Z exit=0 seconds=213
+item-sr04c-p256 start=2026-12-17T00:11:44Z exit=0 seconds=222
+item-refusals start=2026-12-17T00:15:26Z exit=0 seconds=48
+item-frozen-maintenance start=2026-12-17T00:16:14Z exit=0 seconds=42
+closeout-sr04c-jubjub-first start=2026-12-17T00:16:56Z exit=0 seconds=59
+closeout-dryrun-m3-preprod-2026-12-16T23-33-34-555Z start=2026-12-17T00:17:55Z exit=0 seconds=8
+closeout-dryrun-m2-preprod-2026-12-16T23-10-53-815Z start=2026-12-17T00:18:03Z exit=0 seconds=5
+closeout-dryrun-m2s-preprod-2026-12-16T22-49-04-052Z start=2026-12-17T00:18:08Z exit=0 seconds=50
+closeout-m2s-preprod-2026-12-16T22-49-04-052Z start=2026-12-17T00:18:58Z exit=0 seconds=100
+== resume done 2026-12-17T00:20:38Z
