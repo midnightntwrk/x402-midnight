@@ -76,3 +76,30 @@ The `v*` tags are contract revisions; `binding-v*` tags are releases of the bind
 - [x] Rust checker rerun on PR #9's `Cargo.lock` (2026-12-16): 115 passed on `main`, the same as the recorded
       `run-rust-v0.3-2026-11-20.txt`; on `contract-v0.4.0`, which has the same `Cargo.lock`, 128 passed, the same as
       the recorded `run-rust-v0.4-2026-12-03.txt`.
+
+## Audit freeze `audit-freeze-v0.4.0` and the upstream spec v0.5 update
+
+The freeze steps of [audit/plan.md](audit/plan.md), *3. Audit freeze*, done 2026-12-17.
+
+- [x] `contract-v0.4.0` merged into `main` (PR #1, merge commit `a45237e`). CI green on Node 22 and 24 for it.
+- [x] On `a45237e`:
+      - a full-key compile with Compact 0.37.0 matches `contracts/verifier-keys.json` (`verifier-manifest.mjs --check`);
+      - no `.compact` source, compiled artifact or verifier key differs from `b41f882`, the Preprod reference run's
+        commit;
+      - tests, typecheck, lint and the size check pass;
+      - the vectors are identical in the `claim` circuit; Python 170, OpenSSL 8 and Rust 128 pass.
+- [x] Signed annotated tag `audit-freeze-v0.4.0` on `a45237e` (tag object `c64e242`), verified locally and pushed.
+      The tag message gives the SHA-256 of `contracts/verifier-keys.json`, which holds every circuit's verifier-key
+      hash: `6f7ec38006de9841d883a03d9c9c6929c757402684fa63d5cb8098bef5b17492`.
+- [x] `release/release-day.sh freeze-links` passes: the spec's 8 links match its 8 placeholders, and every linked
+      path resolves at the tag. The placeholders stay in this repository's spec.
+- [x] GitHub Release `audit-freeze-v0.4.0` published as a pre-release, with:
+      - the audit scope;
+      - the reference evidence;
+      - the known limitations and deviations;
+      - "unaudited: don't use on Mainnet with real value".
+- [x] Upstream PR 4751 updated to spec v0.5 (fork head `7c264f23`, rebased on upstream `main`, signed, with
+      Signed-off-by). It still touches only the spec and its vectors. The two files match the tag's, except that the
+      placeholders are stripped and `REVISION-DATE` is set to 2026-12-17.
+- [x] PR 4751's body replaced, and a comment posted on its thread, both linking the tag (texts in
+      `release/out/pr-4751-v0.5-update.md`, local).
