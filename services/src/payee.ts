@@ -57,7 +57,7 @@ import { checkRevision, manifestContractOf, type RevisionResult, type RevisionSo
 import {
   SCHEME, X402_VERSION, HEADER_PAYMENT, HEADER_PAYMENT_RESPONSE, HEADER_AGENT_ID, decodeEnvelope, decodePayload, requestHash, requestHashV2, requestHashServerId, bodyHash,
   nextReceiptHead, voucherVerifier, keyToWire, isAgentId, requestHashFromFacts, payToWire, payToHex, voucherSchemeOf, checkWithdrawDelay, keyToWireHex,
-  channelIdOf, fieldFromWire, fieldToWire, amountToWire, sigToWire, x402Error, MAX_RESEND,
+  channelIdOf, fieldFromWire, fieldToWire, amountToWire, sigToWire, x402Error, MAX_RESEND, MAX_AMOUNT,
   type PaymentRequired, type PaymentRequirements, type Receipt, type Voucher, type VoucherPayload, type RequestHashVersion, type SignRequestFacts,
   type ChannelConfigWire, type ConformanceProfile, type ServerIdFacts,
 } from '@mn-x402/sdk';
@@ -124,7 +124,7 @@ export type RejectCode =
   | 'not-voucher' | 'bad-payload' | 'unknown-channel' | 'channel-not-open' | 'wrong-charge' | 'wrong-request-hash'
   | 'wrong-cumulative' | 'wrong-receipt-head' | 'over-cap' | 'bad-signature' | 'attribution-required' | 'agent-blocked'
   | 'channel-config' | 'channel-id-mismatch' | 'receiver-mismatch' | 'receiver-authorizer-mismatch' | 'token-mismatch' | 'withdraw-delay-mismatch'
-  | 'retry-exhausted' | 'request-id-unknown';
+  | 'retry-exhausted' | 'request-id-unknown' | 'channel-exiting' | 'channel-over-limit';
 
 export class VoucherRejected extends Error {
   constructor(readonly code: RejectCode, detail: string) { super(`${code}: ${detail}`); }
@@ -133,6 +133,9 @@ export class VoucherRejected extends Error {
 /** The binding's error code (`invalid_batch_settlement_midnight_*`) for each rejection. */
 export const X402_CODES: Record<RejectCode, string> = {
   'not-voucher': x402Error('payload_type'), 'bad-payload': x402Error('payload'), 'unknown-channel': x402Error('channel_not_found'),
+  // Exiting: the funder started an exit; the server stops accepting and closes before the deadline (spec v0.5,
+  // *Pending withdrawals*). Refund-pending or Closed: nothing is left to settle.
+  'channel-exiting': x402Error('withdrawal_pending'),
   'channel-not-open': x402Error('channel_closed'), 'wrong-charge': x402Error('charge_mismatch'), 'wrong-request-hash': x402Error('request_hash_mismatch'),
   // A cumulative or receipt-chain mismatch is the corrective 402.
   'wrong-cumulative': x402Error('cumulative_amount_mismatch'), 'wrong-receipt-head': x402Error('cumulative_amount_mismatch'),
@@ -145,6 +148,8 @@ export const X402_CODES: Record<RejectCode, string> = {
   'retry-exhausted': x402Error('cumulative_amount_mismatch'),
   // A server-id receipt whose id this server did not issue for the request, or that expired or already paid.
   'request-id-unknown': x402Error('request_id_unknown'),
+  // A channel whose deposits total more than 2^127 - 1 (spec v0.5, Encoding): its balance does not fit the wire.
+  'channel-over-limit': x402Error('channel_config'),
 };
 /** The rejections answered with the corrective 402 (channelState and voucherState in the matching `accepts[].extra`). */
 export const CORRECTIVE: ReadonlySet<RejectCode> = new Set(['wrong-cumulative', 'wrong-receipt-head', 'retry-exhausted']);
@@ -323,6 +328,15 @@ export class PayeeGate {
   }
 
   /**
+   * The snapshot an `invalid_batch_settlement_midnight_withdrawal_pending` refusal carries in `extra.channelState`
+   * (spec v0.5, *Pending withdrawals*): the corrective snapshot with `status: "exiting"`; the exit deadline is
+   * `withdrawRequestedAt + withdrawDelay`.
+   */
+  exitingState(channelId: bigint): CorrectiveState['channelState'] & { status: 'exiting' } {
+    return { ...this.correctiveState(channelId).channelState, status: 'exiting' };
+  }
+
+  /**
    * A voucher equal to the channel's latest accepted one (amount, head and signature), within maxTimeoutSeconds of its
    * acceptance: a retry, served again without a new charge. The request binding is still checked, so only the same
    * request is answered again; after the window, or once a newer voucher was accepted, it is refused as before.
@@ -400,7 +414,9 @@ export class PayeeGate {
     if (!reg) throw new VoucherRejected('unknown-channel', String(channelId));
     const view = this.chain.channel(channelId);
     if (!view) throw new VoucherRejected('unknown-channel', `${channelId} has no events yet`);
+    if (view.status === 'Exiting') throw new VoucherRejected('channel-exiting', `channel ${channelId} is exiting: close before the deadline`);
     if (view.status !== 'Open') throw new VoucherRejected('channel-not-open', view.status);
+    if (view.deposited > MAX_AMOUNT) throw new VoucherRejected('channel-over-limit', `channel ${channelId} holds ${view.deposited}, past 2^127 - 1: not served`);
     return reg;
   }
 

@@ -85,8 +85,9 @@ circuit moves to a larger k.
 ### Spec v0.5: what else it aligns (listed 2026-12-15; written 2026-12-16)
 
 **Status (2026-12-16):** every item below is in the spec file
-(`docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md`, v0.5). The reference
-implementation does not yet emit the three new error codes; see *Spec and code* at the end of this list.
+(`docs/upstream/x402/specs/schemes/batch-settlement/scheme_batch_settlement_midnight.md`, v0.5). **2026-12-17:** the
+reference implementation now emits the new codes except `delegated_settle_unauthenticated`; every gap between the
+text and the code is either fixed or a known deviation (*Spec and code* at the end of this list).
 
 Spec v0.5 carries the L-1 change above. It also aligns with three upstream changes merged since `binding-v0.4`
 was written, all to the EVM binding or the core spec: x402-foundation/x402 PR 4571 (pending withdrawals, unclaimable
@@ -263,9 +264,9 @@ as fresh per channel.
   SHOULD use a per-channel payee secret (the MAY under *Client: Payment Construction*).
 - *Periodic line rotation* unlinks only with a fresh funder secret as well as a fresh salt, plus a per-channel payee
   secret where the pair's relationship is itself sensitive.
-- The MUST is scoped to shielded mode. Unshielded channels publish the refund address as well, so a fresh funder
-  secret alone does not unlink them; *Unshielded mode* says that `funderAuth` and the refund address link a funder's
-  channels unless both are fresh.
+- The MUST is scoped to shielded mode (decided 2026-12-17). *Unshielded mode* says that unshielded channels are
+  linkable through their public refund and payout addresses whatever the funder secret, so the per-channel rule does
+  not apply there.
 
 **Reference implementation check (2026-12-16).** Shielded: every open derives the channel's funder secret from the
 treasury's master and the channel's fresh secret (`channelFunderSecret`, `packages/chain/src/shielded.ts`, used by
@@ -278,21 +279,48 @@ mode, the same across runs), the shared-channel harness and the month-scale run 
 revision items draw a fresh secret per channel. Not changed: the unshielded spec makes no unlinkability claim, and
 per-channel unshielded secrets would change `ChannelOps` after the reference evidence.
 
-**Spec and code (2026-12-16).** Where the v0.5 text and the reference implementation differ:
+**Spec and code (2026-12-16; closed 2026-12-17).** Each place the v0.5 text and the reference implementation differed,
+and what became of it. Tests: `services/test/spec-gaps-v05.test.ts` and `packages/x402-midnight/test/spec-gaps-v05.test.ts`;
+on the devnet, [devnet-2026-12-17-freeze-smoke](../evidence/devnet-2026-12-17-freeze-smoke/README.md).
 
-- `invalid_batch_settlement_midnight_withdrawal_pending`: the payee gate and the facilitator still answer an Exiting
-  channel with `channel_closed`, without `channelState.status`.
-- `invalid_batch_settlement_midnight_facilitator_insufficient_balance`: a fee shortfall surfaces as
-  `transaction_failed`.
-- `invalid_batch_settlement_midnight_delegated_settle_unauthenticated`: the reference facilitator has no caller
-  authentication; it serves one resource server.
-- Codes the spec lists that the reference never emits (unchanged from v0.4): `scheme` and `network_mismatch` (no check in
-  the reference emits them), `custody_mismatch`, `voucher_scheme_mismatch` and
-  `withdraw_delay_out_of_range` (a mismatched `extra` is `extra`), `receipt_head_mismatch` (a chain mismatch is the
-  corrective 402), and `claim_transaction` and `close_transaction` (the facilitator answers `transaction_failed`).
-- `amountFromWire` now refuses amounts above 2^127 − 1 (it refused only 2^128 and above), and the services' width
-  tests top out at 2^127 − 2. The spec's rule that a funder deposits at most 2^127 − 1 into one channel is not enforced
-  by the contract (it accepts top-ups up to 2^128 − 1; [amount-width.md](amount-width.md)), which v0.4.0 leaves as is.
+1. **`withdrawal_pending`: fixed.** The payee gate, `/verify` (voucher and claim payloads) and `/settle` (claim)
+   refuse an Exiting channel with `invalid_batch_settlement_midnight_withdrawal_pending`, carrying `channelState` with
+   `status: "exiting"` and `withdrawRequestedAt` (the server's 402 in the matching `accepts[].extra`). Refund-pending
+   and Closed stay `channel_closed`. The channel manager never acts on a facilitator's `withdrawal_pending` alone: it
+   reads the channel's status from chain state (the ledger when it has a registry) and closes at once only if the
+   chain shows the channel exiting; otherwise it logs a warning naming the facilitator and does nothing.
+2. **`facilitator_insufficient_balance`: fixed.** A DUST failure that outlasts the facilitator's contention retries is
+   `FacilitatorInsufficientBalance` (`services/src/facilitator.ts`), answered with
+   `invalid_batch_settlement_midnight_facilitator_insufficient_balance`. The payee keeps the voucher.
+3. **`delegated_settle_unauthenticated`: known limitation, not implemented.** The reference facilitator is meant to be
+   a trusted local component, run by or for one resource server, and has no caller authentication. The spec now says
+   the code applies to facilitators that authenticate their callers, and that the reference one does not
+   ([audit-scope.md](../audit-scope.md), *Known limitations and deviations*).
+4. **Codes the reference never emitted.**
+   - `scheme` and `network_mismatch`: **fixed at the facilitator**, which compares `accepted.scheme` and
+     `accepted.network` with the requirement (the stock core picks the scheme from the requirement alone). **Known
+     deviation at the resource server:** the stock core refuses an `accepted` that matches none of the server's
+     requirements before the scheme runs, with its own error. The instance-check half of `network_mismatch` runs at
+     startup and before a wallet signs or submits, not per request.
+   - `custody_mismatch` and `voucher_scheme_mismatch`: **fixed at the facilitator**, against the deployment's
+     revision source (its manifest entry names the custody mode and build). Same server-side deviation as above.
+   - `withdraw_delay_out_of_range`: **fixed at the facilitator** (the existing `checkWithdrawDelay`, now mapped). A
+     resource server's own requirement is checked when its gate is built.
+   - `receipt_head_mismatch`: **known deviation, by design.** The reference answers a receipt-chain mismatch with the
+     corrective 402, which the spec says uses `cumulative_amount_mismatch` instead.
+   - `claim_transaction` and `close_transaction`: **fixed** (the mapping). `transaction_failed` is left for a pending
+     settlement found, after a restart, neither landed nor failed.
+5. **Channel total of 2^127 − 1: enforced off-chain.** The funder SDK's chain ops refuse an open above it and a
+   shielded top-up past it; the treasury backends refuse every open and top-up past it, counting their own deposits
+   before the chain state reports them; the payee gate and `/verify` refuse to serve a channel past it
+   (`channel_config`). **Known deviation:** the contract accepts top-ups up to 2^128 − 1, and the raw unshielded
+   `ChannelOps.topUp`, which holds no channel state, does not check. Past the limit only the funder's own refund is at
+   risk: the payee's vouchers stay below it, so each claim and close pays at most 2^127 − 1, while the refund becomes a
+   single send of `deposited − claimed`, which the ledger refuses above 2^127 − 1.
+6. **Rechecking the deployment: fixed.** `revisionGuard` (`contracts/src/verifier-keys.ts`): a frozen deployment is
+   checked once per component, since its keys and authority cannot change; any other is checked again by the
+   facilitator before every claim and close it submits, and by the treasury before every deposit. The spec's SHOULD
+   now says this.
 
 **Reference evidence (2026-12-16).** [Preprod, 2026-12-16](../evidence/preprod-2026-12-16/README.md) is the
 reference evidence for `v0.4.0` and spec v0.5. It ran at `67e4377` and `f58762e`, which differ from `1ea261d` only in

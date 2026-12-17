@@ -90,7 +90,7 @@ describe('POST /settle (spec v0.4)', () => {
     expect(again).toMatchObject({ success: false, errorReason: x402Error('cumulative_below_claimed'), extra: { channelStates: [{ totalClaimed: v.cumulative.toString() }] } });
   });
 
-  it('a pending settlement that then fails answers transaction_failed on the retry, and the store forgets it', async () => {
+  it('a pending settlement that then fails answers claim_transaction on the retry, and the store forgets it', async () => {
     const w = await makeWorld('jubjub');
     const v = await accepted(w, 2);
     const store = new InMemoryPendingSettlementStore();
@@ -99,7 +99,7 @@ describe('POST /settle (spec v0.4)', () => {
     const req = claimReq(w), body = settlePayload('jubjub', 'claim', v);
     expect(await call(scheme, req, body)).toMatchObject({ errorReason: SETTLEMENT_PENDING, transaction: 'tx-doomed' });
     h.release();
-    expect(await call(scheme, req, body)).toMatchObject({ success: false, errorReason: x402Error('transaction_failed'), transaction: 'tx-doomed' });
+    expect(await call(scheme, req, body)).toMatchObject({ success: false, errorReason: x402Error('claim_transaction'), transaction: 'tx-doomed' });
     // Nothing pending any more, nothing in flight: a fresh settle runs (here through the real facilitator).
     const real = new MidnightBatchFacilitatorScheme({ [w.chain.contractAddress]: w.facilitator }, [], {}, { pendingStore: store });
     expect(await call(real, req, body)).toMatchObject({ success: true });

@@ -31,6 +31,7 @@ import { asLedgerTx } from './wallet.js';
 import { nodeErrorCode } from './fees.js';
 import type { ChainWallet } from './wallet.js';
 import { trapOutside } from './traps.js';
+import { checkChannelTotal } from './deposit-limit.js';
 
 export interface OpenArgs {
   readonly nonce: bigint;
@@ -183,6 +184,7 @@ function opsFrom(contractAddress: string, call: Call, callMany?: CallMany): Chan
   return {
     contractAddress,
     async open(a) {
+      checkChannelTotal(0n, a.amount); // spec v0.5: a channel's total is at most 2^127 - 1 (top-ups: the treasury, which reads the deposit)
       const { r, out } = await run('open', [a.nonce, a.voucherKey, a.payeeAuth, { bytes: a.payeeAddress }, { bytes: a.funderRefund }, a.amount, a.disputeWindow]);
       return { ...out, channelId: r.result as bigint };
     },
@@ -202,6 +204,7 @@ function opsFrom(contractAddress: string, call: Call, callMany?: CallMany): Chan
       },
       async openMany(as: readonly OpenArgs[]) {
         if (!as.length) throw new Error('openMany: nothing to open');
+        for (const a of as) checkChannelTotal(0n, a.amount);
         const t = performance.now();
         const r = await callMany('open', as.map((a) => [a.nonce, a.voucherKey, a.payeeAuth, { bytes: a.payeeAddress }, { bytes: a.funderRefund }, a.amount, a.disputeWindow])).catch((e) => { throw trapOutside(e, 'open', undefined); });
         if (r.status !== 'SucceedEntirely') throw new TxFailedError(`open x${as.length}: ${r.status}`, null);

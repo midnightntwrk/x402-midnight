@@ -29,6 +29,10 @@
  * 'one-key' or 'other'. It refuses threshold 0, which lets anyone update the contract with no signature at all. A
  * one-key authority passes with a warning (the trust assumption) unless the caller requires frozen
  * (`requireFrozen`, or `MN_REQUIRE_FROZEN=1`). The keys are re-read at every check, so a replaced key is caught.
+ *
+ * How often (spec v0.5, *Maintenance authority*): a frozen deployment's keys and authority can never change, so one
+ * passed check stands for the component's lifetime; a deployment with a usable authority is checked again before each
+ * claim or close the component submits, and before each deposit (`revisionGuard`).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -151,4 +155,29 @@ export async function checkRevision(src: RevisionSource): Promise<RevisionResult
       note: 'the maintenance authority can replace this contract\'s circuits; deploy frozen (MN_DEPLOY_AUTHORITY=frozen) or require it (MN_REQUIRE_FROZEN=1)' });
   }
   return { ...d, status };
+}
+
+/**
+ * A component's revision check (spec v0.5, *Maintenance authority*, Checks). A frozen deployment (no usable authority)
+ * cannot change its verifier keys or its authority, so once it passed, `check` answers from that result without
+ * reading the chain again. Any other deployment (one key at threshold 1) is read afresh on every `check`: the
+ * facilitator calls it before each claim or close it submits, the funder before each deposit. A failed check is never
+ * cached.
+ */
+export interface RevisionGuard {
+  check(): Promise<RevisionResult>;
+  /** The passed check of a frozen deployment, once there is one. */
+  readonly frozen: RevisionResult | undefined;
+}
+export function revisionGuard(src: RevisionSource): RevisionGuard {
+  let frozen: RevisionResult | undefined;
+  return {
+    async check() {
+      if (frozen) return frozen;
+      const r = await checkRevision(src);
+      if (r.status === 'frozen') frozen = r;
+      return r;
+    },
+    get frozen() { return frozen; },
+  };
 }

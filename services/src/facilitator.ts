@@ -33,7 +33,7 @@
 import type { ChainState, ChannelOps, TxOutcome, ShieldedOps, ShieldedChainState, CoinKey } from '@mn-x402/chain';
 import type { BuildName } from '@mn-x402/contracts/channel';
 import type { Voucher } from '@mn-x402/sdk';
-import { checkRevision, type RevisionResult, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
+import { revisionGuard, type RevisionGuard, type RevisionResult, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 export interface SettleResult extends TxOutcome {
   readonly kind: 'claim' | 'close';
@@ -86,6 +86,21 @@ const isStaleState = (e: unknown) => (e as any)?.nodeError === 104
   || STALE_STATE.test(String((e as any)?.message ?? e))
   || (() => { for (let c = (e as any)?.cause, i = 0; c && i < 12; c = c.cause, i++) if (STALE_STATE.test(String(c?.message ?? c))) return true; return false; })()
   || ((e as any)?.causes ?? []).some((c: any) => String(c?.code) === '104' || STALE_STATE.test(String(c?.message ?? '')));
+
+/**
+ * The facilitator could not pay the fee: the wallet still could not balance DUST after the contention retries (the
+ * in-flight transactions that held its DUST had time to land), so its DUST is short, not busy. The x402 facilitator
+ * answers `invalid_batch_settlement_midnight_facilitator_insufficient_balance` (spec v0.5, *Facilitator Interface*):
+ * the voucher stays valid and the server retries later or elsewhere. `cause` is the wallet's last failure.
+ */
+export class FacilitatorInsufficientBalance extends Error {
+  constructor(readonly attempts: number, readonly cause: unknown) {
+    super(`the facilitator cannot pay the fee: DUST still short after ${attempts} contention ${attempts === 1 ? 'retry' : 'retries'}: ${String((cause as any)?.message ?? cause).slice(0, 300)}`);
+    this.name = 'FacilitatorInsufficientBalance';
+  }
+}
+export const isFacilitatorInsufficientBalance = (e: unknown): e is FacilitatorInsufficientBalance =>
+  e instanceof FacilitatorInsufficientBalance || (e as any)?.name === 'FacilitatorInsufficientBalance';
 
 /** How a voucher reaches the chain. One implementation per custody mode. */
 export interface Settlement {
@@ -218,6 +233,8 @@ export class ShieldedDelegatedSettlement implements Settlement {
 
 /** What the channel manager settles through: the in-process Facilitator or a remote one (x402 facilitator wire). */
 export interface SettlementPort {
+  /** Who settles (a remote facilitator's URL), for logs. */
+  readonly name?: string;
   settle(v: Voucher, opts?: { lane?: Lane }): Promise<SettleResult>;
   close(v: Voucher, opts?: { lane?: Lane }): Promise<SettleResult>;
   /** Whether close (closeByPayee, the exit settlement) is available for this channel. Default true. */
@@ -313,14 +330,19 @@ export class Facilitator {
     readonly revision?: RevisionSource,
   ) {}
 
+  private guardOf?: RevisionGuard;
+  /** The revision check of `revision`: once for a frozen deployment, afresh otherwise (contracts/verifier-keys.ts). */
+  private get guard(): RevisionGuard | undefined { return this.revision ? (this.guardOf ??= revisionGuard(this.revision)) : undefined; }
+
   /**
    * Revision check for service startup: the contract this facilitator settles on runs this build's circuits and its
    * maintenance authority is not open to anyone. Throws ContractRevisionError; a facilitator built without a revision
-   * source cannot be checked and fails too.
+   * source cannot be checked and fails too. Each claim and close repeats it before submission, unless the deployment
+   * is frozen (spec v0.5, *Maintenance authority*): a one-key authority can replace the circuits at any time.
    */
   async verifyRevision(): Promise<RevisionResult> {
-    if (!this.revision) throw new Error('facilitator has no revision source: pass one to check the contract it settles on');
-    return checkRevision(this.revision);
+    if (!this.guard) throw new Error('facilitator has no revision source: pass one to check the contract it settles on');
+    return this.guard.check();
   }
 
   /**
@@ -329,6 +351,8 @@ export class Facilitator {
    */
   private async inSlot(label: string, kind: 'claim' | 'close', v: Voucher, f: () => Promise<TxOutcome>, lane: Lane = 'normal'): Promise<SettleResult> {
     const { value, waitMs, depthAtEnqueue } = await this.queue.run(label, async () => {
+      // A deployment with a usable authority can have new circuits by now: checked again before this submission.
+      await this.guard?.check();
       const t0 = performance.now();
       const reasons: string[] = [];
       for (let attempt = 0; ; attempt++) {
@@ -337,6 +361,8 @@ export class Facilitator {
           return { out, retries: attempt, delayMs: attempt ? Math.round(performance.now() - t0) : 0, reasons };
         } catch (e) {
           const contention = isDustContention(e), stale = !contention && isStaleState(e);
+          // DUST still short once the retries gave the transactions holding it time to land: the balance is short.
+          if (contention && attempt >= this.retry.attempts) throw new FacilitatorInsufficientBalance(attempt, e);
           if (!(contention || stale || isSubmitTransport(e)) || attempt >= this.retry.attempts) throw e;
           reasons.push(retryReason(contention ? 'dust-contention' : stale ? 'stale-state' : 'submit-transport', e));
           await new Promise((r) => setTimeout(r, this.retry.delayMs));

@@ -45,6 +45,7 @@ import {
 } from './chain-state.js';
 import { expectedVerifierKeys, type DeployedContract, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 import { TxFailedError, txFailed, unshieldedOutputsOf, type TxOutcome } from './channel-ops.js';
+import { checkChannelTotal } from './deposit-limit.js';
 import { contractProviders } from './providers.js';
 import { readContractState } from './providers.js';
 import { asLedgerTx } from './wallet.js';
@@ -494,6 +495,7 @@ function shieldedOpsFrom(contractAddress: string, party: ShieldedParty, call: Ra
     contractAddress,
     async open(a) {
       const hexOf = (k: CoinKey) => Buffer.from(k.bytes).toString('hex');
+      checkChannelTotal(0n, a.coin.value); // spec v0.5: a channel's total is at most 2^127 - 1
       if (hexOf(a.refundKey) === hexOf(a.payoutKey)) throw new RefundKeyReuseError('the refund key is the payout key');
       if (walletCoinKey && hexOf(a.refundKey) === walletCoinKey.toLowerCase()) throw new RefundKeyReuseError("the refund key is the opening wallet's own coin key, which is used elsewhere: use a fresh refund key per channel (refundKeyFor)");
       if (refundKeys.has(a.refundKey)) throw new RefundKeyReuseError('this refund key was already used for another channel: use a fresh refund key per channel (refundKeyFor)');
@@ -505,7 +507,7 @@ function shieldedOpsFrom(contractAddress: string, party: ShieldedParty, call: Ra
       const { r, out } = await run('open', [a.nonce, a.voucherKey, a.payeeAuth, a.funderEnc, a.payeeEnc, a.coin, a.disputeWindow], st);
       return { ...out, channelId: r.result as bigint };
     },
-    topUp: (id, coin, o) => spend('topUp', [id, coin], id, o, {}),
+    topUp: async (id, coin, o) => { checkChannelTotal(o.state.deposited, coin.value); return spend('topUp', [id, coin], id, o, {}); },
     claim: (x, o, payoutKey, payoutEncKey) =>
       spend('claim', v(x), x.channelId, o, { payoutKey }, payoutEncKey ? new Map([[Buffer.from(payoutKey.bytes).toString('hex'), payoutEncKey]]) : undefined),
     closeByPayee: (x, o, payoutKey, payeeSecret, payoutEncKey) => {

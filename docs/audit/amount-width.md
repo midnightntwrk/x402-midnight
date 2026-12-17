@@ -72,7 +72,7 @@ the shielded coin's Merkle index (`Uint<64>`, the ledger's `mt_index`), the shie
 | Payee gate, facilitator, watcher, audit | `bigint`; event and record decoders read all 16 bytes or the whole Field | Full |
 | x402 layer (`packages/x402-midnight`) | `amount` is an atomic-unit string `{ asset, amount }` (money prices are refused); the stock `@x402/core` parses amounts with `BigInt` | Full |
 | Spec v0.4, *Encoding* | "Amounts are atomic-unit integers, written as decimal strings, of at most 128 bits" | 128 bits, which is more than the ledger accepts in one transfer (2^127 − 1) |
-| Spec v0.5, *Encoding* | Amounts from 0 to 2^127 − 1; a funder MUST NOT deposit more than 2^127 − 1 into one channel in total (not enforced by the contract) | 2^127 − 1 |
+| Spec v0.5, *Encoding* | Amounts from 0 to 2^127 − 1; a funder MUST NOT deposit more than 2^127 − 1 into one channel in total (not enforced by the contract; refused off-chain by the reference funder SDK and treasury, and a channel past it is not served) | 2^127 − 1 |
 
 ## Reachability
 
@@ -89,6 +89,12 @@ the shielded coin's Merkle index (`Uint<64>`, the ledger's `mt_index`), the shie
   transaction at the ledger (`BalanceCheckConversionFailure`): the call fails and the channel is unchanged, never
   truncated. Claims can stay below the limit by settling more often; a refund of 2^127 or more cannot be split.
   Unreachable in practice: it needs a token with a supply of 2^127 or more, about 2^63 mints.
+- **The services refuse it off-chain (since 2026-12-17).** The contract still accepts it, but the funder SDK's chain
+  ops refuse an open above 2^127 − 1 and a shielded top-up past it, the treasury refuses every open and top-up past
+  it, and the payee gate and the facilitator's `/verify` do not serve a channel past it
+  (`invalid_batch_settlement_midnight_channel_config`). The payee's vouchers therefore stay at or below 2^127 − 1, so
+  only the funder's own refund can be an oversized single send ([audit-scope.md](../audit-scope.md), *Known
+  limitations and deviations*).
 
 ## Tests (added 2026-12-15)
 

@@ -31,7 +31,7 @@ import {
   HEADER_PAYMENT, X402_VERSION, SCHEME, type Receipt, type VoucherPayload,
 } from '@mn-x402/sdk';
 import {
-  PolicyRefusal, VoucherRejected, ChannelManager, DripFunder, ProvingQueue, auditUnshielded, auditCsv,
+  PolicyRefusal, VoucherRejected, X402_CODES, ChannelManager, DripFunder, ProvingQueue, auditUnshielded, auditCsv,
   policySignerServer, listen, Facilitator, UnshieldedSettlement, type ExportRecord, type Settlement,
 } from '../src/index.js';
 import { makeWorld, schemeFor, hex, tmp, PAYEE_ADDR, PRICE, WINDOW, type World } from './world.js';
@@ -235,11 +235,12 @@ describe.each(BUILDS)('M2 services (%s build)', (build: BuildName) => {
       expect(w.gate.latestVoucher(w.channelId)!.cumulative).toBe(700n);
       expect(w.gate.unsettled(w.channelId)).toBe(300n);
     });
-    it('accepts nothing after ExitStarted', async () => {
+    it('accepts nothing after ExitStarted (withdrawal_pending, spec v0.5)', async () => {
       const v1 = await w.voucherFor(); await w.gate.accept(v1.payload, v1.req);
       const v2 = await rogueVoucher(w, lastOf(w));
       await w.funder.startExit(w.channelId, w.deadline());
-      await rejected(w.gate.accept(v2.payload, v2.req), 'channel-not-open');
+      await rejected(w.gate.accept(v2.payload, v2.req), 'channel-exiting');
+      expect(X402_CODES['channel-exiting']).toBe('invalid_batch_settlement_midnight_withdrawal_pending');
     });
     it('rejects a forged signature, a replay, a voucher for another request, a skipped receipt and a wrong charge', async () => {
       const v = await w.voucherFor('/a');

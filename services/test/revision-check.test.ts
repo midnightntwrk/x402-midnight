@@ -95,7 +95,10 @@ describe.each(['jubjub', 'p256'] as const)('revision check, unshielded (%s)', (b
       w.chain.deployed = { authority: { committee: 0, threshold: 1, counter: 0n } };
       await expect(w.facilitator.verifyRevision()).resolves.toMatchObject({ status: 'frozen' });
       w.chain.deployed = { authority: { committee: 3, threshold: 2, counter: 0n } };
-      await expect(w.facilitator.verifyRevision()).resolves.toMatchObject({ status: 'other' });
+      // The gate's check reads the chain each time; the facilitator keeps its passed frozen check (a frozen contract
+      // cannot change, so this change is the simulator's, not one a real deployment could make).
+      await expect(w.gate.verifyRevision()).resolves.toMatchObject({ status: 'other' });
+      await expect(w.facilitator.verifyRevision()).resolves.toMatchObject({ status: 'frozen' });
     } finally { setRevisionWarningSink(() => undefined); }
   });
 

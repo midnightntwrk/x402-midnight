@@ -42,12 +42,12 @@
  *
  * Chain writes go through a FunderBackend per custody mode (unshielded ChannelOps / shielded ShieldedOps).
  */
-import type { ChainState, ChannelOps, TxOutcome, ShieldedOps, ShieldedChainState, CoinKey } from '@mn-x402/chain';
+import { checkChannelTotal, type ChainState, type ChannelOps, type TxOutcome, type ShieldedOps, type ShieldedChainState, type CoinKey } from '@mn-x402/chain';
 import { Mutex } from './store.js';
 import type { PolicySigner } from './policy-signer.js';
 import { attributionFor, modeOf, type FunderSettings, type PlannedSlot } from './channel-plan.js';
 import { RefundRetrier, type RefundPolicy } from './refunds.js';
-import { checkRevision, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
+import { checkRevision, revisionGuard, type RevisionSource } from '@mn-x402/contracts/verifier-keys';
 
 /** A vendor (payee) as the funder opens channels to it. */
 export interface VendorRef {
@@ -77,7 +77,11 @@ export interface FunderBackend {
   /**
    * Revision check before every deposit (open, topUp and their batched forms): the contract runs this build's
    * circuits (verifier keys) and its maintenance authority is not open to anyone; a mismatch is refused with
-   * ContractRevisionError before any tokens move. Read afresh each time: the authority can replace keys.
+   * ContractRevisionError before any tokens move. Read afresh each time, since a usable authority can replace keys;
+   * a frozen deployment, which cannot, is read once (spec v0.5, *Maintenance authority*).
+   *
+   * Every open and top-up is also refused with ChannelTotalExceeded, before any tokens move, when it would bring the
+   * channel's total past 2^127 - 1 (spec v0.5, Encoding; the contract accepts more).
    */
   readonly revision: RevisionSource;
   open(a: { vendor: VendorRef; voucherKey: unknown; amount: bigint; disputeWindow: bigint }): Promise<OpenedChannel>;
@@ -97,8 +101,27 @@ export interface FunderBackend {
  * throughput. Unshielded exits and finalizations spend no tokens and stay concurrent; shielded ones are serialized too.
  */
 const tokenLock = () => { const m = new Mutex(); return <T>(f: () => Promise<T>) => m.run(f); };
-/** Token spends run the revision check first, then hold the wallet's token lock. */
-const depositLock = (revision: RevisionSource, lock = tokenLock()) => <T>(f: () => Promise<T>) => lock(async () => { await checkRevision(revision); return f(); });
+/** Token spends run the revision check first (once for a frozen deployment), then hold the wallet's token lock. */
+const depositLock = (revision: RevisionSource, lock = tokenLock()) => {
+  const guard = revisionGuard(revision);
+  return <T>(f: () => Promise<T>) => lock(async () => { await guard.check(); return f(); });
+};
+
+/**
+ * Each channel's total as this backend knows it (spec v0.5: at most 2^127 - 1), for the check before a deposit: the
+ * larger of the chain state's `deposited` and what this backend deposited itself, since its own top-ups land before
+ * the state's events report them. Deposits are serialized per backend (the token lock), so the count is exact.
+ */
+const channelTotals = (state: ChainState) => {
+  const own = new Map<bigint, bigint>();
+  const total = (id: bigint) => { const s = state.channel(id)?.deposited ?? 0n, o = own.get(id) ?? 0n; return s > o ? s : o; };
+  return {
+    /** Refuses a deposit past the limit; returns the total before it, for `landed`. */
+    check: (id: bigint, amount: bigint) => { const before = total(id); checkChannelTotal(before, amount); return before; },
+    /** A deposit landed: the channel's total is now `before + amount`. */
+    landed: (id: bigint, before: bigint, amount: bigint) => { own.set(id, before + amount); },
+  };
+};
 
 let nonceSeq = BigInt(Date.now()) << 20n;
 const freshNonce = () => ++nonceSeq;
@@ -109,6 +132,7 @@ const freshNonce = () => ++nonceSeq;
  */
 export function unshieldedFunderBackend(ops: ChannelOps, state: ChainState, o: { funderRefund: Uint8Array; nonce?: () => bigint; funderAuth?: () => string; revision: RevisionSource }): FunderBackend {
   const spend = depositLock(o.revision);
+  const totals = channelTotals(state);
   const facts = (nonce: bigint) => (o.funderAuth ? { payer: o.funderAuth(), salt: nonce } : undefined);
   const args = (a: { vendor: VendorRef; voucherKey: unknown; amount: bigint; disputeWindow: bigint }) => {
     if (!a.vendor.payeeAddress) throw new Error('unshielded open needs the payee address');
@@ -116,14 +140,25 @@ export function unshieldedFunderBackend(ops: ChannelOps, state: ChainState, o: {
   };
   return {
     custody: 'unshielded', contractAddress: ops.contractAddress, state, revision: o.revision,
-    open: (a) => spend(async () => { const x = args(a); const r = await ops.open(x); return { channelId: r.channelId, txId: r.txId, totalMs: r.totalMs, facts: facts(x.nonce) }; }),
-    topUp: (id, amount) => spend(() => ops.topUp(id, amount)),
+    open: (a) => spend(async () => {
+      checkChannelTotal(0n, a.amount);
+      const x = args(a); const r = await ops.open(x); totals.landed(r.channelId, 0n, a.amount);
+      return { channelId: r.channelId, txId: r.txId, totalMs: r.totalMs, facts: facts(x.nonce) };
+    }),
+    topUp: (id, amount) => spend(async () => { const before = totals.check(id, amount); const r = await ops.topUp(id, amount); totals.landed(id, before, amount); return r; }),
     ...(ops.openMany ? { openMany: (as: ReadonlyArray<{ vendor: VendorRef; voucherKey: unknown; amount: bigint; disputeWindow: bigint }>) => spend(async () => {
+      for (const a of as) checkChannelTotal(0n, a.amount);
       const xs = as.map(args);
       const r = await ops.openMany!(xs);
+      r.channelIds.forEach((id, i) => totals.landed(id, 0n, as[i].amount));
       return { channelIds: r.channelIds, txId: r.txId, totalMs: r.totalMs, ...(o.funderAuth ? { facts: xs.map((x) => facts(x.nonce)!) } : {}) };
     }) } : {}),
-    ...(ops.topUpMany ? { topUpMany: (items: ReadonlyArray<{ channelId: bigint; amount: bigint }>) => spend(() => ops.topUpMany!(items)) } : {}),
+    ...(ops.topUpMany ? { topUpMany: (items: ReadonlyArray<{ channelId: bigint; amount: bigint }>) => spend(async () => {
+      const before = items.map((x) => totals.check(x.channelId, x.amount));
+      const r = await ops.topUpMany!(items);
+      items.forEach((x, i) => totals.landed(x.channelId, before[i], x.amount));
+      return r;
+    }) } : {}),
     startExit: (id, deadline) => ops.startExit(id, deadline),
     finalizeExit: (id) => ops.finalizeExit(id),
   };
@@ -144,10 +179,12 @@ export function shieldedFunderBackend(ops: ShieldedOps, state: ShieldedChainStat
   const refundKeys = new Map<bigint, { key: CoinKey; encPk?: string }>();
   const opening = (id: bigint) => { const x = state.opening(id); if (!x) throw new Error(`no opening for channel ${id}`); return x; };
   const spend = tokenLock(), deposit = depositLock(o.revision, spend); // one lock: every shielded treasury transaction is serialized
+  const totals = channelTotals(state);
   return {
     custody: 'shielded', contractAddress: ops.contractAddress, state, revision: o.revision,
     open: (a) => deposit(async () => {
       if (!a.vendor.payoutKey || a.vendor.payeeEnc === undefined) throw new Error('shielded open needs the payout key and the payee record key');
+      checkChannelTotal(0n, a.amount);
       const refund = o.refundKey();
       const nonce = (o.nonce ?? freshNonce)(), channelSecret = o.channelSecret();
       const r = await ops.open({
@@ -155,10 +192,11 @@ export function shieldedFunderBackend(ops: ShieldedOps, state: ShieldedChainStat
         coin: o.coin(a.amount), disputeWindow: a.disputeWindow, channelSecret, payoutKey: a.vendor.payoutKey, refundKey: refund.key,
       });
       refundKeys.set(r.channelId, refund);
+      totals.landed(r.channelId, 0n, a.amount);
       await state.waitFor(r.channelId, (v) => v !== undefined, 300_000);
       return { channelId: r.channelId, txId: r.txId, totalMs: r.totalMs, ...(o.funderAuth ? { facts: { payer: o.funderAuth(channelSecret), salt: nonce } } : {}) };
     }),
-    topUp: (id, amount) => deposit(() => ops.topUp(id, o.coin(amount), opening(id))),
+    topUp: (id, amount) => deposit(async () => { const before = totals.check(id, amount); const r = await ops.topUp(id, o.coin(amount), opening(id)); totals.landed(id, before, amount); return r; }),
     // Shielded: every treasury transaction is serialized. An exit concurrent with an open from the same wallet was
     // refused on the devnet (the wallet's shielded balancing of the two collided), so a compromise runs exit, then open.
     startExit: (id, deadline) => spend(() => ops.startExit(id, deadline, opening(id))),

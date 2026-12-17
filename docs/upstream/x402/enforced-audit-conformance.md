@@ -90,7 +90,7 @@ binding's "Not yet in the reference implementation" list is empty.
 
 - ☑ **B1: `settlement_pending` with the transaction id; the retry waits on the same transaction (POST /settle, Unconfirmed transactions)**
   - `packages/x402-midnight/test/settle-v04.test.ts:49`: "settlement_pending carries the transaction id; the retry waits on the same transaction and succeeds; presented again it is refused"
-  - `packages/x402-midnight/test/settle-v04.test.ts:78`: "a pending settlement that then fails answers transaction_failed on the retry, and the store forgets it"
+  - `packages/x402-midnight/test/settle-v04.test.ts:93`: "a pending settlement that then fails answers claim_transaction on the retry, and the store forgets it" (`transaction_failed` before spec v0.5's `claim_transaction` and `close_transaction`)
   - `packages/x402-midnight/test/settle-v04.test.ts:93`: "a pending settlement this process no longer follows is finished from the chain (restart, shared store)"
   - `packages/chain/test/fees.test.ts:54`: "reports each transaction id as it is sent, before the node answers (settlement_pending), the replacement too"
 - ☑ **B2: the retry refusals, with `extra.channelStates[]` (POST /settle, Retries and duplicates)**

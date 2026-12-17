@@ -29,6 +29,7 @@
  * proving queue), or a remote shared facilitator over the x402 facilitator wire (M3).
  */
 import type { ChainState, ChannelRegistry, ObservedEvent } from '@mn-x402/chain';
+import { fieldToWire, x402Error } from '@mn-x402/sdk';
 import type { SettlementPort, SettleResult } from './facilitator.js';
 import type { PayeeGate } from './payee.js';
 import { AppendLog } from './store.js';
@@ -282,20 +283,51 @@ export class ChannelManager {
     return this.close(id, reason, 'exit');
   }
 
+  /** A facilitator's `withdrawal_pending` refusal (spec v0.5, *Pending withdrawals*). */
+  private static isExitRefusal(e: unknown) { return (e as { reason?: unknown })?.reason === x402Error('withdrawal_pending'); }
+
+  /**
+   * After a facilitator's `withdrawal_pending`: the facilitator's word alone never closes a channel. The status is read
+   * from chain state first, the contract's ledger when this manager has a registry (it does not trail the events),
+   * else its event view. Exiting: recorded as an exit seen and closed at once. Anything else: a warning naming the
+   * facilitator, and no action.
+   */
+  async confirmExitRefusal(id: bigint): Promise<SettleResult | undefined> {
+    let status: string | undefined, deadline: bigint | undefined;
+    try {
+      const l = this.o.registry ? await this.o.registry.ledgerSnapshot(id) : undefined;
+      const v = l ? undefined : this.o.chain.channel(id);
+      status = l?.status ?? v?.status;
+      deadline = l?.status === 'Exiting' ? l.exitDeadline : v?.status === 'Exiting' ? v.exitDeadline : undefined;
+    } catch (e) { this.o.onError?.(e, id, 'withdrawal-pending-check'); return undefined; }
+    if (status !== 'Exiting') {
+      this.o.log?.({ level: 'warning', event: 'withdrawal-pending-unconfirmed', facilitator: this.o.facilitator.name ?? 'unnamed facilitator', channelId: fieldToWire(id), chainStatus: status ?? 'unknown',
+        note: 'the facilitator answered withdrawal_pending but chain state does not show the channel exiting: no action taken' });
+      return undefined;
+    }
+    if (deadline !== undefined && !this.ledgerExit.has(id)) this.ledgerExit.set(id, deadline);
+    return this.exitClose(id, 'withdrawal-pending');
+  }
+
   /** Settles the latest accepted voucher if it raises claimed (claim: Open channels only, SR-12). One settlement per channel at a time. */
   async settle(id: bigint, reason: string): Promise<SettleResult | undefined> {
     const v = this.o.gate.latestVoucher(id);
     const view = this.o.chain.channel(id);
     if (!v || !view || v.cumulative <= view.claimed || v.cumulative <= (this.settledUpTo.get(id) ?? 0n) || view.status !== 'Open' || this.ledgerExit.has(id) || this.inFlight.has(id)) return undefined;
     this.inFlight.add(id);
+    let exiting = false;
     try {
       const r = await this.o.facilitator.settle(v, { lane: 'normal' });
       this.lastSettleAt.set(id, this.now());
       this.settledUpTo.set(id, v.cumulative);
       this.o.onSettled?.({ ...r, reason });
       return r;
-    } catch (e) { this.o.onError?.(e, id, reason); return undefined; }
-    finally { this.inFlight.delete(id); }
+    } catch (e) { exiting = ChannelManager.isExitRefusal(e); this.o.onError?.(e, id, reason); return undefined; }
+    finally {
+      this.inFlight.delete(id);
+      // The facilitator says the funder started an exit: close at once if chain state confirms it (confirmExitRefusal).
+      if (exiting) void this.confirmExitRefusal(id);
+    }
   }
 
   /** Cooperative close: the latest voucher if it is unsettled, otherwise claimed with no signature. Also the exit settlement. */
