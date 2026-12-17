@@ -223,20 +223,131 @@ async function indexedTx(txId: string) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+interface AttackAttempt { attempt: number; startedAt: string; builtOnHeight: number | null; builtOnBlock: string | null; finishedAt: string; ok: boolean; txIds: string[]; nodeResponse: string[]; code: number | null }
+
+/** The indexer's height for a block hash (the state a scope was built on). */
+async function heightOf(blockHash: string | undefined): Promise<number | null> {
+  if (!blockHash) return null;
+  const r = await fetch(wallet.config.indexerHttp, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: `{ block(offset: { hash: "${blockHash}" }) { height } }` }) });
+  const j: any = await r.json().catch(() => ({}));
+  return j?.data?.block?.height ?? null;
+}
+
+/** One attack attempt in a fresh scope (fresh state), with the transaction it sent captured for a diagnostic. */
+async function attackOnce(s: Stack, id: bigint, deadline: bigint, attempt: number, attempts: AttackAttempt[], o: { abortAtSubmit?: boolean } = {}) {
+  const sc = await scope(s, { funderSecret: s.funderSecret }, `funder-attack-${attempt}`);
+  let tx: any, blockHash: string | undefined;
+  const mp = sc.cp.providers.midnightProvider;
+  sc.cp.providers.midnightProvider = new Proxy(mp, { get(t, k, r) {
+    if (k !== 'submitTx') return Reflect.get(t, k, r);
+    return async (finalized: any) => { tx = finalized; if (o.abortAtSubmit) throw new Error('abort: captured without submitting (diagnostic self-test)'); return t.submitTx(finalized); };
+  } });
+  const startedAt = new Date().toISOString();
+  const r = await tracked(`attack attempt ${attempt}`, () => sc.run(async (call, ctx) => {
+    await call('topUp', [id, P64 - 1_000n]);
+    blockHash = ctx.cachedStates?.blockHash;
+    await call('startExit', [id, deadline]);
+  }, `sr04c-attack-${attempt}`), { expectFailure: true });
+  const nodeResponse = r.ok ? ['SucceedEntirely'] : [r.error, ...r.causes];
+  const code = r.ok ? null : nodeErrorCodeOf(nodeResponse.join(' '));
+  const a: AttackAttempt = { attempt, startedAt, builtOnBlock: blockHash ?? null, builtOnHeight: await heightOf(blockHash), finishedAt: new Date().toISOString(), ok: r.ok, txIds: r.txIds, nodeResponse, code };
+  attempts.push(a);
+  log({ event: 'attack-attempt', ...a });
+  return r.ok ? { ok: true as const, value: r.value, tx } : { ok: false as const, error: r.error, code104: code === 104, tx };
+}
+const nodeErrorCodeOf = (s: string) => { const m = /Custom error: (\d+)/.exec(s); return m ? Number(m[1]) : null; };
+
+/**
+ * Replays a refused attack transaction's calls locally (ledger-v9 QueryContext) against the channel's current contract
+ * state from the network: for each call (in order, as the transaction applies them), the first `popeq` whose expected
+ * read differs from what the state gives (operation index, expected, actual), the effects check, and whether
+ * runTranscript passes. Also each call alone against the fetched state. Diagnostic only: submits nothing.
+ */
+async function diagnoseAttack(s: Stack, id: bigint, txHandle: any) {
+  const L: any = await import('@midnightntwrk/ledger-v9');
+  if (!txHandle) return { error: 'no transaction captured' };
+  const tx: any = asLedgerTx(txHandle);
+  const read = await pdp.queryContractState(s.address);
+  const cs: any = L.ContractState.deserialize(read.contractState.serialize());
+  const nowS = await chainNow();
+  const enc = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x instanceof Uint8Array ? Buffer.from(x).toString('hex') : x));
+  const calls: any[] = [];
+  for (const [, intent] of (tx.intents ?? new Map()) as Map<number, any>) for (const a of intent.actions) if (a.guaranteedTranscript !== undefined || a.fallibleTranscript !== undefined) calls.push(a);
+  const name = (ep: any) => (typeof ep === 'string' ? ep : Buffer.from(ep).toString('utf8'));
+  const fresh = () => { const q = new L.QueryContext(cs.data, s.address); q.block = { ...q.block, secondsSinceEpoch: nowS, secondsSinceEpochErr: 30, lastBlockTime: nowS, balance: cs.balance }; return q; };
+  const cost = L.CostModel.initialCostModel();
+  const check = (ctx: any, c: any) => {
+    const tr = c.guaranteedTranscript;
+    const program: any[] = tr.program;
+    const reads: Array<{ opIndex: number; expected: string }> = [];
+    program.forEach((op, i) => { if (op && typeof op === 'object' && 'popeq' in op) reads.push({ opIndex: i, expected: enc(op.popeq.result) }); });
+    const queryOps = program.map((op) => (op && typeof op === 'object' && 'popeq' in op ? { popeq: { cached: op.popeq.cached, result: null } } : op));
+    let firstMismatch: unknown = null, queryError: string | null = null, effectsMatch: boolean | null = null;
+    try {
+      const res = ctx.query(queryOps, cost);
+      const actual = (res.events as any[]).filter((e) => e.tag === 'read').map((e) => enc(e.content));
+      const k = reads.findIndex((r, j) => actual[j] !== r.expected);
+      if (k >= 0) {
+        // The read's value is a list of fields (hex; '' for an empty field): list each field that differs.
+        const ev = (JSON.parse(reads[k].expected)?.value ?? []) as string[], av = (actual[k] ? JSON.parse(actual[k])?.value ?? [] : []) as string[];
+        const fieldDiffs = Array.from({ length: Math.max(ev.length, av.length) }, (_, f) => f).filter((f) => ev[f] !== av[f]).map((f) => ({ field: f, expected: ev[f] ?? '(absent)', actual: av[f] ?? '(absent)' }));
+        firstMismatch = { readIndex: k, opIndex: reads[k].opIndex, fields: ev.length, fieldDiffs, opsBefore: program.slice(Math.max(0, reads[k].opIndex - 6), reads[k].opIndex).map((x) => enc(x).slice(0, 160)) };
+      }
+      effectsMatch = enc(res.context.effects) === enc(tr.effects);
+    } catch (e) { queryError = errMsg(e); }
+    let runTranscript: string, next = ctx;
+    try { next = ctx.runTranscript(tr, cost); runTranscript = 'passes'; } catch (e) { runTranscript = `fails: ${errMsg(e)}`; }
+    return { call: name(c.entryPoint), reads: reads.length, firstMismatch, queryError, effectsMatch, runTranscript, next };
+  };
+  const inOrder: unknown[] = [];
+  let ctx = fresh();
+  for (const c of calls) { const r = check(ctx, c); const { next, ...rest } = r; inOrder.push(rest); ctx = next; }
+  const alone = calls.map((c) => { const { next: _n, ...rest } = check(fresh(), c); return rest; });
+  const chan = await s.registry.ledgerSnapshot(id);
+  return { stateAt: { status: chan?.status, deposited: String(chan?.deposited), claimed: String(chan?.claimed) }, blockTimeUsed: String(nowS), calls: calls.map((c) => name(c.entryPoint)), inOrder, alone };
+}
+
+/** Local self-test of the diagnostic: an attack captured without submitting, then made stale by a payee claim. */
+async function sr04cDiagSelftest() {
+  const s = await deployStack('jubjub');
+  const id = await openChannel(s, 1_000n);
+  const deadline = (await chainNow()) + WINDOW + 600n;
+  const attempts: AttackAttempt[] = [];
+  const captured = await attackOnce(s, id, deadline, 1, attempts, { abortAtSubmit: true });
+  // Make the captured transaction stale: a payee claim changes the channel record both calls read (the captured attack
+  // still holds the wallet's reserved token coins, so the change spends DUST only).
+  await s.payee.claim(await voucher(s, id, 100n));
+  await ledger(s, id, (c) => c.claimed === 100n);
+  await sleep(12_000);
+  const diag = await diagnoseAttack(s, id, captured.tx);
+  log({ event: 'diag-selftest', diag });
+  summary = JSON.parse(JSON.stringify({ diag }, big));
+}
+
 async function sr04c(build: BuildName, src: string) {
   const preA = src !== CONTRACTS;
   const s = await deployStack(build, src, `${build}${preA ? '-preA' : ''}`);
   const id = await openChannel(s, 1_000n);
   const v300 = await voucher(s, id, 300n); // signed and accepted, never claimed: the payee's to settle at the exit
+  // The attack: topUp to deposited - claimed = 2^64 and startExit, one transaction. On Preprod the deadline margin is
+  // 600 s (the block-time check in startExit must not be the cause of a refusal). A refusal with node code 104
+  // (transcript mismatch) is rebuilt from fresh state and resubmitted once; a second 104 is diagnosed and stops the run.
   const now = await chainNow();
-  const deadline = now + WINDOW + 90n;
-  const funderScope = await scope(s, { funderSecret: s.funderSecret }, 'funder-attack');
-  const attack = await tracked('attack', () => funderScope.run(async (call) => {
-    await call('topUp', [id, P64 - 1_000n]);
-    await call('startExit', [id, deadline]);
-  }, 'sr04c-attack'));
+  const deadline = now + WINDOW + (PREPROD ? 600n : 90n);
+  const attackAttempts: AttackAttempt[] = [];
+  let attack = await attackOnce(s, id, deadline, 1, attackAttempts);
+  if (!attack.ok && attack.code104) {
+    attack = await attackOnce(s, id, deadline, 2, attackAttempts);
+    if (!attack.ok && attack.code104) {
+      const diag = await diagnoseAttack(s, id, attack.tx);
+      log({ event: 'attack-diagnostic', build, attempts: attackAttempts, diag });
+      summary = { build, address: s.address, channelId: id.toString(), attempts: attackAttempts, diagnostic: diag };
+      throw new StopAndReport('the attack was refused twice with 104; the diagnostic is in the log; nothing more submitted');
+    }
+  }
+  if (!attack.ok) throw new StopAndReport(`attack: ${attack.error}`);
   const afterAttack = view(await ledger(s, id, (c) => c.status === 'Exiting'));
-  log({ event: 'attack', build, preA, ok: attack.ok, txIds: attack.txIds, oneTransaction: attack.ok ? attack.value.txId : undefined, state: afterAttack, depositedMinusClaimed: afterAttack ? afterAttack.deposited - afterAttack.claimed : undefined });
+  log({ event: 'attack', build, preA, ok: attack.ok, attempts: attackAttempts, oneTransaction: attack.ok ? attack.value.txId : undefined, state: afterAttack, depositedMinusClaimed: afterAttack ? afterAttack.deposited - afterAttack.claimed : undefined });
   const close = await tracked('close', () => s.payee.closeByPayee(v300));
   const afterClose = view(await ledger(s, id, (c) => c.status !== 'Exiting', close.ok ? 60_000 : 5_000));
   log({ event: 'payee-close', build, preA, ok: close.ok, txIds: close.txIds, ...(close.ok ? { txId: close.value.txId, paidToPayee: paidIn(close.value.outputs, s.payeeAddr), paidToFunder: paidIn(close.value.outputs, s.refundAddr) } : { error: close.error, causes: close.causes }), state: afterClose });
@@ -250,7 +361,8 @@ async function sr04c(build: BuildName, src: string) {
   log({ event: 'funder-finalize', build, preA, ok: fin.ok, txIds: fin.txIds, ...(fin.ok ? { txId: fin.value.txId, paidToFunder: paidIn(fin.value.outputs, s.refundAddr), paidToPayee: paidIn(fin.value.outputs, s.payeeAddr) } : { error: fin.error }), state: final });
   summary = {
     build, preA, address: s.address, deployTx: s.deployTx, channelId: id.toString(),
-    attack: attack.ok ? { txId: attack.value.txId, depositedMinusClaimed: afterAttack ? (afterAttack.deposited - afterAttack.claimed).toString() : null } : { error: attack.error },
+    attack: { txId: attack.value.txId, depositedMinusClaimed: afterAttack ? (afterAttack.deposited - afterAttack.claimed).toString() : null },
+    attackAttempts: JSON.parse(JSON.stringify(attackAttempts, big)),
     close: close.ok ? { txId: close.value.txId, paidToPayee: paidIn(close.value.outputs, s.payeeAddr).toString(), paidToFunder: paidIn(close.value.outputs, s.refundAddr).toString(), status: afterClose?.status } : { error: close.error, causes: close.causes },
     finalize: fin.ok ? { txId: fin.value.txId, paidToFunder: paidIn(fin.value.outputs, s.refundAddr).toString() } : { error: fin.error },
     final: final && { status: final.status, deposited: final.deposited.toString(), claimed: final.claimed.toString() },
@@ -531,6 +643,34 @@ async function frozenMaintenance() {
   summary = JSON.parse(JSON.stringify(r, big));
 }
 
+/**
+ * Closes a channel an earlier item run left open (allowed on Preprod): its funder and payee secrets are read back from
+ * that run's private-state stores (encrypted with the sealed private-state password), then the payee closes at the
+ * claimed total (no voucher settles, so the signature is not checked) and the funder submits its own finalizeExit.
+ */
+async function closeChannel(runDir: string, build: BuildName, address: string, id: bigint, tag: string = build) {
+  const party = async (name: string) => {
+    const cp = await contractProviders({ wallet, managedDir: path.join(CONTRACTS, MANAGED_DIR[build]), name: `channel-${build}-${tag}-${name}`, witnesses, stateDir: path.join(runDir, `.state-${tag}-${name}`) });
+    const ps = await cp.providers.privateStateProvider.forContract(address).get(`${tag}-${name}`);
+    if (!ps) throw new Error(`no ${name} private state for ${address} in ${runDir}`);
+    return networkChannelOps({ wallet, build, contractsSrc: CONTRACTS, contractAddress: address, party: ps, partyName: `${tag}-${name}`, stateDir: path.join(runDir, `.state-${tag}-${name}`) });
+  };
+  const [funder, payee] = [await party('funder'), await party('payee')];
+  const registry = ledgerChannelRegistry(pdp, build, address);
+  const before = await registry.ledgerSnapshot(id);
+  if (!before) throw new Error(`channel ${id} not found at ${address}`);
+  const scheme = build === 'jubjub' ? jubjubScheme(RT.sampleJubjubSchnorrSk()) : p256Scheme(new LocalP256Kms());
+  const sig = await scheme.sign(address, id, before.claimed, before.receiptHead); // shape only: nothing settles at the claimed total
+  const close = await tracked('close at the claimed total', () => payee.closeByPayee({ channelId: id, cumulative: before.claimed, receiptHead: before.receiptHead, sig }));
+  const s0 = { registry } as unknown as Stack;
+  const mid = await ledger(s0, id, (c) => c.status !== before.status);
+  const fin = mid?.status === 'RefundPending' ? await tracked('funder finalizeExit', () => funder.finalizeExit(id)) : undefined;
+  const end = await ledger(s0, id, (c) => c.status === 'Closed');
+  const r = { address, channelId: id.toString(), before: view(before), close: close.ok ? { txId: close.value.txId } : { error: close.error }, finalize: fin ? (fin.ok ? { txId: fin.value.txId, paid: String((fin.value.outputs ?? []).reduce((a, o) => a + o.value, 0n)) } : { error: fin.error }) : undefined, after: view(end) };
+  log({ event: 'close-channel', ...r });
+  summary = JSON.parse(JSON.stringify(r, big));
+}
+
 async function main() {
   const t0 = Date.now();
   if (ITEM === 'sr04c') { await setupToken(2); await sr04c((ARGS[0] ?? 'jubjub') as BuildName, ARGS[1] ? path.resolve(ARGS[1]) : CONTRACTS); }
@@ -541,6 +681,8 @@ async function main() {
   else if (ITEM === 'cma-empty') { await setupToken(1); await cmaEmpty(); }
   else if (ITEM === 'refusals') { await setupToken(0); await refusals(path.resolve(ARGS[0])); }
   else if (ITEM === 'frozen-maintenance') { await setupToken(0); await frozenMaintenance(); }
+  else if (ITEM === 'sr04c-diag-selftest') { await setupToken(2); await sr04cDiagSelftest(); }
+  else if (ITEM === 'close-channel') { await setupToken(0); await closeChannel(path.resolve(ARGS[0]), ARGS[1] as BuildName, ARGS[2], BigInt(ARGS[3])); }
   else throw new Error(`unknown item ${ITEM}`);
   log({ event: 'summary', seconds: Math.round((Date.now() - t0) / 1000), txSubmitted: txSubmitted(), txCap: POLICY.allowed ? POLICY.txCap : 0, summary });
   void dustOf;

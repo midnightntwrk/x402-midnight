@@ -30,12 +30,15 @@ export type ItemNetwork = 'local' | 'preprod';
 
 /** Planned transactions per item on Preprod (the cap is this plus 2). */
 export const PREPROD_ITEMS = {
-  // token deploy, 2 mints, channel deploy, open, the attack (topUp + startExit, one transaction), close, finalizeExit
-  sr04c: 8,
+  // token deploy, 2 mints, channel deploy, open, the attack (topUp + startExit, one transaction; one rebuild on a 104
+  // refusal), close, finalizeExit
+  sr04c: 9,
   // a pre-option-A deployment and a one-key deployment, both one-key on purpose; the refusals submit nothing
   refusals: 2,
   // a frozen channel deployment and one maintenance attempt (refused by the node)
   'frozen-maintenance': 2,
+  // close a channel an earlier item run left open: the payee's close at the claimed total, the funder's finalizeExit
+  'close-channel': 2,
 } as const;
 export const PREPROD_MARGIN = 2;
 
@@ -45,6 +48,7 @@ export const LOCAL_ONLY: Readonly<Record<string, string>> = {
   widths: 'a devnet-only experiment',
   bundle: 'a devnet-only experiment',
   race: 'a devnet-only experiment',
+  'sr04c-diag-selftest': 'the self-test of the SR-04c diagnostic (it builds a transaction it never submits, then makes it stale)',
 };
 
 const SECRETS = ['MN_BLOCKFROST_PROJECT_ID', 'MN_SEED', 'MN_HARNESS_MASTER', 'MN_PRIVATE_STATE_PASSWORD'] as const;

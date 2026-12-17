@@ -21,7 +21,7 @@ const sealed = { MN_NETWORK: 'preprod', MN_SEALED_ENV_FILES: 'a.sealed,b.sealed'
 
 describe('devnet-items policy', () => {
   it('local devnet: every item, no cap', () => {
-    for (const item of ['sr04c', 'widths', 'bundle', 'race', 'revision', 'cma-empty', 'refusals', 'frozen-maintenance']) {
+    for (const item of ['sr04c', 'widths', 'bundle', 'race', 'revision', 'cma-empty', 'refusals', 'frozen-maintenance', 'sr04c-diag-selftest', 'close-channel']) {
       expect(itemPolicy(item, [], { MN_NETWORK: 'local' })).toMatchObject({ allowed: true, network: 'local' });
     }
     expect(itemPolicy('sr04c', [], {})).toMatchObject({ allowed: true, network: 'local' });
@@ -31,13 +31,15 @@ describe('devnet-items policy', () => {
     expect(itemPolicy('sr04c', ['jubjub'], sealed)).toEqual({ allowed: true, network: 'preprod', txCap: PREPROD_ITEMS.sr04c + PREPROD_MARGIN });
     expect(itemPolicy('refusals', ['/preA'], sealed)).toEqual({ allowed: true, network: 'preprod', txCap: PREPROD_ITEMS.refusals + PREPROD_MARGIN });
     expect(itemPolicy('frozen-maintenance', [], sealed)).toEqual({ allowed: true, network: 'preprod', txCap: PREPROD_ITEMS['frozen-maintenance'] + PREPROD_MARGIN });
-    expect(PREPROD_ITEMS).toEqual({ sr04c: 8, refusals: 2, 'frozen-maintenance': 2 });
+    expect(PREPROD_ITEMS).toEqual({ sr04c: 9, refusals: 2, 'frozen-maintenance': 2, 'close-channel': 2 });
+    expect(itemPolicy('close-channel', ['/run', 'jubjub', 'ab', '1'], sealed)).toEqual({ allowed: true, network: 'preprod', txCap: 4 });
   });
 
   it('Preprod refuses the circuit-key replacement (6(b)), the empty-committee experiment and the devnet-only experiments', () => {
     expect(itemPolicy('revision', [], sealed)).toEqual({ allowed: false, reason: expect.stringMatching(/refused on Preprod: .*replaces a live contract's circuit key/) });
     expect(itemPolicy('cma-empty', [], sealed)).toEqual({ allowed: false, reason: expect.stringMatching(/refused on Preprod: the empty-committee experiment is local only/) });
     for (const item of ['widths', 'bundle', 'race']) expect(itemPolicy(item, [], sealed)).toMatchObject({ allowed: false, reason: expect.stringMatching(/devnet-only/) });
+    expect(itemPolicy('sr04c-diag-selftest', [], sealed)).toMatchObject({ allowed: false, reason: expect.stringMatching(/self-test of the SR-04c diagnostic/) });
   });
 
   it('Preprod refuses without the sealed env, without a secret, without frozen deployment, with another contracts source, or another network', () => {
