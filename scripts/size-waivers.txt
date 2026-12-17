@@ -4,8 +4,9 @@
 # again, so every toolchain bump re-checks the waivers (update or drop each line by hand).
 #
 # v0.3.0, waived 2026-11-23. Reason: these circuits are byte-identical to v0.2.0 (same .zkir and
-# .bzkir); the new prover in toolchain 0.36.1 (midnight-zkir 3.2.0, midnight-circuits 7.3.0) lays
-# them out in more rows. Under 0.35.0 (zkir 3.1.0-rc.1) all three were under 85%. See
+# .bzkir; the organization's license headers were added later and are comment-only, so the compiled
+# .zkir is unchanged); the new prover in toolchain 0.36.1 (midnight-zkir 3.2.0, midnight-circuits
+# 7.3.0) lays them out in more rows. Under 0.35.0 (zkir 3.1.0-rc.1) all three were under 85%. See
 # docs/verifier-keys-v0.3.0.md.
 managed/channel-jubjub/zkir/startExit.bzkir          32356  0.37.0
 managed/channel-p256/zkir/claim.bzkir                119125 0.37.0

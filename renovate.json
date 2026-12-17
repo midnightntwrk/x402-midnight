@@ -2,5 +2,36 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "local>midnightntwrk/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "The Midnight stack is upgraded by hand: every bump changes the compiled circuits or the verifier keys, so it is checked and recompiled together.",
+      "matchPackageNames": [
+        "@midnightntwrk/**",
+        "@midnight-ntwrk/**",
+        "ghcr.io/midnight-ntwrk/**"
+      ],
+      "minimumReleaseAge": "7 days",
+      "enabled": false
+    },
+    {
+      "description": "Pinned to the Rust checker's midnight-ledger revision; the recorded checker runs depend on it.",
+      "matchPackageNames": [
+        "midnight-base-crypto",
+        "midnight-coin-structure",
+        "midnight-transient-crypto",
+        "midnight-curves"
+      ],
+      "minimumReleaseAge": "7 days",
+      "enabled": false
+    },
+    {
+      "description": "The Preprod evidence names these versions; revisit after the audit freeze.",
+      "matchPackageNames": [
+        "@x402/**"
+      ],
+      "minimumReleaseAge": "7 days",
+      "enabled": false
+    }
   ]
 }
